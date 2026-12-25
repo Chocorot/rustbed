@@ -65,6 +65,30 @@ pub fn tag(stack: &ItemStack) -> Option<&str> {
     }
 }
 
+/// The level of an enchantment, by its name without `minecraft:`. 0 without.
+#[allow(dead_code)] // For bows, tools and the knockback stick.
+pub fn enchantment(stack: &ItemStack, name: &str) -> i32 {
+    use valence::nbt::{List, Value};
+    let listed = stack.nbt.as_ref().and_then(|nbt| nbt.get("Enchantments"));
+    let Some(Value::List(List::Compound(entries))) = listed else {
+        return 0;
+    };
+    let level = entries.iter().find_map(|entry| {
+        let Some(Value::String(id)) = entry.get("id") else {
+            return None;
+        };
+        if id.strip_prefix("minecraft:").unwrap_or(id) != name {
+            return None;
+        }
+        match entry.get("lvl") {
+            Some(Value::Short(level)) => Some(i32::from(*level)),
+            Some(Value::Int(level)) => Some(*level),
+            _ => None,
+        }
+    });
+    level.unwrap_or(0)
+}
+
 pub fn clear(entry: &mut PlayerQueryItem) {
     for slot in 0..entry.inventory.slot_count() {
         entry.inventory.set_slot(slot, ItemStack::EMPTY);

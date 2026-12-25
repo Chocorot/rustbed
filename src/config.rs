@@ -309,6 +309,14 @@ impl Gameplay {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TimelineStep {
+    DiamondTwo,
+    DiamondThree,
+    EmeraldTwo,
+    EmeraldThree,
+    /// Every bed that is left breaks.
+    BedsGone,
+    /// Dragons attack.
+    SuddenDeath,
     /// The match ends in a draw.
     TimeUp,
 }

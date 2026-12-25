@@ -16,6 +16,15 @@ pub struct Upgrades {
     pub forge: bool,
     /// Stronger sword hits.
     pub sharpness: bool,
+    /// Levels, 0 without the upgrade.
+    #[allow(dead_code)] // Not sold yet.
+    pub protection: u8,
+    #[allow(dead_code)] // Not sold yet.
+    pub haste: u8,
+    #[allow(dead_code)] // Not sold yet.
+    pub heal_pool: bool,
+    #[allow(dead_code)] // Not sold yet.
+    pub dragon_buff: bool,
 }
 
 pub struct Upgrade {

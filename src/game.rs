@@ -10,6 +10,7 @@ pub mod chests;
 pub mod combat;
 pub mod commands;
 pub mod drops;
+pub mod effects;
 pub mod events;
 pub mod generators;
 pub mod hologram;
@@ -106,6 +107,7 @@ impl Plugin for GamePlugin {
                 events::plugin,
             ))
             .add_plugins((
+                effects::plugin,
                 ui::plugin,
                 npc::plugin,
                 hologram::plugin,

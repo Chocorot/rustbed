@@ -27,6 +27,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `items` | Inventory arithmetic, starting kit, item tags |
 | `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, products and prices |
 | `generators`, `drops` | Resource sites; items on the ground |
+| `effects` | `ApplyEffect`, and the potion effects each player has |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
 | `ui`, `chat`, `sounds` | Sidebar and action bar; chat lines; sounds |
@@ -91,7 +92,7 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 `PlayerDied` (killer, assists, final kill), `PlayerRespawned`, `BedBroken`,
 `TeamEliminated`, `MatchEnded`, `Purchased`, `UpgradeBought`,
 `PurchaseRefused`, `ItemPickedUp`, `BlockPlaced`, `BlockBroken`,
-`TimelineReached`, `TrapTriggered` (nothing sends it yet), `Reloaded`,
+`TimelineReached`, `TrapTriggered` and `ProjectileLanded` (nothing sends these yet), `Reloaded`,
 `Stopping`.
 
 `PlayerRespawned` is only for coming back after a death. `PlayerLeft` covers

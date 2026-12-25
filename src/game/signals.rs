@@ -203,6 +203,18 @@ pub struct TrapTriggered {
     pub intruder: Entity,
 }
 
+/// A thrown or shot item has hit something. Nothing sends this until there are
+/// projectiles.
+#[derive(Event, Clone, Debug)]
+pub struct ProjectileLanded {
+    pub id: MatchId,
+    pub owner: Entity,
+    /// The item it was thrown as, such as a snowball.
+    pub item: ItemKind,
+    pub position: DVec3,
+    pub hit: Option<Entity>,
+}
+
 pub(super) fn plugin(app: &mut App) {
     app.add_event::<Reloaded>()
         .add_event::<Stopping>()
@@ -226,5 +238,6 @@ pub(super) fn plugin(app: &mut App) {
         .add_event::<BlockPlaced>()
         .add_event::<BlockBroken>()
         .add_event::<TimelineReached>()
-        .add_event::<TrapTriggered>();
+        .add_event::<TrapTriggered>()
+        .add_event::<ProjectileLanded>();
 }
