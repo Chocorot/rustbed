@@ -73,7 +73,10 @@ For releases newer than the ones above.
 4. Where a packet's layout changed, add a release constant to
    `src/net/versions/table.rs` and branch on it in `src/net/versions`.
 5. Run the tests (see [Play](#play)), start a `SKYFORGE_DEV=1` server, and play a
-   full match on the new release.
+   full match on the new release with the real client. A script that only speaks
+   the protocol does not replace it: it does not forget its position and items
+   at a respawn, predict the result of a click or a placed block, draw anything,
+   or play sounds, and bugs in all of these have passed one.
 6. Add its protocol number to `VERIFIED` in `src/net/versions/table.rs`, and
    update the release range in this file. A server without `SKYFORGE_DEV=1` only
    accepts releases from the tables once they are in that list. `SKYFORGE_DEV=1`

@@ -17,6 +17,7 @@ use valence::protocol::{Bounded, Decode, Encode, FixedBitSet, Packet, PacketEnco
 
 pub(super) mod entities;
 pub(super) mod inventory;
+mod sounds;
 pub(super) mod world;
 
 use super::{received, write};
@@ -31,6 +32,8 @@ pub(super) struct Play {
     sequence: i32,
     inventory: inventory::Container,
     entities: entities::Entities,
+    /// Where the player last tried to place a block.
+    placing: Option<BlockPos>,
 }
 
 impl Play {
@@ -165,6 +168,7 @@ impl Play {
                     let cursor = &body[body.len() - 3..];
                     let cursor_pos =
                         Vec3::new(cursor[0].into(), cursor[1].into(), cursor[2].into()) / 16.0;
+                    self.placing = Some(position.get_in_direction(face));
                     emit!(PlayerInteractBlockC2s {
                         hand: Hand::Main,
                         position,
@@ -345,10 +349,24 @@ impl Play {
             }
             BlockUpdateS2c::ID => {
                 let packet = frame.decode::<BlockUpdateS2c>()?;
+                self.placed(packet.position, packet.block_id, encoder)?;
                 world::change(packet.position, packet.block_id, encoder)?;
             }
             ChunkDeltaUpdateS2c::ID => {
-                world::changes(frame.decode::<ChunkDeltaUpdateS2c<'_>>()?, encoder)?
+                let packet = frame.decode::<ChunkDeltaUpdateS2c<'_>>()?;
+                let section = packet.chunk_sect_pos;
+                for block in packet.blocks.iter() {
+                    let position = BlockPos::new(
+                        section.x * 16 + i32::from(block.off_x()),
+                        section.y * 16 + i32::from(block.off_y()),
+                        section.z * 16 + i32::from(block.off_z()),
+                    );
+                    let state = u16::try_from(block.block_state()).ok();
+                    if let Some(state) = state.and_then(BlockState::from_raw) {
+                        self.placed(position, state, encoder)?;
+                    }
+                }
+                world::changes(packet, encoder)?
             }
             InventoryS2c::ID => {
                 self.inventory.contents(frame.decode::<InventoryS2c<'_>>()?);
@@ -420,11 +438,67 @@ impl Play {
                     }
                 })?;
             }
+            PlaySoundS2c::ID => sounds::play(frame.decode::<PlaySoundS2c<'_>>()?, encoder)?,
+            WorldEventS2c::ID => {
+                let packet = frame.decode::<WorldEventS2c>()?;
+                write(encoder, 0x28, |out| {
+                    packet.event.encode(&mut *out)?;
+                    world::block_position(packet.location, out)?;
+                    // Skyforge only sends broken blocks, whose data is the block.
+                    let block = u16::try_from(packet.data).ok();
+                    let block = block.and_then(BlockState::from_raw);
+                    world::event_data(block.unwrap_or(BlockState::STONE)).encode(&mut *out)?;
+                    packet.disable_relative_volume.encode(out)
+                })?;
+            }
+            ItemPickupAnimationS2c::ID => {
+                let packet = frame.decode::<ItemPickupAnimationS2c>()?;
+                write(encoder, 0x0d, |out| {
+                    packet.collected_entity_id.encode(&mut *out)?;
+                    packet.collector_entity_id.encode(out)
+                })?;
+                // Unlike later releases, 1.8 does not play this sound by itself.
+                let collector = packet.collector_entity_id.0;
+                let position = if collector == 0 {
+                    Some(self.position)
+                } else {
+                    self.entities.position(collector)
+                };
+                if let Some(position) = position {
+                    sounds::write_sound("random.pop", position, 0.2, 2.0, encoder)?;
+                }
+            }
             _ => self.entities.clientbound(frame, encoder)?,
         }
         Ok(())
     }
+
+    /// Unlike later releases, 1.8 leaves the sound of placing a block to the
+    /// server, also for the player who places it.
+    fn placed(
+        &mut self,
+        position: BlockPos,
+        block: BlockState,
+        encoder: &mut PacketEncoder,
+    ) -> Result<()> {
+        if self.placing != Some(position) {
+            return Ok(());
+        }
+        self.placing = None;
+        if block == BlockState::AIR {
+            return Ok(()); // The server refused it.
+        }
+        sounds::write_sound(
+            sounds::placing(block),
+            crate::arena::center(position),
+            1.0,
+            0.8,
+            encoder,
+        )
+    }
 }
+
+pub(super) use sounds::pitch;
 
 fn copy(encoder: &mut PacketEncoder, id: i32, frame: &PacketFrame) -> Result<()> {
     write(encoder, id, |out| {
@@ -493,6 +567,43 @@ mod tests {
         }
         assert_eq!(packets[2].id, PositionAndOnGroundC2s::ID);
         assert!(play.teleports.is_empty());
+    }
+
+    #[test]
+    fn placing_a_block_is_heard_by_the_player_who_places_it() {
+        let against = BlockPos::new(3, 64, -5);
+        let wool = BlockState::RED_WOOL;
+        for (position, block, heard) in [
+            (BlockPos::new(3, 65, -5), wool, true),
+            (BlockPos::new(3, 65, -5), BlockState::AIR, false),
+            (BlockPos::new(4, 65, -5), wool, false),
+        ] {
+            let mut play = Play::default();
+            let mut body = Vec::new();
+            world::block_position(against, &mut body).unwrap();
+            body.extend([1, 255, 255, 8, 16, 8]); // The top, with an empty hand.
+            let frame = PacketFrame {
+                id: 0x08,
+                body: BytesMut::from(body.as_slice()),
+            };
+            play.serverbound(frame, &mut PacketEncoder::new()).unwrap();
+
+            let mut body = Vec::new();
+            let packet = BlockUpdateS2c {
+                position,
+                block_id: block,
+            };
+            packet.encode(&mut body).unwrap();
+            let frame = PacketFrame {
+                id: BlockUpdateS2c::ID,
+                body: BytesMut::from(body.as_slice()),
+            };
+            let mut encoder = PacketEncoder::new();
+            play.clientbound(frame, &mut encoder).unwrap();
+            let sent = encoder.take();
+            let found = sent.windows(9).any(|bytes| bytes == b"dig.cloth");
+            assert_eq!(found, heard, "{position:?}");
+        }
     }
 
     #[test]

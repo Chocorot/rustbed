@@ -66,6 +66,12 @@ pub(in crate::net) fn state(block: BlockState) -> u16 {
     id << 4 | data
 }
 
+/// The block number that events use before 1.13.
+pub(in crate::net) fn event_data(block: BlockState) -> i32 {
+    let state = i32::from(state(block));
+    state >> 4 | (state & 15) << 12
+}
+
 fn raw_state(raw: u64) -> u16 {
     u16::try_from(raw)
         .ok()

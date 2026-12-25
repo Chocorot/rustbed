@@ -135,6 +135,20 @@ impl Entities {
             }
             EntitySetHeadYawS2c::ID => copy(table, encoder, Out::HeadYaw, &frame)?,
             EntityStatusS2c::ID => copy(table, encoder, Out::Status, &frame)?,
+            ItemPickupAnimationS2c::ID => {
+                let p = frame.decode::<ItemPickupAnimationS2c>()?;
+                table.write(encoder, Out::Collect, |out| {
+                    p.collected_entity_id.encode(&mut *out)?;
+                    match p.collector_entity_id {
+                        VarInt(0) => VarInt(own(table)).encode(&mut *out)?,
+                        other => other.encode(&mut *out)?,
+                    }
+                    if table.protocol >= V1_11 {
+                        p.pickup_item_count.encode(out)?;
+                    }
+                    Ok(())
+                })?;
+            }
             EntityAnimationS2c::ID if table.protocol < V26_3 => {
                 copy(table, encoder, Out::Animation, &frame)?
             }

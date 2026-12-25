@@ -1,9 +1,11 @@
 use valence::entity::item::{self, ItemEntityBundle};
+use valence::entity::EntityId;
 use valence::event_loop::PacketEvent;
 use valence::inventory::{ClickSlotEvent, DropItemStackEvent, InventoryKind};
 use valence::nbt::{compound, List};
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 use valence::protocol::packets::play::{ClickSlotC2s, CloseHandledScreenC2s};
+use valence::protocol::sound::Sound;
 
 use crate::arena::Npc;
 
@@ -283,10 +285,12 @@ pub(super) fn buy(matches: &mut Matches, entry: &mut PlayerQueryItem, id: &str) 
             .send_chat_message("Move closer to the shopkeeper at your base.");
         return;
     };
+    let position = entry.position.0;
     if balance(&entry.inventory, product.currency) < u16::from(product.price as u8) {
         entry
             .client
             .send_chat_message(format!("You need {}.", product.cost()));
+        sounds::tell(&mut entry.client, position, sounds::REFUSAL);
         return;
     }
     let team = &mut matches.round_mut(seat.mode).teams[seat.team];
@@ -300,6 +304,7 @@ pub(super) fn buy(matches: &mut Matches, entry: &mut PlayerQueryItem, id: &str) 
             entry
                 .client
                 .send_chat_message("Your team already has that upgrade.");
+            sounds::tell(&mut entry.client, position, sounds::REFUSAL);
             return;
         }
         *unlocked = true;
@@ -324,6 +329,7 @@ pub(super) fn buy(matches: &mut Matches, entry: &mut PlayerQueryItem, id: &str) 
             entry
                 .client
                 .send_chat_message("Make room in your inventory first.");
+            sounds::tell(&mut entry.client, position, sounds::REFUSAL);
             return;
         } else {
             store(&mut entry.inventory, kind, product.count);
@@ -333,6 +339,7 @@ pub(super) fn buy(matches: &mut Matches, entry: &mut PlayerQueryItem, id: &str) 
     entry
         .client
         .send_chat_message(format!("Purchased {}.", product.name));
+    sounds::tell(&mut entry.client, position, sounds::PURCHASE);
 }
 
 fn balance(inventory: &Inventory, kind: ItemKind) -> u16 {
@@ -576,10 +583,10 @@ pub(super) fn pick_up(
     matches: Res<Matches>,
     server: Res<Server>,
     mut clients: Query<PlayerQuery, (Without<Despawned>, Without<Drop>)>,
-    mut drops: Query<(Entity, &Drop, &Position, &mut item::Stack), Without<Despawned>>,
+    mut drops: Query<(Entity, &EntityId, &Drop, &Position, &mut item::Stack), Without<Despawned>>,
 ) {
     let tick = server.current_tick();
-    for (entity, drop, pos, mut stack) in &mut drops {
+    for (entity, id, drop, pos, mut stack) in &mut drops {
         if drop.thrown_until.is_some_and(|end| tick >= end + LIFETIME) {
             commands.entity(entity).insert(Despawned);
             continue;
@@ -602,10 +609,16 @@ pub(super) fn pick_up(
             let left = store(&mut entry.inventory, stack.0.item, count);
             if left == 0 {
                 commands.entity(entity).insert(Despawned);
+                let collector = *entry.entity_id;
+                sounds::collected(&mut clients, drop.mode, *id, collector, count);
                 break;
             }
             if left < count {
                 stack.0.count = left;
+                // Older clients would remove the rest with the animation.
+                let position = entry.position.0;
+                let sound = (Sound::EntityItemPickup, 1.0);
+                sounds::tell(&mut entry.client, position, sound);
             }
         }
     }

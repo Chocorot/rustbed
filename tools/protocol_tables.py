@@ -146,6 +146,10 @@ CLIENTBOUND = [
     ("ViewDistance", "play", "update_view_distance", "set_chunk_cache_radius"),
     ("SimulationDistance", "play", "simulation_distance", "set_simulation_distance"),
     ("Tags", "play", "tags", "update_tags"),
+    # Until 1.19.2 only the first of these two takes the name of a sound.
+    ("Sound", "play", "named_sound_effect sound_effect", "sound"),
+    ("Collect", "play", "collect", "take_item_entity"),
+    ("WorldEvent", "play", "world_event", "level_event"),
     ("ConfigRegistry", "configuration", "registry_data", "registry_data"),
     ("ConfigFeatures", "configuration", "feature_flags", "update_enabled_features"),
     ("ConfigTags", "configuration", "tags", "update_tags"),
@@ -342,9 +346,8 @@ def packets(sources, version, table, side):
             types = protocol.get(state, {}).get(direction, {}).get("types", {})
             if "packet" in types:
                 ids = types["packet"][1][0]["type"][1]["mappings"]
-                for key, value in ids.items():
-                    if value in names.split():
-                        packet = int(key, 16)
+                known = {value: int(key, 16) for key, value in ids.items()}
+                packet = next((known[name] for name in names.split() if name in known), None)
         found.append(-1 if packet is None else packet)
     return found
 

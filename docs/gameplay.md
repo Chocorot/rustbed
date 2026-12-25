@@ -51,6 +51,19 @@ block, for example because a player stands there, the item returns to the stack.
 Iron Forge doubles the team's iron and gold production. Sharpened Swords adds
 damage to the team's sword hits. Both upgrades last for the match.
 
+## Sounds
+
+The server plays the sounds that a client does not make by itself:
+
+- Blocks that other players place and break, and hits on other players.
+- Picking up an item, buying, and a refused purchase.
+- The last five seconds of the countdown, the start, a respawn, a kill, a
+  destroyed bed, and winning or losing.
+
+Your own blocks and footsteps come from your client. 1.8 is an exception: it
+leaves the sounds of placing a block and picking up an item to the server, so
+the 1.8 adapter adds them. Footsteps of other players are not sent.
+
 ## Combat and results
 
 Start each life with a wooden sword. There is no attack charge. After taking a

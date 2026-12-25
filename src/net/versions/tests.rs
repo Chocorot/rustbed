@@ -16,7 +16,7 @@ use serde_json::Value as Json;
 use valence::entity::{EntityKind, OnGround};
 use valence::event_loop::PacketEvent;
 use valence::keepalive::KeepaliveSettings;
-use valence::math::{DVec3, Vec3};
+use valence::math::{DVec3, IVec3, Vec3};
 use valence::nbt::{self, Compound, List, Value};
 use valence::prelude::*;
 use valence::protocol::packets::play::chunk_delta_update_s2c::ChunkDeltaUpdateEntry;
@@ -33,6 +33,7 @@ use valence::protocol::packets::play::scoreboard_objective_update_s2c::{
 };
 use valence::protocol::packets::play::scoreboard_player_update_s2c::ScoreboardPlayerUpdateAction;
 use valence::protocol::packets::play::*;
+use valence::protocol::sound::{Sound, SoundCategory, SoundId};
 use valence::protocol::{
     Bounded, ByteAngle, ChunkSectionPos, Decode, Encode, FixedBitSet, Packet, PacketDecoder,
     PacketEncoder, RawBytes, VarInt, Velocity, WritePacket,
@@ -691,6 +692,38 @@ impl Peer {
                 format!("block {x} {y} {z} {}", body.var()?)
             }
             Out::Blocks => self.blocks(body)?,
+            Out::Sound => {
+                if protocol >= V1_19_3 {
+                    ensure!(body.var()? == 0, "a sound by number");
+                }
+                let name = body.string()?;
+                if protocol >= V1_19_3 {
+                    ensure!(!body.bool()?, "a fixed range");
+                }
+                let category = body.var()?;
+                let [x, y, z] = [body.i32()?, body.i32()?, body.i32()?];
+                let volume = body.f32()?;
+                let pitch = if protocol < V1_10 {
+                    f32::from(body.u8()?) / 63.0
+                } else {
+                    body.f32()?
+                };
+                if protocol >= V1_19 {
+                    body.i64()?; // Seed.
+                }
+                format!("sound {name} {category} {x} {y} {z} {volume} {pitch}")
+            }
+            Out::Collect => {
+                let (item, collector) = (body.var()?, body.var()?);
+                let count = if protocol >= V1_11 { body.var()? } else { 16 };
+                format!("collect {item} {collector} x{count}")
+            }
+            Out::WorldEvent => {
+                let event = body.i32()?;
+                let [x, y, z] = self.position(body)?;
+                let data = body.i32()?;
+                format!("event {event} {x} {y} {z} {data} {}", body.bool()?)
+            }
             Out::WindowItems => {
                 let window = body.u8()?;
                 let count = if protocol >= V1_17_1 {
@@ -1805,6 +1838,7 @@ const ALL_OUT: &[Out] = &[
     Out::PositionSync, Out::HeadYaw, Out::Velocity, Out::Animation, Out::Swing, Out::Status,
     Out::Damage, Out::Destroy, Out::PlayerInfo, Out::PlayerRemove, Out::Commands,
     Out::Suggestions, Out::ViewPosition, Out::ViewDistance, Out::SimulationDistance, Out::Tags,
+    Out::Sound, Out::Collect, Out::WorldEvent,
     Out::ConfigRegistry, Out::ConfigFeatures, Out::ConfigTags, Out::ConfigFinish,
     Out::ConfigPacks,
 ];
@@ -2217,6 +2251,61 @@ fn translations(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<
             expected.push("event 13 0".into());
         }
     }
+    let sound = |sound: Sound, category| PlaySoundS2c {
+        id: SoundId::Direct {
+            id: sound.to_ident().into(),
+            range: None,
+        },
+        category,
+        position: IVec3::new(12, 520, -20),
+        volume: 1.0,
+        pitch: 1.0,
+        seed: 5,
+    };
+    let [cloth, note, dragon] = if before(V1_13) {
+        ["cloth", "note", "enderdragon"]
+    } else {
+        ["wool", "note_block", "ender_dragon"]
+    };
+    let broken = if before(V1_13) { 35 | 14 << 12 } else { wool };
+    let own = peer.own;
+    step!(
+        "sounds",
+        [
+            sound(Sound::BlockWoolPlace, SoundCategory::Block),
+            sound(Sound::BlockNoteBlockHat, SoundCategory::Player),
+            sound(Sound::EntityEnderDragonGrowl, SoundCategory::Player),
+            sound(Sound::EntityPlayerLevelup, SoundCategory::Player),
+            WorldEventS2c {
+                event: 2001,
+                location: position,
+                data: BlockState::RED_WOOL.to_raw().into(),
+                disable_relative_volume: false,
+            },
+            ItemPickupAnimationS2c {
+                collected_entity_id: VarInt(77),
+                collector_entity_id: VarInt(78),
+                pickup_item_count: VarInt(16),
+            },
+            ItemPickupAnimationS2c {
+                collected_entity_id: VarInt(77),
+                collector_entity_id: VarInt(0),
+                pickup_item_count: VarInt(16),
+            },
+        ],
+        vec![
+            format!("sound minecraft:block.{cloth}.place 4 12 520 -20 1 1"),
+            format!("sound minecraft:block.{note}.hat 7 12 520 -20 1 1"),
+            format!("sound minecraft:entity.{dragon}.growl 7 12 520 -20 1 1"),
+            "sound minecraft:entity.player.levelup 7 12 520 -20 1 1".into(),
+            format!(
+                "event 2001 {} {} {} {broken} false",
+                position.x, position.y, position.z
+            ),
+            "collect 77 78 x16".into(),
+            format!("collect 77 {own} x16"),
+        ]
+    );
     let respawn = |copy_metadata| PlayerRespawnS2c {
         dimension_type_name: ident!("overworld").into(),
         dimension_name: ident!("overworld").into(),

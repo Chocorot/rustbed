@@ -11,6 +11,7 @@ use valence::protocol::packets::play::scoreboard_objective_update_s2c::{
 };
 use valence::protocol::packets::play::scoreboard_player_update_s2c::ScoreboardPlayerUpdateAction;
 use valence::protocol::packets::play::*;
+use valence::protocol::sound::SoundId;
 use valence::protocol::{Bounded, Decode, Encode, FixedBitSet, Packet, PacketEncoder, VarInt};
 
 use super::{legacy, received};
@@ -379,6 +380,47 @@ impl Play {
             PlayerAbilitiesS2c::ID => copy(table, encoder, Out::Abilities, &frame)?,
             // A slot is below 128, so the byte is a valid VarInt too.
             UpdateSelectedSlotS2c::ID => copy(table, encoder, Out::HeldSlot, &frame)?,
+            PlaySoundS2c::ID if protocol >= V1_19_3 => copy(table, encoder, Out::Sound, &frame)?,
+            PlaySoundS2c::ID => {
+                let p = frame.decode::<PlaySoundS2c<'_>>()?;
+                let SoundId::Direct { id, .. } = &p.id else {
+                    return Ok(());
+                };
+                table.write(encoder, Out::Sound, |out| {
+                    if protocol < V1_13 {
+                        old_sound(id.as_str()).encode(&mut *out)?;
+                    } else {
+                        id.encode(&mut *out)?;
+                    }
+                    p.category.encode(&mut *out)?;
+                    p.position.encode(&mut *out)?;
+                    p.volume.encode(&mut *out)?;
+                    if protocol < V1_10 {
+                        return legacy::pitch(p.pitch).encode(out);
+                    }
+                    p.pitch.encode(&mut *out)?;
+                    if protocol >= V1_19 {
+                        p.seed.encode(out)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            WorldEventS2c::ID => {
+                let p = frame.decode::<WorldEventS2c>()?;
+                table.write(encoder, Out::WorldEvent, |out| {
+                    p.event.encode(&mut *out)?;
+                    table.position(p.location, out)?;
+                    // Skyforge only sends broken blocks, whose data is the block.
+                    let block = u16::try_from(p.data).ok().and_then(BlockState::from_raw);
+                    let block = block.unwrap_or(BlockState::STONE);
+                    if protocol < V1_13 {
+                        legacy::world::event_data(block).encode(&mut *out)?;
+                    } else {
+                        world::state_id(table, block).encode(&mut *out)?;
+                    }
+                    p.disable_relative_volume.encode(out)
+                })?;
+            }
             KeepAliveS2c::ID if protocol < V1_12_2 => {
                 let p = frame.decode::<KeepAliveS2c>()?;
                 self.keepalive = Some(p.id);
@@ -440,6 +482,13 @@ impl Play {
         }
         Ok(())
     }
+}
+
+/// Some sounds were renamed in 1.13.
+fn old_sound(name: &str) -> String {
+    name.replace("block.wool.", "block.cloth.")
+        .replace("block.note_block.", "block.note.")
+        .replace("entity.ender_dragon.", "entity.enderdragon.")
 }
 
 fn copy(

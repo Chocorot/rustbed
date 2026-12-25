@@ -4,7 +4,9 @@ use valence::protocol::packets::play::{
     BlockUpdateS2c, DamageTiltS2c, EntityDamageS2c, PlayerActionC2s, PlayerInteractItemC2s,
     UpdateSelectedSlotC2s,
 };
+use valence::protocol::sound::{Sound, SoundCategory};
 
+use super::sounds::Noise;
 use super::*;
 
 const HURT_WINDOW: i64 = 10;
@@ -183,6 +185,8 @@ pub(super) fn fight(
         };
         if victim.player.health <= 0.0 {
             defeat(&mut commands, event.entity, &mut victim, round, tick);
+            let position = attacker.position.0;
+            sounds::tell(&mut attacker.client, position, sounds::KILL);
         } else if knockback {
             let source = VarInt(attacker.entity_id.get() + 1);
             let source_type_id = registries
@@ -205,7 +209,7 @@ pub(super) fn fight(
                 entity_id: VarInt(0),
                 yaw: offset.z.atan2(offset.x).to_degrees() as f32 - victim.look.yaw,
             });
-            hits.push((event.entity, defending.mode, packet));
+            hits.push((event.entity, defending.mode, packet, victim.position.0));
             let direction = DVec3::new(offset.x, 0.0, offset.z)
                 .normalize_or_zero()
                 .as_vec3();
@@ -216,10 +220,17 @@ pub(super) fn fight(
             attacker.player.sprinting = false;
         }
     }
-    for (victim, mode, packet) in hits {
+    for (victim, mode, packet, position) in hits {
         for (entity, mut entry) in &mut clients {
             if entity != victim && entry.player.seat.is_some_and(|seat| seat.mode == mode) {
                 entry.client.write_packet(&packet);
+                entry.client.play_sound(
+                    Sound::EntityPlayerHurt,
+                    SoundCategory::Player,
+                    position,
+                    1.0,
+                    1.0,
+                );
             }
         }
     }
@@ -327,6 +338,7 @@ pub(super) fn place_blocks(
             (entry.layer.0, min + 0.03, max - 0.03)
         })
         .collect();
+    let mut noises = Vec::new();
     for event in events.read() {
         let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
@@ -380,6 +392,10 @@ pub(super) fn place_blocks(
         } else {
             entry.inventory.set_slot_amount(slot, remaining);
         }
+        noises.push((*entry.entity_id, seat.mode, Noise::Placed(pos, block)));
+    }
+    for (maker, mode, noise) in noises {
+        sounds::others(&mut clients, maker, mode, &noise);
     }
 }
 
@@ -392,6 +408,7 @@ pub(super) fn dig(
 ) {
     let tick = server.current_tick();
     let mut messages = Vec::new();
+    let mut noises = Vec::new();
     for event in events.read() {
         let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
@@ -442,6 +459,7 @@ pub(super) fn dig(
         {
             if round.placed.remove(&pos) {
                 layer.set_block(pos, BlockState::AIR);
+                noises.push((*entry.entity_id, seat.mode, Noise::Broken(pos, state)));
                 continue;
             }
             if let Some(base) = enemy_bed {
@@ -449,6 +467,7 @@ pub(super) fn dig(
                 for bed_pos in base.bed() {
                     layer.set_block(bed_pos, BlockState::AIR);
                 }
+                noises.push((*entry.entity_id, seat.mode, Noise::Broken(pos, state)));
                 messages.push((seat.mode, format!("Team {} lost its bed!", base.name())));
                 continue;
             }
@@ -465,10 +484,15 @@ pub(super) fn dig(
             }
         }
     }
+    for (maker, mode, noise) in noises {
+        sounds::others(&mut clients, maker, mode, &noise);
+    }
     for (mode, message) in messages {
         for mut entry in &mut clients {
             if entry.player.seat.is_some_and(|seat| seat.mode == mode) {
                 entry.client.send_chat_message(message.clone());
+                let position = entry.position.0;
+                sounds::tell(&mut entry.client, position, sounds::BED);
             }
         }
     }

@@ -15,6 +15,7 @@ use crate::arena::{self, Base, Layers, Mode, LOBBY, VOID_HEIGHT};
 mod combat;
 mod commands;
 mod shop;
+mod sounds;
 
 pub const MAX_PLAYERS: usize = 128;
 const START_DELAY: i64 = 200;
@@ -285,6 +286,15 @@ fn tick_matches(
                     continue;
                 };
                 if tick < deadline {
+                    let left = deadline - tick;
+                    if left <= 100 && left % 20 == 0 {
+                        for entity in &round.queue {
+                            if let Ok((_, mut entry)) = clients.get_mut(*entity) {
+                                let position = entry.position.0;
+                                sounds::tell(&mut entry.client, position, sounds::COUNTDOWN);
+                            }
+                        }
+                    }
                     continue;
                 }
                 for (index, entity) in round.queue.drain(..required).enumerate() {
@@ -326,7 +336,13 @@ fn tick_matches(
                             }
                         }
                         Life::Respawning(deadline) if tick >= deadline => {
-                            spawn_player(&mut entry, base, tick)
+                            spawn_player(&mut entry, base, tick);
+                            let sound = if tick == started + 1 {
+                                sounds::START
+                            } else {
+                                sounds::RESPAWN
+                            };
+                            sounds::tell(&mut entry.client, base.spawn().into(), sound);
                         }
                         Life::Respawning(deadline) if tick % 20 == 0 => {
                             entry.client.send_action_bar_message(format!(
@@ -355,20 +371,26 @@ fn tick_matches(
                     &drops,
                 );
                 let mut remaining = mode.bases().filter(|base| teams_alive[base.index]);
-                let result = match (remaining.next(), remaining.next()) {
+                let survivors = (remaining.next(), remaining.next());
+                let winner = survivors.0.filter(|_| survivors.1.is_none());
+                let result = match survivors {
                     (None, _) => Some("Draw. All teams were eliminated.".into()),
                     (Some(base), None) => Some(format!("Team {} wins!", base.name())),
                     _ if elapsed >= PLAY_TIMEOUT => Some("Draw. Time expired.".into()),
                     _ => None,
                 };
                 for (entity, mut entry) in &mut clients {
-                    if !entry.player.seat.is_some_and(|seat| seat.mode == mode) {
+                    let Some(seat) = entry.player.seat.filter(|seat| seat.mode == mode) else {
                         continue;
-                    }
+                    };
                     if let Some(message) = &result {
                         *entry.mode = GameMode::Spectator;
                         commands.entity(entity).remove::<OpenInventory>();
                         entry.client.send_chat_message(message.clone());
+                        let won = winner.is_some_and(|base| base.index == seat.team);
+                        let sound = if won { sounds::WIN } else { sounds::LOSS };
+                        let position = entry.position.0;
+                        sounds::tell(&mut entry.client, position, sound);
                     } else {
                         commands::sidebar(&mut entry, mode, round, &teams_alive, elapsed);
                     }

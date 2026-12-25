@@ -47,6 +47,10 @@ impl Entity {
 }
 
 impl Entities {
+    pub fn position(&self, id: i32) -> Option<DVec3> {
+        self.visible.get(&id).map(|entity| entity.position)
+    }
+
     pub fn clientbound(&mut self, frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
         match frame.id {
             PlayerListS2c::ID => {
