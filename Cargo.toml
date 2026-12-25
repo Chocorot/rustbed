@@ -22,3 +22,7 @@ tracing = "0.1"
 aes = "0.8"
 cfb8 = "0.8"
 ring = "0.17"
+
+# Unoptimized, sending chunks takes most of the time of the tests.
+[profile.dev.package."*"]
+opt-level = 2

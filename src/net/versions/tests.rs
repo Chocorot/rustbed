@@ -48,6 +48,8 @@ use super::{items, world};
 use crate::arena::{Layers, Mode, LOBBY};
 use crate::game::GamePlugin;
 
+mod pairs;
+
 /// A number by the first protocol that uses it.
 type Since = &'static [(i32, i32)];
 
@@ -337,6 +339,8 @@ struct Peer {
     seen: Seen,
     /// Every teleport so far, which a client has to confirm in turn.
     teleports: Vec<i32>,
+    /// Whether players may also jump and change their game mode.
+    lenient: bool,
 }
 
 impl Peer {
@@ -353,6 +357,7 @@ impl Peer {
             own: 0,
             seen: Seen::default(),
             teleports: Vec::new(),
+            lenient: false,
         };
         let protocol = table.protocol;
         peer.send(0, |out| {
@@ -893,18 +898,18 @@ impl Peer {
                     String::new()
                 };
                 if protocol < V26_3 {
-                    ensure!(body.bool()?, "not on the ground");
+                    ensure!(body.bool()? || self.lenient, "not on the ground");
                 }
                 format!("move {id} {delta:?}{turn}")
             }
             Out::Look => {
                 let id = body.var()?;
                 if protocol >= V26_3 {
-                    ensure!(body.bool()?, "not on the ground");
+                    ensure!(body.bool()? || self.lenient, "not on the ground");
                 }
                 let turn = format!("{} {}", body.u8()?, body.u8()?);
                 if protocol < V26_3 {
-                    ensure!(body.bool()?, "not on the ground");
+                    ensure!(body.bool()? || self.lenient, "not on the ground");
                 }
                 format!("look {id} {turn}")
             }
@@ -926,7 +931,7 @@ impl Peer {
                 if protocol >= V26_4 {
                     ensure!(body.f32()? == yaw, "head turned away");
                 }
-                ensure!(body.bool()?, "not on the ground");
+                ensure!(body.bool()? || self.lenient, "not on the ground");
                 format!("teleport {id} {x} {y} {z} {yaw} {pitch}")
             }
             Out::HeadYaw => format!("head {} {}", body.var()?, body.u8()?),
@@ -1636,6 +1641,10 @@ impl Peer {
                     lines.push("unlisted 1".into());
                     continue;
                 }
+                if self.lenient && matches!(action, 1 | 2) {
+                    body.var()?;
+                    continue;
+                }
                 ensure!(action == 0, "player list action {action}");
                 let name = profile(body)?;
                 let (mode, ping) = (body.var()?, body.var()?);
@@ -1721,6 +1730,10 @@ impl Peer {
 
     fn next(&mut self, server: &mut Server) -> Result<(Out, String)> {
         let (id, data) = self.receive(server)?;
+        self.read(id, &data)
+    }
+
+    fn read(&mut self, id: i32, data: &[u8]) -> Result<(Out, String)> {
         let table = self.table;
         let packet = ALL_OUT
             .iter()
@@ -1741,7 +1754,7 @@ impl Peer {
             let expected = since(ids, self.protocol);
             ensure!(id == expected, "{packet:?} has ID {id}, not {expected}");
         }
-        let mut body = Body(&data);
+        let mut body = Body(data);
         let said = self
             .describe(packet, &mut body)
             .and_then(|said| body.done().map(|()| said))
