@@ -81,3 +81,21 @@ fn spectator_items_fly_faster_travel_and_leave() {
     assert_eq!(player(&app, out).life, Life::Lobby);
     assert_eq!(app.world().get::<FlyingSpeed>(out).unwrap().0, before);
 }
+
+#[test]
+fn a_spectator_cannot_throw_the_way_out_away() {
+    let mut app = setup(true);
+    let [(out, mut client), _, _] = one_out(&mut app);
+    client.send(&UpdateSelectedSlotC2s { slot: 8 });
+    client.send(&PlayerActionC2s {
+        action: PlayerAction::DropItem,
+        position: BlockPos::new(0, 0, 0),
+        direction: Direction::Down,
+        sequence: VarInt(0),
+    });
+    tick(&mut app, 3);
+    assert_eq!(item(&app, out, 44), (ItemKind::RedBed, 1));
+    use_slot(&mut app, &mut client, 8);
+    tick(&mut app, 2);
+    assert_eq!(player(&app, out).life, Life::Lobby);
+}

@@ -167,6 +167,73 @@ fn a_bridge_egg_lays_wool_behind_it_and_a_pearl_moves_its_thrower() {
     assert!(player(&app, first).health < STARTING_HEALTH);
 }
 
+#[test]
+fn a_pearl_does_not_go_through_a_ceiling() {
+    let mut world = Blocks::default();
+    for x in -3..=3 {
+        for z in -3..=3 {
+            world.set(BlockPos::new(x, 63, z), BlockState::STONE);
+            world.set(BlockPos::new(x, 67, z), BlockState::STONE);
+        }
+    }
+    let hit = DVec3::new(0.5, 67.0, 0.5);
+    let feet = landing(&world, hit, DVec3::Y).unwrap();
+    assert!((64.0..66.0).contains(&feet.y), "{feet}");
+}
+
+#[test]
+fn tnt_spares_the_team_of_an_owner_who_left() {
+    let mut app = setup(true);
+    let mut players = ["First", "Second", "Third"].map(|name| {
+        let (entity, mut client) = connect(&mut app, name);
+        queue(&mut client, Mode::Solo);
+        (entity, client)
+    });
+    tick(&mut app, START_DELAY + 42);
+    let [first, second] = [players[0].0, players[1].0];
+    let team = player(&app, first).team;
+    app.world_mut().get_mut::<Player>(second).unwrap().team = team;
+    record::<signals::Exploded>(&mut app);
+    aim(&mut app, first, 9.5, 0.0);
+    move_player(&mut app, second, DVec3::new(2.5, 65.0, 11.5));
+    give(&mut app, first, 36, ItemKind::Tnt, 1);
+    players[0].1.send(&UpdateSelectedSlotC2s { slot: 0 });
+    app.update();
+    let floor = BlockPos::new(0, 64, 11);
+    place(&mut players[0].1, Hand::Main, floor, Direction::Up);
+    app.update();
+    assert_eq!(flying(&mut app).len(), 1);
+    app.world_mut().entity_mut(first).insert(Despawned);
+    tick(&mut app, 60);
+    assert_eq!(recorded::<signals::Exploded>(&app).len(), 1);
+    assert_eq!(player(&app, second).health, STARTING_HEALTH);
+}
+
+#[test]
+fn a_bow_drawn_before_a_death_is_not_drawn_after_it() {
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    let armed = |app: &mut App| {
+        give(app, first, 36, ItemKind::Bow, 1);
+        give(app, first, 9, ItemKind::Arrow, 3);
+    };
+    armed(&mut app);
+    client.send(&UpdateSelectedSlotC2s { slot: 0 });
+    tick(&mut app, 2);
+    right_click(&mut client);
+    tick(&mut app, 2);
+    let death = crate::game::combat::Hurt::lethal(first, crate::game::combat::Cause::Void);
+    app.world_mut().send_event(death);
+    tick(&mut app, RESPAWN_DELAY + 5);
+    assert_eq!(player(&app, first).life, Life::Alive);
+    armed(&mut app);
+    right_click(&mut client);
+    app.update();
+    release(&mut client);
+    app.update();
+    assert!(flying(&mut app).is_empty(), "shot without drawing");
+}
+
 /// `cargo test --release -- --ignored stress --nocapture`
 #[test]
 #[ignore = "a measurement, not a check"]
@@ -201,6 +268,7 @@ fn stress_of_many_things_in_the_air() {
         let flight = Flight {
             id,
             owner,
+            team: 0,
             item: ItemKind::Arrow,
             position: DVec3::new(0.5, 75.0, 0.5),
             velocity: spot(index) * 0.5 + DVec3::Y * 1.5,

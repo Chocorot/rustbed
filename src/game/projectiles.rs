@@ -1,8 +1,6 @@
 //! Arrows, fireballs, lit TNT and thrown pearls, eggs and snowballs: shooting
 //! them, their flight by the vanilla rules, and what they do where they land.
 
-use std::collections::HashMap;
-
 use rand::Rng;
 use valence::entity::arrow::ArrowEntityBundle;
 use valence::entity::egg::EggEntityBundle;
@@ -28,7 +26,7 @@ use super::effects::Effects;
 use super::explosions::{Blast, Blasts};
 use super::matches::{Match, MatchId};
 use super::motion::Trail;
-use super::player::{self, Player, PlayerQuery, PlayerQueryItem};
+use super::player::{self, Life, Player, PlayerQuery, PlayerQueryItem, Seat};
 use super::signals::{ArrowHit, BlockPlaced, PlayerHurt, ProjectileLanded, ProjectileLaunched};
 use super::{items, physics, GameSet};
 use crate::config::{Gameplay, Projectiles};
@@ -48,6 +46,8 @@ pub struct FlightSystems;
 pub struct Flight {
     pub id: MatchId,
     pub owner: Entity,
+    /// The team of the owner, who may leave while it flies.
+    pub team: usize,
     /// An arrow, snowball, egg, ender pearl, fire charge or TNT.
     pub item: ItemKind,
     pub position: DVec3,
@@ -196,10 +196,11 @@ impl Shooting<'_, '_> {
         launch(&mut self.commands, flight, 0);
     }
 
-    fn blank(&self, id: MatchId, wool: BlockState) -> Flight {
+    fn blank(&self, Seat { id, team }: Seat, wool: BlockState) -> Flight {
         Flight {
             id,
             owner: Entity::PLACEHOLDER,
+            team,
             item: ItemKind::Arrow,
             position: DVec3::ZERO,
             velocity: DVec3::ZERO,
@@ -215,17 +216,17 @@ impl Shooting<'_, '_> {
         }
     }
 
-    /// The match a player can shoot in, and their team's wool.
-    fn playing(&self, player: &Player) -> Option<(MatchId, BlockState)> {
+    /// The seat of a player who can shoot, and their team's wool.
+    fn playing(&self, player: &Player) -> Option<(Seat, BlockState)> {
         let seat = player.alive()?;
         let (game, _) = self.matches.get(seat.id).ok()?;
         game.playing()
-            .then(|| (seat.id, game.base(seat.team).wool().1))
+            .then(|| (seat, game.base(seat.team).wool().1))
     }
 
     /// Uses the item in a hand: draws a bow, throws, or launches a fireball.
     fn use_item(&mut self, entry: &mut PlayerQueryItem, hands: &mut Hands, hand: Hand) {
-        let Some((id, wool)) = self.playing(&entry.player) else {
+        let Some((seat, wool)) = self.playing(&entry.player) else {
             return;
         };
         let slot = if hand == Hand::Main {
@@ -279,7 +280,7 @@ impl Shooting<'_, '_> {
         } else {
             entry.inventory.set_slot_amount(slot, count - 1);
         }
-        let blank = self.blank(id, wool);
+        let blank = self.blank(seat, wool);
         self.shoot(entry, item, speed, blank);
     }
 
@@ -289,7 +290,7 @@ impl Shooting<'_, '_> {
             return;
         };
         entry.flags.set_using_item(false);
-        let Some((id, wool)) = self.playing(&entry.player) else {
+        let Some((seat, wool)) = self.playing(&entry.player) else {
             return;
         };
         let bow = entry.inventory.slot(slot);
@@ -304,7 +305,7 @@ impl Shooting<'_, '_> {
             punch: level("punch"),
             flame: level("flame") > 0,
             critical: charge >= 1.0,
-            ..self.blank(id, wool)
+            ..self.blank(seat, wool)
         };
         if self.crowded(entry.entity) || items::balance(&entry.inventory, ItemKind::Arrow) == 0 {
             return;
@@ -337,9 +338,10 @@ impl Shooting<'_, '_> {
         if stack.is_empty() || !matches!(item, ItemKind::Tnt | ItemKind::FireCharge) {
             return;
         }
-        let Some((id, wool)) = self.playing(&entry.player) else {
+        let Some((seat, wool)) = self.playing(&entry.player) else {
             return;
         };
+        let id = seat.id;
         let pos = packet.position.get_in_direction(packet.face);
         let eye = physics::eye(entry.position.0, entry.entity_flags.sneaking());
         let tick = self.server.current_tick();
@@ -387,7 +389,7 @@ impl Shooting<'_, '_> {
             velocity: DVec3::new(-angle.sin() * 0.02, 0.2, -angle.cos() * 0.02),
             born: tick,
             owner: entry.entity,
-            ..self.blank(id, wool)
+            ..self.blank(seat, wool)
         };
         self.launched.send(ProjectileLaunched {
             id,
@@ -409,6 +411,12 @@ fn shoot(
     mut packets: EventReader<PacketEvent>,
     mut clients: Query<(PlayerQuery, &mut Hands), Without<Despawned>>,
 ) {
+    // A bow that was drawn at death is not drawn in the next life.
+    for (entry, mut hands) in &mut clients {
+        if entry.player.life != Life::Alive && hands.drawing.is_some() {
+            hands.drawing = None;
+        }
+    }
     for event in packets.read() {
         let Ok((mut entry, mut hands)) = clients.get_mut(event.client) else {
             continue;
@@ -448,19 +456,13 @@ struct Target {
 }
 
 /// Where on this tick's way something first meets a player it may hit, and whom.
-fn meets(
-    targets: &[Target],
-    flight: &Flight,
-    team: usize,
-    end: DVec3,
-    age: i64,
-) -> Option<(f64, Entity)> {
+fn meets(targets: &[Target], flight: &Flight, end: DVec3, age: i64) -> Option<(f64, Entity)> {
     targets
         .iter()
         .filter(|target| {
             target.id == flight.id
                 && (target.entity != flight.owner || age > LEAVING)
-                && (target.entity == flight.owner || target.team != team)
+                && (target.entity == flight.owner || target.team != flight.team)
         })
         .filter_map(|target| {
             let min = target.body.min() - DVec3::splat(MARGIN);
@@ -495,9 +497,10 @@ pub fn fits(world: &impl physics::Solids, feet: DVec3) -> bool {
 }
 
 /// Where a pearl that hit at `point`, flying along `velocity`, puts its owner:
-/// the nearest place to it where they fit.
+/// the nearest place to it where they fit, on the side it came from.
 pub fn landing(world: &impl physics::Solids, point: DVec3, velocity: DVec3) -> Option<DVec3> {
     let back = velocity.normalize_or_zero() * -1.0;
+    let before = point + back * 0.1;
     let lifts = [0.0, 0.5, 1.0, -0.5, -1.0, -1.8];
     (0..=8)
         .map(|step| point + back * (f64::from(step) * 0.4))
@@ -507,7 +510,10 @@ pub fn landing(world: &impl physics::Solids, point: DVec3, velocity: DVec3) -> O
                 .into_iter()
                 .flat_map(move |lift| [at + DVec3::Y * lift, middle + DVec3::Y * lift])
         })
-        .find(|&feet| fits(world, feet))
+        .find(|&feet| {
+            let middle = feet + DVec3::Y * 0.9;
+            fits(world, feet) && physics::raycast(world, before, middle).is_none()
+        })
 }
 
 /// Lays the bridge of an egg along the way it flew this tick.
@@ -598,10 +604,6 @@ fn flight(
             })
         })
         .collect();
-    let teams: HashMap<Entity, usize> = players
-        .iter()
-        .filter_map(|(entry, ..)| Some((entry.entity, entry.player.team?)))
-        .collect();
     for (entity, mut flight, mut position, mut velocity, mut angle, mut floating) in &mut flying {
         let age = tick - flight.born;
         let Ok((mut game, mut layer)) = matches.get_mut(flight.id) else {
@@ -650,6 +652,7 @@ fn flight(
                 landing_events.blasts.0.push_back(Blast {
                     id: flight.id,
                     owner: Some(flight.owner),
+                    team: Some(flight.team),
                     position: flight.position + DVec3::Y * 0.06,
                     item: flight.item,
                 });
@@ -689,8 +692,7 @@ fn flight(
         }
         let end = flight.position + flight.velocity;
         let block = physics::raycast(&*layer, flight.position, end);
-        let team = teams.get(&flight.owner).copied().unwrap_or(usize::MAX);
-        let player = meets(&targets, &flight, team, end, age)
+        let player = meets(&targets, &flight, end, age)
             .filter(|(at, _)| block.is_none_or(|(wall, _)| *at <= wall));
         let stop = player.map(|p| p.0).or(block.map(|b| b.0));
         let reached = stop.map_or(end, |at| flight.position.lerp(end, at));
@@ -734,6 +736,7 @@ fn flight(
             landing_events.blasts.0.push_back(Blast {
                 id: flight.id,
                 owner: Some(flight.owner),
+                team: Some(flight.team),
                 position: reached,
                 item: flight.item,
             });

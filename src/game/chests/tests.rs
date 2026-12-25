@@ -526,3 +526,27 @@ fn random_clicks_purchases_drops_and_deaths_keep_every_total() {
     }
     assert!(accepted > 50, "only {accepted} clicks moved anything");
 }
+
+#[test]
+fn two_first_deposits_in_one_tick_go_into_one_chest() {
+    let mut app = setup(true);
+    let [(first, mut one, base), (second, mut two, _), _] = team_of_two(&mut app);
+    let beside = arena::feet(base.team_chest) + DVec3::new(1.0, 0.0, 0.0);
+    for (entity, client) in [(first, &mut one), (second, &mut two)] {
+        move_player(&mut app, entity, beside);
+        give(&mut app, entity, 36, ItemKind::Diamond, 10);
+        client.send(&UpdateSelectedSlotC2s { slot: 0 });
+    }
+    tick(&mut app, 2);
+    for client in [&mut one, &mut two] {
+        client.send(&PlayerActionC2s {
+            action: PlayerAction::StartDestroyBlock,
+            position: base.team_chest,
+            direction: Direction::Up,
+            sequence: VarInt(1),
+        });
+    }
+    tick(&mut app, 3);
+    let inside: i8 = team_contents(&mut app, first).iter().map(|s| s.count).sum();
+    assert_eq!(inside, 20);
+}

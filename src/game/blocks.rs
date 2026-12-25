@@ -34,6 +34,17 @@ pub fn is_map_block(game: &Match, pos: BlockPos) -> bool {
     !game.placed.contains(&pos) && game.map.blocks.get(pos) != BlockState::AIR
 }
 
+/// What is left where a placed block goes: air, or the water or lava of the map
+/// that it was put into.
+pub fn beneath(game: &Match, pos: BlockPos) -> BlockState {
+    let state = game.map.blocks.get(pos);
+    if state.is_liquid() {
+        state
+    } else {
+        BlockState::AIR
+    }
+}
+
 /// Whether nothing may be put here.
 pub fn is_protected(game: &Match, pos: BlockPos) -> bool {
     !game.map.build.contains(pos) || game.map.protected.contains(&pos)
@@ -237,7 +248,7 @@ fn dig(
                 block: state,
             };
             if game.placed.remove(&pos) {
-                layer.set_block(pos, BlockState::AIR);
+                layer.set_block(pos, beneath(&game, pos));
                 broken.block.send(event);
                 continue;
             }

@@ -6,7 +6,7 @@
 
 use valence::abilities::{FlyingSpeed, PlayerAbilitiesFlags};
 use valence::event_loop::PacketEvent;
-use valence::inventory::{ClickSlotEvent, InventoryKind, OpenInventory};
+use valence::inventory::{ClickSlotEvent, DropItemStackEvent, InventoryKind, OpenInventory};
 use valence::nbt::{compound, Value};
 use valence::prelude::*;
 use valence::protocol::packets::play::PlayerInteractItemC2s;
@@ -100,8 +100,10 @@ type Equipped<'a> = (
 fn equip(
     mut commands: Commands,
     gameplay: Res<Gameplay>,
+    mut drops: EventReader<DropItemStackEvent>,
     mut players: Query<Equipped, Without<Despawned>>,
 ) {
+    let dropped: Vec<_> = drops.read().map(|event| event.client).collect();
     for (entity, player, mut inventory, mut abilities, mut speed, spectator) in &mut players {
         let out = player.life == Life::Eliminated && player.team.is_some();
         match spectator {
@@ -125,6 +127,14 @@ fn equip(
                 commands.entity(entity).remove::<Spectator>();
             }
             _ => {}
+        }
+        // They cannot throw their items away.
+        if out && dropped.contains(&entity) {
+            for kit in [TELEPORTER, SPEED, AGAIN, LEAVE] {
+                let set = spectator.map_or(0, |spectator| spectator.speed);
+                let count = if kit == SPEED { set as i8 + 1 } else { 1 };
+                inventory.set_slot(kit.0, item(kit, count));
+            }
         }
     }
 }

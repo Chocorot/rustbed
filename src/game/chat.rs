@@ -423,6 +423,11 @@ fn death_lines(cause: Cause, by: bool) -> &'static [&'static str] {
             "{v} §7caught {k}§7's arrow.",
         ],
         (Cause::Projectile, false) => &["{v} §7was shot down.", "{v} §7met a stray arrow."],
+        (Cause::Mob, true) => &[
+            "{v} §7was hunted down by {k}§7's pet.",
+            "{v} §7lost to {k}§7's little helper.",
+        ],
+        (Cause::Mob, false) => &["{v} §7was mauled.", "{v} §7made a fine snack."],
         (Cause::Explosion, true) => &[
             "{v} §7was blown up by {k}§7.",
             "{v} §7opened {k}§7's present.",

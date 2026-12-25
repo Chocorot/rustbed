@@ -481,7 +481,13 @@ fn throw(
             continue;
         };
         let mut stack = event.stack.clone();
-        if event.from_slot.is_none() && single.contains(&event.client) && stack.count > 1 {
+        // A later click may have put something else on the cursor. Then all of
+        // it is dropped, as Valence has it.
+        if event.from_slot.is_none()
+            && single.contains(&event.client)
+            && stack.count > 1
+            && entry.cursor.0.is_empty()
+        {
             entry.cursor.0 = stack.clone().with_count(stack.count - 1);
             stack.count = 1;
         }

@@ -80,10 +80,20 @@ pub fn opens(state: BlockState, sneaking: bool, empty_hand: bool) -> bool {
     chest && (!sneaking || empty_hand)
 }
 
-/// Stands a chest at each place that a map marks and does not fill itself.
-fn build(mut matches: Query<(&Match, &mut ChunkLayer), Added<Match>>) {
-    for (game, mut layer) in &mut matches {
+/// Stands a chest at each place that a map marks and does not fill itself. The
+/// team chests are there from the start, because two teammates may be the first
+/// to use theirs in the same tick.
+fn build(
+    mut commands: Commands,
+    mut matches: Query<(Entity, &Match, &mut ChunkLayer), Added<Match>>,
+) {
+    for (id, game, mut layer) in &mut matches {
         for base in &game.map.bases {
+            let chest = Chest {
+                owner: Owner::Team(base.index),
+                slots: vec![ItemStack::EMPTY; SIZE.into()],
+            };
+            commands.spawn((chest, MatchScoped(id)));
             for (pos, ender) in [(base.team_chest, false), (base.ender_chest, true)] {
                 if game.map.blocks.get(pos) == BlockState::AIR {
                     layer.set_block(pos, kind(ender).1);
@@ -474,7 +484,11 @@ fn tidy(
     for (entity, chest, scope) in &chests {
         // An ender chest goes with its owner: out of the game, or out of the match.
         if let Owner::Player(owner) = chest.owner {
-            let gone = players.get(owner).map_or(true, |(player, ..)| {
+            // It waits for one who may still come back.
+            let away = matches
+                .get(scope.0)
+                .is_ok_and(|game| game.away.iter().any(|away| away.old == owner));
+            let gone = players.get(owner).map_or(!away, |(player, ..)| {
                 player.match_id != Some(scope.0) || player.life == Life::Eliminated
             });
             if gone {
@@ -559,7 +573,10 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(EventLoopUpdate, use_chests)
         .add_systems(EventLoopPostUpdate, (guard, remember).chain())
         .add_systems(Update, build.in_set(GameSet::Present))
-        .add_systems(Update, (tidy, opened, hand_back).in_set(GameSet::Present))
+        .add_systems(
+            Update,
+            ((hand_back, tidy).chain(), opened).in_set(GameSet::Present),
+        )
         // Everything since the last tick, before the first packet of this one.
         .add_systems(First, remember)
         .add_systems(Last, forget);

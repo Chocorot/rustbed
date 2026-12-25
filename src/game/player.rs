@@ -3,7 +3,9 @@
 use valence::entity::attributes::{EntityAttribute, EntityAttributes};
 use valence::entity::living::Health;
 use valence::entity::OnGround;
+use valence::event_loop::EventLoopUpdate;
 use valence::inventory::{HeldItem, OpenInventory};
+use valence::movement::MovementEvent;
 use valence::prelude::bevy_ecs::query::QueryData;
 use valence::prelude::*;
 use valence::protocol::packets::play::HealthUpdateS2c;
@@ -199,7 +201,9 @@ pub fn die(
         .filter(|(_, at)| tick - at <= window)
         .map(|(attacker, _)| *attacker)
         .collect();
-    let killer = attacker.or_else(|| recent.last().copied());
+    // One's own TNT does not take the kill from an enemy.
+    let enemy = attacker.filter(|&attacker| attacker != entity);
+    let killer = enemy.or(recent.last().copied()).or(attacker);
     entry.player.life = if respawns {
         Life::Respawning(Timer::after(tick, gameplay.rounds.respawn_ticks))
     } else {
@@ -392,6 +396,22 @@ fn join(
     }
 }
 
+/// Positions beyond this are refused, as in vanilla. Valence would panic over
+/// chunks at the end of the numbers.
+const FARTHEST: f64 = 3e7;
+
+/// Puts a client back that says it is impossibly far away.
+fn refuse_far(mut moves: EventReader<MovementEvent>, mut clients: Query<&mut Position>) {
+    let far = |position: DVec3| position.abs().max_element() > FARTHEST;
+    for event in moves.read() {
+        if far(event.position) && !far(event.old_position) {
+            if let Ok(mut position) = clients.get_mut(event.client) {
+                position.0 = event.old_position;
+            }
+        }
+    }
+}
+
 /// `/lobby` leaves a queue or forfeits a match.
 pub(super) fn leave_command(
     mut commands: Commands,
@@ -567,6 +587,7 @@ fn respawn_countdown(
 
 pub(super) fn plugin(app: &mut App) {
     app.add_command(CommandSpec::simple("lobby", "/lobby", Permission::Everyone))
+        .add_systems(EventLoopUpdate, refuse_far)
         .add_systems(
             Update,
             (

@@ -363,6 +363,7 @@ fn decide(
         let mut next = Match::new(game.mode, map);
         next.phase = game.phase;
         next.decided = true;
+        next.forced = game.forced;
         next.roster = std::mem::take(&mut game.roster);
         for &player in &next.roster {
             if let Ok(mut entry) = players.get_mut(player) {

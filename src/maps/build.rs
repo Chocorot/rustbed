@@ -567,7 +567,8 @@ pub fn build(
     );
     let mut protected = HashSet::new();
     for base in &bases {
-        let places = [base.shop, base.upgrades];
+        let spawn = BlockPos::from(DVec3::from(base.spawn));
+        let places = [base.shop, base.upgrades, spawn];
         for site in places.into_iter().chain(base.forges()) {
             protected.extend([site, site.get_in_direction(Direction::Up)]);
         }

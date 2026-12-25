@@ -25,6 +25,7 @@ fn every_death_has_something_to_say() {
         Cause::Fall,
         Cause::Void,
         Cause::Projectile,
+        Cause::Mob,
         Cause::Explosion,
         Cause::Fire,
     ] {

@@ -209,3 +209,24 @@ fn matches_that_move_leave_nothing_behind() {
     }
     assert!(counts.iter().all(|count| *count == counts[0]), "{counts:?}");
 }
+
+#[test]
+fn a_forced_start_survives_the_vote() {
+    let mut app = two_maps();
+    app.insert_resource(crate::game::Development(false));
+    let [(first, mut client), (_, mut other)] =
+        ["First", "Second"].map(|name| connect(&mut app, name));
+    queue(&mut client, Mode::Solo);
+    queue(&mut other, Mode::Solo);
+    tick(&mut app, 3);
+    let old = map_of(&app, first).0;
+    use_slot(&mut app, &mut client, 4);
+    choose(&mut app, first, &mut client, 1);
+    // An admin's `/start`.
+    let now = app.world().resource::<Server>().current_tick();
+    let mut game = app.world_mut().get_mut::<Match>(old).unwrap();
+    assert!(game.force_start(now));
+    tick(&mut app, 10);
+    assert_eq!(map_of(&app, first).1, "other");
+    assert_eq!(player(&app, first).life, Life::Alive);
+}

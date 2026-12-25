@@ -153,8 +153,7 @@ fn fly(
             hurts.send(Hurt {
                 victim,
                 attacker: None,
-                // Melee hurts need a player behind them.
-                cause: Cause::Projectile,
+                cause: Cause::Mob,
                 amount: DAMAGE,
                 knockback: Some(away.as_vec3() * 12.0 + Vec3::Y * 8.0),
             });
@@ -187,7 +186,7 @@ fn tear(
             .collect();
         for pos in near {
             game.placed.remove(&pos);
-            chunks.set_block(pos, BlockState::AIR);
+            chunks.set_block(pos, super::blocks::beneath(&game, pos));
         }
     }
 }

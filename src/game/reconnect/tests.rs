@@ -89,3 +89,39 @@ fn gear_ender_chest_and_statistics_come_back() {
         .collect();
     assert!(kinds.contains(&ItemKind::IronPickaxe) && kinds.contains(&ItemKind::IronBoots));
 }
+
+#[test]
+fn an_ender_chest_waits_for_its_owner() {
+    use crate::game::chests::{Chest, Owner};
+    use crate::game::matches::MatchScoped;
+
+    let mut app = setup(true);
+    let [(_, _keep, _), (second, _, _)] = solo(&mut app);
+    let id = match_of(&app, Mode::Solo);
+    let owner = Owner::Player(second);
+    let slots = vec![ItemStack::new(ItemKind::Emerald, 2, None)];
+    let chest = (Chest { owner, slots }, MatchScoped(id));
+    let chest = app.world_mut().spawn(chest).id();
+    disconnect(&mut app, second);
+    tick(&mut app, 40);
+    let (again, _client) = connect(&mut app, "Second");
+    tick(&mut app, 10);
+    let chest = app.world().get::<Chest>(chest).expect("it is kept");
+    assert_eq!(chest.owner, Owner::Player(again));
+    assert_eq!(chest.slots[0].count, 2);
+}
+
+#[test]
+fn all_resources_of_a_leaver_are_dropped() {
+    let mut app = setup(true);
+    let [(_, _keep, _), (second, _, _)] = solo(&mut app);
+    move_player(&mut app, second, DVec3::new(0.5, 65.0, 9.5));
+    for slot in 9..12 {
+        give(&mut app, second, slot, ItemKind::IronIngot, 50);
+    }
+    disconnect(&mut app, second);
+    let world = app.world_mut();
+    let mut drops = world.query_filtered::<&valence::entity::item::Stack, With<drops::Loose>>();
+    let lying: i32 = drops.iter(world).map(|s| i32::from(s.0.count)).sum();
+    assert_eq!(lying, 150);
+}

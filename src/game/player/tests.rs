@@ -128,3 +128,71 @@ fn the_dead_wait_above_the_map_and_count_down() {
     assert_eq!(seconds, [5, 4, 3, 2, 1]);
     assert_eq!(player(&app, first).life, Life::Alive);
 }
+
+#[test]
+fn an_impossible_position_is_refused() {
+    use valence::protocol::packets::play::{FullC2s, TeleportConfirmC2s};
+    use valence::teleport::TeleportState;
+
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    let feet = DVec3::new(0.5, 65.0, 9.5);
+    move_player(&mut app, first, feet);
+    let id = match_of(&app, Mode::Solo);
+    let far = DVec3::new(8.5, 65.0, 9.5);
+    let world = app.world_mut();
+    let stack = ItemStack::new(ItemKind::Obsidian, 1, None);
+    drops::spawn(&mut world.commands(), id, far, stack, Some(0));
+    world.flush();
+    app.update();
+    for (position, yaw) in [
+        (DVec3::splat(1e300), 0.0),
+        (DVec3::splat(-1e300), f32::MAX),
+        (DVec3::new(f64::from(i32::MAX), 65.0, 0.5), 0.0),
+        (
+            DVec3::new(0.5, f64::from(i32::MAX), f64::from(i32::MIN)),
+            0.0,
+        ),
+    ] {
+        // Valence ignores a client that has not confirmed its teleports.
+        let state = app.world().get::<TeleportState>(first).unwrap();
+        let next = state.teleport_id_counter();
+        for id in next - state.pending_teleports()..next {
+            client.send(&TeleportConfirmC2s {
+                teleport_id: VarInt(id as i32),
+            });
+        }
+        app.update();
+        client.send(&FullC2s {
+            position,
+            yaw,
+            pitch: 0.0,
+            on_ground: true,
+        });
+        tick(&mut app, 2);
+        assert_eq!(app.world().get::<Position>(first).unwrap().0, feet);
+        assert_eq!(thrown(&mut app).len(), 1, "picked up from afar");
+    }
+}
+
+#[test]
+fn ones_own_tnt_does_not_take_the_kill_from_an_enemy() {
+    let mut app = setup(true);
+    let [(first, _, _), (second, _, _)] = solo(&mut app);
+    record::<signals::PlayerDied>(&mut app);
+    app.world_mut().send_event(Hurt {
+        victim: first,
+        attacker: Some(second),
+        cause: Cause::Projectile,
+        amount: 1.0,
+        knockback: None,
+    });
+    tick(&mut app, 20);
+    let mut death = Hurt::lethal(first, Cause::Explosion);
+    death.attacker = Some(first);
+    app.world_mut().send_event(death);
+    tick(&mut app, 2);
+    let died = &recorded::<signals::PlayerDied>(&app)[0];
+    assert_eq!(died.killer, Some(second));
+    assert!(died.assists.is_empty());
+}

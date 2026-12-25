@@ -26,6 +26,8 @@ pub enum Cause {
     /// Kills whatever the protection.
     Void,
     Projectile,
+    /// A bed bug, a Dream Defender or a dragon.
+    Mob,
     Explosion,
     #[allow(dead_code)] // For fire.
     Fire,
@@ -327,7 +329,10 @@ pub fn defence(inventory: &Inventory, team_protection: u8) -> Defence {
 /// The health that a blow of `damage` takes, by the 1.8 rules in their order:
 /// a blocking sword, armor, Resistance, Protection.
 pub fn reduce(rules: &Combat, damage: f32, cause: Cause, defence: Defence) -> f32 {
-    let blow = matches!(cause, Cause::Melee | Cause::Projectile | Cause::Explosion);
+    let blow = matches!(
+        cause,
+        Cause::Melee | Cause::Projectile | Cause::Mob | Cause::Explosion
+    );
     let mut damage = damage;
     // Nothing to soften, such as from a snowball.
     if cause == Cause::Void || damage <= 0.0 {

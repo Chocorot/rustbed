@@ -11,6 +11,7 @@ fn blast(id: MatchId, position: DVec3, item: ItemKind) -> Blast {
     Blast {
         id,
         owner: None,
+        team: None,
         position,
         item,
     }

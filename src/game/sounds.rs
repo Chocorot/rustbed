@@ -129,12 +129,7 @@ struct Happenings<'w, 's> {
     levels: EventReader<'w, 's, LevelUp>,
 }
 
-fn match_events(
-    mut events: Happenings,
-    players: Query<&Player>,
-    positions: Query<&Position>,
-    mut listeners: Listeners,
-) {
+fn match_events(mut events: Happenings, players: Query<&Player>, mut listeners: Listeners) {
     for event in events.countdown.read() {
         listeners.all(event.id, COUNTDOWN);
     }
@@ -154,11 +149,8 @@ fn match_events(
             if let Some(killer) = killer {
                 listeners.one(killer, FINAL_KILL);
             }
-            // Where the victim was before being sent home.
-            let at = killer.and_then(|k| positions.get(k).ok());
-            if let Some(at) = at {
-                listeners.particles(event.id, Particle::LargeSmoke, at.0 + DVec3::Y, 0.5, 20);
-            }
+            let at = event.position + DVec3::Y;
+            listeners.particles(event.id, Particle::LargeSmoke, at, 0.5, 20);
         }
     }
     for event in events.ended.read() {

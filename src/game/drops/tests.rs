@@ -177,3 +177,28 @@ fn teammates_at_a_generator_each_get_what_one_picks_up() {
     };
     assert_eq!((count(&app, first), count(&app, mate)), (5, 5));
 }
+
+#[test]
+fn what_a_click_put_on_the_cursor_survives_a_drop_in_the_same_tick() {
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    give(&mut app, first, 20, ItemKind::Diamond, 10);
+    app.world_mut().get_mut::<CursorItem>(first).unwrap().0 =
+        ItemStack::new(ItemKind::Obsidian, 3, None);
+    app.update();
+    let mut drop = click(&app, first, -999, 1, ClickMode::Click);
+    drop.carried_item = ItemStack::new(ItemKind::Obsidian, 2, None);
+    client.send(&drop);
+    let mut take = click(&app, first, 20, 0, ClickMode::Click);
+    take.slot_changes = Cow::Owned(vec![SlotChange {
+        idx: 20,
+        stack: ItemStack::EMPTY,
+    }]);
+    take.carried_item = ItemStack::new(ItemKind::Diamond, 10, None);
+    client.send(&take);
+    app.update();
+    let cursor = app.world().get::<CursorItem>(first).unwrap().0.clone();
+    assert_eq!((cursor.item, cursor.count), (ItemKind::Diamond, 10));
+    let obsidian: i8 = thrown(&mut app).iter().map(|drop| drop.2).sum();
+    assert_eq!(obsidian, 3);
+}

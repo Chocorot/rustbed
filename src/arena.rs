@@ -204,7 +204,8 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
             let bed = BlockState::RED_BED.set(PropName::Facing, base.bed.facing);
             blocks.set(base.bed.foot, bed.set(PropName::Part, PropValue::Foot));
             blocks.set(base.bed.head, bed.set(PropName::Part, PropValue::Head));
-            for site in [base.shop, base.upgrades, base.forge] {
+            let spawn = BlockPos::from(DVec3::from(base.spawn));
+            for site in [base.shop, base.upgrades, base.forge, spawn] {
                 protected.extend([site, site.get_in_direction(Direction::Up)]);
             }
             base

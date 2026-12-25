@@ -73,6 +73,12 @@ fn every_included_map_passes_the_check_without_findings() {
         let fitting = arenas().iter().filter(|m| m.modes.contains(&mode)).count();
         assert_eq!(fitting, 2, "{mode:?}");
     }
+    for map in arenas() {
+        for base in &map.bases {
+            let spawn = BlockPos::from(DVec3::from(base.spawn));
+            assert!(map.protected.contains(&spawn), "{} {spawn:?}", map.name);
+        }
+    }
     let lobby = reports[0].lobby.as_ref().unwrap();
     assert_eq!((lobby.guides.len(), lobby.boards.len()), (5, 3));
 }

@@ -8,7 +8,7 @@ use valence::prelude::*;
 use valence::protocol::packets::play::ExplosionS2c;
 use valence::protocol::WritePacket;
 
-use super::blocks::is_bed;
+use super::blocks::{beneath, is_bed};
 use super::combat::{Cause, Hurt};
 use super::matches::{Match, MatchId};
 use super::motion::Trail;
@@ -23,6 +23,8 @@ use crate::config::{Gameplay, Projectiles};
 pub struct Blast {
     pub id: MatchId,
     pub owner: Option<Entity>,
+    /// The team of the owner, who may have left since.
+    pub team: Option<usize>,
     pub position: DVec3,
     /// A fire charge or TNT, which differ in strength.
     pub item: ItemKind,
@@ -199,10 +201,6 @@ fn explode(
         }
         let power = strength(rules, blast.item).power;
         // Who is shielded is judged before the shield may break.
-        let owner_team = blast
-            .owner
-            .and_then(|owner| players.get(owner).ok())
-            .and_then(|(owner, _)| owner.player.team);
         for (mut entry, trail) in &mut players {
             let packet = ExplosionS2c {
                 pos: blast.position,
@@ -222,7 +220,7 @@ fn explode(
                 continue;
             };
             let own = blast.owner == Some(entry.entity);
-            let friend = !own && owner_team == Some(seat.team);
+            let friend = !own && blast.team == Some(seat.team);
             let velocity = (trail.velocity() + push) * 20.0;
             entry.client.set_velocity(velocity.as_vec3());
             entry.player.blown = true;
@@ -255,7 +253,7 @@ fn explode(
         );
         for pos in gone {
             if layer.block(pos).is_some_and(|block| !is_bed(block.state)) {
-                layer.set_block(pos, BlockState::AIR);
+                layer.set_block(pos, beneath(&game, pos));
                 game.placed.remove(&pos);
             }
         }

@@ -143,7 +143,8 @@ Right-click the chests at a base.
 - The **team chest** is shared by the team. Enemies can open it only once the
   team is eliminated.
 - The **ender chest** holds your own items, whichever ender chest you open. Its
-  contents are lost when you are eliminated or leave.
+  contents are lost when you are eliminated or give up your place, and wait for
+  you while you can still rejoin.
 - Hit a chest while holding iron, gold, diamonds or emeralds to put them in.
 
 ## Utility items
@@ -285,14 +286,14 @@ On every release, blocking reduces melee damage by the 1.8 sword-blocking rules.
 | Bow (needs arrows) | Hold to draw, let go to shoot. Power, Punch and Flame work |
 | Fireball (fire charge) | Flies straight and explodes. Half a second between two |
 | TNT | Place it: it is lit at once and explodes after 2.6 seconds |
-| Ender pearl | Takes you where it lands, for some health |
+| Ender pearl | Takes you where it lands, for some health, but never through a wall or ceiling |
 | Bridge egg (egg) | Lays a bridge of your wool along its flight |
 | Bed bug (snowball) | Pushes who it hits, and a silverfish hatches |
 
 Explosions throw players and break only blocks that players placed; beds and
 glass stay, and glass shields what is behind it. Your own explosion hurts you
-little and teammates not at all, so it can carry you (a fireball or TNT jump).
-The fall after it does half damage.
+little and teammates not at all, even if you have left since, so it can carry
+you (a fireball or TNT jump). The fall after it does half damage.
 
 ## Dying
 
@@ -300,7 +301,7 @@ The fall after it does half damage.
   the map meanwhile.
 - Your iron, gold, diamonds and emeralds go to whoever killed you. Without a
   killer they drop where you died, or are lost in the void. A hit within the
-  last ten seconds counts.
+  last ten seconds counts, even if your own TNT or fireball finishes you.
 - After your bed is gone a death is final. You can then fly over the match,
   unseen and unable to touch anything. Your items: a teleporter to a player, a
   flying speed setting, play again, and back to the lobby.
@@ -312,11 +313,12 @@ The fall after it does half damage.
 
 ## Blocks and falls
 
-Arena structures are permanent. Players can mine placed blocks and destroy
-either half of an enemy bed. Blocks take as long as in Minecraft: the right tool,
-Efficiency and Haste are faster; water and being in the air are slower. Falling
-more than three blocks hurts, unless water, a ladder, a vine or a cobweb stops
-you. Falling into the void is lethal.
+Arena structures are permanent, and so are the water and lava of a map. Nothing
+can be built where a team spawns, at generators or at keepers. Players can mine
+placed blocks and destroy either half of an enemy bed. Blocks take as long as in
+Minecraft: the right tool, Efficiency and Haste are faster; water and being in
+the air are slower. Falling more than three blocks hurts, unless water, a ladder,
+a vine or a cobweb stops you. Falling into the void is lethal.
 
 ## Results
 

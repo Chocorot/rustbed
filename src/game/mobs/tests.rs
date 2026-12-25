@@ -62,3 +62,24 @@ fn a_dream_defender_can_be_fought_off() {
     tick(&mut app, 2);
     assert_eq!(mobs(&mut app)[0].2, 95.0);
 }
+
+#[test]
+fn the_bite_of_a_bed_bug_is_no_arrow() {
+    let mut app = setup(true);
+    let [(first, _, _), (second, _, enemy)] = solo(&mut app);
+    record::<crate::game::combat::Hurt>(&mut app);
+    record::<signals::ArrowHit>(&mut app);
+    let spot = DVec3::from(enemy.spawn);
+    move_player(&mut app, second, spot);
+    let id = match_of(&app, Mode::Solo);
+    app.world_mut().send_event(signals::ProjectileLanded {
+        id,
+        owner: first,
+        item: ItemKind::Snowball,
+        position: spot + DVec3::new(2.0, 0.0, 0.0),
+        hit: None,
+    });
+    tick(&mut app, 60);
+    assert!(!recorded::<crate::game::combat::Hurt>(&app).is_empty());
+    assert!(recorded::<signals::ArrowHit>(&app).is_empty());
+}

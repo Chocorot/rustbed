@@ -80,11 +80,15 @@ fn reserve(
                     resources,
                 });
             } else {
-                for (item, count) in resources {
-                    let until = tick + gameplay.rounds.pickup_delay_ticks;
-                    let stack = ItemStack::new(item, count.min(64) as i8, None);
-                    let at = leaver.position.0;
-                    drops::spawn(&mut commands, seat.id, at, stack, Some(until));
+                let until = tick + gameplay.rounds.pickup_delay_ticks;
+                let at = leaver.position.0;
+                for (item, mut count) in resources {
+                    while count > 0 {
+                        let amount = count.min(item.max_stack() as u16);
+                        count -= amount;
+                        let stack = ItemStack::new(item, amount as i8, None);
+                        drops::spawn(&mut commands, seat.id, at, stack, Some(until));
+                    }
                 }
             }
         }

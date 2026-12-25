@@ -9,12 +9,12 @@ use valence::interact_block::InteractBlockEvent;
 use valence::math::Aabb;
 use valence::prelude::*;
 
-use super::combat::{Cause, Hurt};
+use super::combat::{weapon_damage, Cause, Hurt};
 use super::matches::{Match, MatchId, MatchScoped};
 use super::player::{Player, PlayerQuery};
 use super::signals::ProjectileLanded;
 use super::utility::{aimed, correct, take_one};
-use super::{items, physics, GameSet};
+use super::{physics, GameSet};
 use crate::arena;
 use crate::config::Gameplay;
 
@@ -248,7 +248,7 @@ fn hit(
             continue;
         }
         let item = entry.inventory.slot(entry.held.slot()).item;
-        mob.health -= items::sword_damage(&gameplay, item);
+        mob.health -= weapon_damage(&gameplay, item);
         statuses.trigger(EntityStatus::PlayAttackSound);
     }
 }
@@ -327,7 +327,7 @@ fn think(
                 hurts.send(Hurt {
                     victim,
                     attacker: Some(mob.owner),
-                    cause: Cause::Projectile,
+                    cause: Cause::Mob,
                     amount: kind.damage,
                     knockback: Some(towards.as_vec3() * 6.0 + Vec3::Y * 5.0),
                 });
