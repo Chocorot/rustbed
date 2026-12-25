@@ -19,30 +19,65 @@ From the repository root, start a local two-player test server.
 SKYFORGE_DEV=1 cargo run --locked
 ```
 
-Direct-connect to `127.0.0.1:25565` from **Minecraft Java 1.8.x, 1.12.2,
-1.16.4–1.16.5, 1.18.2–1.19, 1.20–1.20.2, 1.21.11, or 26.4.1**. Both players must pick the same mode. Without `SKYFORGE_DEV=1`,
+Direct-connect to `127.0.0.1:25565` from any **Minecraft Java release from 1.8
+to 26.4.1**. Both players must pick the same mode. Without `SKYFORGE_DEV=1`,
 each queue waits for a full roster.
 
 ## Native multi-version play
 
-Skyforge's Rust listener accepts all of these releases on the same address.
-The startup line and the server list show the current set. With
-`SKYFORGE_DEV=1` it also lets in the releases between 1.9 and 26.4.1 that have
-not passed a full test match yet.
-Players on these releases share the same lobby, queues, arenas, and 1.8-style combat rules. The server runs
-from the Rust executable and uses one listener for status, login, and play.
+All releases connect to the same address and share the same lobby, queues,
+arenas, and 1.8-style combat rules. One Rust listener handles status, login, and
+play; the startup line and the server list show the releases it accepts.
 
-Use 1.8.9 as the reference client for legacy combat. On the server side,
-the 1.8 adapter translates the packets Skyforge uses for Bed Wars, including
-terrain, entities, commands, inventories, and scoreboards. The adapter in
-`src/net/versions` does the same for every release from 1.9 on. Packet, block,
-item, and entity numbers come from tables made by `tools/protocol_tables.py`,
-and the code branches where a packet's layout changed.
+The game itself speaks 1.20.1. The listener reads each client's protocol number
+and translates packets both ways:
 
-To host for friends, run `SKYFORGE_ADDR=0.0.0.0:25565 cargo run --locked`
-with `SKYFORGE_DEV` unset. Skyforge verifies Minecraft accounts with Mojang's
+| Client | Handled by |
+| --- | --- |
+| 1.20–1.20.1 | No translation |
+| 1.8 | `src/net/legacy/`, also the best reference for legacy combat (use 1.8.9) |
+| Everything else | `src/net/versions/` |
+
+In `src/net/versions`, packet, block, item, and entity numbers come from
+[generated tables](src/net/versions/data/README.md), and the code branches where
+a packet's layout changed. Login differs too: releases 1.19 to 1.19.2 sign it,
+and 26.4 replaced the older RSA encryption with a new key exchange
+(`secure.rs`).
+
+To host for friends, run
+`SKYFORGE_ADDR=0.0.0.0:25565 cargo run --release --locked` with `SKYFORGE_DEV`
+unset. Without `--release`, encrypting the world for 26.4 clients is too slow
+and they join late. Skyforge verifies Minecraft accounts with Mojang's
 session service when bound to a non-loopback address. On loopback it uses
 offline login for local testing.
+
+## Add a Minecraft release
+
+For releases newer than the ones above.
+
+1. Set up the generator's inputs as described in
+   [protocol data](src/net/versions/data/README.md#regenerate), and add the
+   official reports for the new release.
+2. Edit `tools/protocol_tables.py`:
+   - If the release keeps an existing protocol number, add its name to that
+     row of `VERSIONS`.
+   - Otherwise add a row at the end of `VERSIONS`, with `None` as the
+     minecraft-data name, and an entry in `REGISTRIES`. The latter names the
+     PicoLimbo folder with the registries and tags. Reuse the previous one only
+     if they did not change; if they did, you need a PicoLimbo revision that has
+     the new ones.
+   - If the bed's block entity number changed, add it to `BED_ENTITY`.
+3. Run the generator. In `tables.rs`, a new `-1` in the packet lists can mean
+   that a packet was renamed; add the new name to `CLIENTBOUND` or
+   `SERVERBOUND` and run it again.
+4. Where a packet's layout changed, add a release constant to
+   `src/net/versions/table.rs` and branch on it in `src/net/versions`.
+5. Run the tests (see [Play](#play)), start a `SKYFORGE_DEV=1` server, and play a
+   full match on the new release.
+6. Add its protocol number to `VERIFIED` in `src/net/versions/table.rs`, and
+   update the release range in this file. A server without `SKYFORGE_DEV=1` only
+   accepts releases from the tables once they are in that list. `SKYFORGE_DEV=1`
+   accepts the others too, and only works on a loopback address.
 
 ## Play
 
