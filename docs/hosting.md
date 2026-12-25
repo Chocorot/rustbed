@@ -1,0 +1,231 @@
+# Hosting a Rustbed server
+
+One program file. Nothing to install: no Rust, no Java, no libraries.
+
+## Download
+
+| System | File |
+| --- | --- |
+| Windows, 64-bit | `rustbed-windows-x64.exe` |
+| Linux, Intel or AMD | `rustbed-linux-x64` |
+| Linux, ARM 64-bit (such as a Raspberry Pi with a 64-bit system) | `rustbed-linux-arm64` |
+| macOS, Apple or Intel chip | `rustbed-macos` |
+
+- `SHA256SUMS` lists the checksum of each file.
+- Check yours with `shasum -a 256 <file>` (macOS), `sha256sum <file>` (Linux) or
+  `certutil -hashfile <file> SHA256` (Windows).
+
+## First start
+
+1. Make an empty folder that you own and put the file in it.
+2. Run it.
+   - Windows: double-click it.
+   - Linux: `chmod +x rustbed-linux-x64`, then `./rustbed-linux-x64`.
+   - macOS: `chmod +x rustbed-macos`, then `./rustbed-macos` or double-click it.
+3. It makes its files next to itself. Type `stop`, edit `config.toml`, start it
+   again.
+
+A downloaded file is not marked as a program on Linux and macOS, hence the
+`chmod +x`.
+
+### "Unknown publisher" warnings
+
+The files are not signed, which would need paid certificates. Only run a file
+from a source you trust.
+
+- Windows: on "Windows protected your PC", choose **More info**, then **Run
+  anyway**. Or right-click the file, **Properties**, tick **Unblock**.
+- Windows may also ask to allow network access. Allow it, or nobody can join.
+- macOS: try to open it once, then **System Settings > Privacy & Security >
+  Open Anyway**. Or in Terminal: `xattr -d com.apple.quarantine rustbed-macos`.
+
+### Options
+
+| Option | Does |
+| --- | --- |
+| `--dir <folder>` | Keep config, maps, data and logs in that folder instead |
+| `--help` | List the options |
+| `--version` | Show the version and the Minecraft releases |
+
+## Folders
+
+| Path | Holds |
+| --- | --- |
+| `config.toml` | Server settings |
+| `gameplay.toml` | Match rules: damage, knockback, prices, timings |
+| `maps/` | Your maps |
+| `data/players/` | Player profiles |
+| `data/matches/` | Records of matches |
+| `data/bans.json` | Bans |
+| `data/ops.json` | Admins added with `op` |
+| `logs/` | `latest.log` and up to 10 older ones, dated in UTC |
+
+One server per folder: a second one refuses to start (the file `.lock` marks the
+folder in use).
+
+- Missing files and folders are made again at the next start.
+- Your edits are never overwritten.
+- A damaged data file is renamed to `....damaged-<number>` and a new one is
+  started. The log says so.
+
+## Settings
+
+A line left out takes its default. A wrong value stops the start (or a `reload`)
+with the file, the line and what is wrong.
+
+### `config.toml`
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `address` | `"127.0.0.1:25565"` | Where to listen. See below. Needs a restart |
+| `motd` | `"Rustbed \| Island Bed Wars"` | Text in the server list |
+| `max_players` | `128` | Most players at once, 1 to 1000 |
+| `countdown_seconds` | `10` | From enough players to the start |
+| `maps` | `[]` | Names of the maps to use. Empty: all |
+| `admins` | `[]` | Player names that may run admin commands |
+| `[minimum_players]` | empty | Players needed to start, per mode, at least 2. A mode left out waits for a full roster |
+
+**Who can join**
+
+| `address` | Who | Accounts |
+| --- | --- | --- |
+| `127.0.0.1:25565` (default) | Only this computer | Not checked: any name |
+| `0.0.0.0:25565` | Your network and, with port forwarding, the internet | Checked with Mojang |
+
+- To host others, use `0.0.0.0:25565`. The server then needs internet access to
+  check accounts.
+- `RUSTBED_ADDR` (environment variable) overrides `address`.
+- `RUSTBED_DEV=1` lets two players start any match. It works only on a loopback
+  address, for testing.
+
+### `gameplay.toml`
+
+- Each section has comments in the file. Times are in ticks (20 a second),
+  speeds in blocks per second.
+- `[combat]` health, damage, reach, knockback; `[generators]` how often
+  resources appear and the most that pile up; `[rounds]` respawn and result
+  times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` when a
+  match ends in a draw.
+- `[healing]` and `[projectiles]` are not used yet.
+
+## Port forwarding and firewall
+
+- Friends on your network connect to your computer's local address.
+- Over the internet: forward TCP port 25565 on your router to this computer, and
+  allow it in the computer's firewall. Friends use your public address.
+
+## Console commands
+
+Type them in the server's window. Admins can type them in chat with `/`.
+
+| Command | Does |
+| --- | --- |
+| `help` | List the commands |
+| `list` | Who is online, and the matches with their numbers |
+| `say <message>` | Tell everyone |
+| `kick <player> [reason]` | Disconnect a player |
+| `ban <player> [reason]` | Disconnect and keep out. Works for players who are away |
+| `unban <player>` | Lift a ban |
+| `banlist` | List the bans |
+| `start` | Start every waiting match now (in chat: your own). Two players needed |
+| `start <mode or number>` | Start a mode (`bedwars_eight_one`) or one match (`12`) |
+| `reload` | Read both files, the bans and the admins again |
+| `stop` | Disconnect everyone, save and exit |
+| `op <player>`, `deop <player>` | Add or remove an admin. Console only |
+
+- `stop`, Ctrl-C, a system shutdown and closing the window all stop cleanly.
+- A second Ctrl-C quits at once, without waiting for saves.
+- With no console (a service, Docker without `-i`) the server runs normally.
+- To run it in the background from a shell, give it no input:
+  `./rustbed-linux-x64 < /dev/null &`.
+
+## Update
+
+1. `stop` the server.
+2. Replace the program file with the new one (`chmod +x` again).
+3. Start it. Your files stay. New settings take their defaults until you add
+   them.
+
+## Back up
+
+- Copy `config.toml`, `gameplay.toml`, `maps/` and `data/`.
+- Files are replaced whole, so a copy taken while the server runs has no half
+  files.
+
+## Linux service (systemd)
+
+Put the program in `/opt/rustbed/` and make a user for it:
+`sudo useradd --system rustbed`. Save this as
+`/etc/systemd/system/rustbed.service`.
+
+```ini
+[Unit]
+Description=Rustbed Bed Wars server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rustbed
+ExecStart=/opt/rustbed/rustbed-linux-x64 --dir /var/lib/rustbed
+StateDirectory=rustbed
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- Start: `sudo systemctl enable --now rustbed`.
+- Settings are in `/var/lib/rustbed/`; restart after changing `address`.
+- Logs: `journalctl -u rustbed`, or `/var/lib/rustbed/logs/`.
+- A service has no console: add yourself to `admins` and use `/reload` and
+  friends in chat.
+
+## Docker
+
+The Linux files are static, so an empty image is enough. Put the file next to
+this `Dockerfile` (use the `arm64` file on an ARM machine).
+
+```dockerfile
+FROM scratch
+COPY rustbed-linux-x64 /rustbed
+ENV RUSTBED_ADDR=0.0.0.0:25565
+EXPOSE 25565
+ENTRYPOINT ["/rustbed", "--dir", "/data"]
+```
+
+```sh
+chmod +x rustbed-linux-x64
+docker build -t rustbed .
+docker run -d -i --name rustbed -p 25565:25565 -v rustbed-data:/data rustbed
+```
+
+- `docker stop rustbed` stops cleanly.
+- `docker attach rustbed` opens the console; leave with Ctrl-P Ctrl-Q.
+- `RUSTBED_ADDR` must be `0.0.0.0` in a container, so accounts are checked. The
+  program carries its own certificates for that.
+
+## Build the downloads
+
+On a Mac, from the repository root.
+
+```sh
+brew install zig
+cargo install --locked cargo-zigbuild
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
+  x86_64-pc-windows-gnu x86_64-apple-darwin aarch64-apple-darwin
+tools/release.sh
+```
+
+The files and `SHA256SUMS` are written to `dist/`.
+
+## If it does not start
+
+| Message | Do |
+| --- | --- |
+| Port ... is in use | Stop the other server, or change the port in `address` |
+| ... already running with the folder | Stop the other server |
+| Cannot write to the folder | Move the program to a folder you own, or use `--dir` |
+| `config.toml line N: ...` | Correct that line, or delete it |
+| This computer has no address ... | Use `0.0.0.0` in `address` |
+
+On Windows, the window stays open after such an error until you press Enter.

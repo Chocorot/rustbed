@@ -46,7 +46,7 @@ fn replies(mut replies: EventReader<Reply>, mut audience: Audience) {
     for reply in replies.read() {
         match reply.to {
             Sender::Player(player) => audience.one(player, reply.text.clone()),
-            Sender::Console => println!("{}", reply.text),
+            Sender::Console => tracing::info!(target: "console", "{}", reply.text),
         }
     }
 }

@@ -1,5 +1,6 @@
+use crate::config::Settings;
+use crate::server::Gate;
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -12,6 +13,7 @@ use serde_json::json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 use valence::client::{
@@ -33,6 +35,7 @@ mod versions;
 const LEGACY_PROTOCOL: i32 = 47;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
 const PACKET_QUEUE: usize = 128;
+const GOODBYE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// How to talk to a client. The game itself speaks 1.20.1.
 #[derive(Clone, Copy)]
@@ -137,18 +140,24 @@ impl Session {
     }
 }
 
+/// Accounts are only left unchecked where no other computer can connect.
+pub fn auth_is_off(address: SocketAddr) -> bool {
+    address.ip().is_loopback()
+}
+
 pub struct Network {
     address: SocketAddr,
     listener: Mutex<Option<std::net::TcpListener>>,
     auth: Option<auth::Online>,
     development: bool,
+    gate: Gate,
 }
 
 impl Network {
     pub fn bind(address: SocketAddr, development: bool) -> Result<Self> {
         let listener = std::net::TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
-        let auth = (!address.ip().is_loopback())
+        let auth = (!auth_is_off(address))
             .then(auth::Online::new)
             .transpose()?;
         Ok(Self {
@@ -156,7 +165,14 @@ impl Network {
             listener: Mutex::new(Some(listener)),
             auth,
             development,
+            gate: Gate::new(&Settings::default(), auth_is_off(address)),
         })
+    }
+
+    /// Takes the server's gate, which holds the MOTD, the limit and the bans.
+    pub fn with_gate(mut self, gate: Gate) -> Self {
+        self.gate = gate;
+        self
     }
 }
 
@@ -179,8 +195,7 @@ impl Plugin for Network {
         let server = Arc::new(Listener {
             new_clients,
             pending: Arc::new(Semaphore::new(crate::game::MAX_PLAYERS)),
-            players: Arc::new(Semaphore::new(crate::game::MAX_PLAYERS)),
-            active: Mutex::new(HashSet::new()),
+            gate: self.gate.clone(),
             auth: self.auth.clone(),
             compression: app.world().resource::<Server>().compression_threshold(),
             development: self.development,
@@ -213,23 +228,10 @@ fn spawn_clients(world: &mut World) {
 struct Listener {
     new_clients: mpsc::Sender<ClientBundleArgs>,
     pending: Arc<Semaphore>,
-    players: Arc<Semaphore>,
-    active: Mutex<HashSet<Uuid>>,
+    gate: Gate,
     auth: Option<auth::Online>,
     compression: CompressionThreshold,
     development: bool,
-}
-
-struct ActivePlayer {
-    server: Arc<Listener>,
-    uuid: Uuid,
-    _permit: OwnedSemaphorePermit,
-}
-
-impl Drop for ActivePlayer {
-    fn drop(&mut self) {
-        self.server.active.lock().unwrap().remove(&self.uuid);
-    }
 }
 
 async fn serve(listener: TcpListener, server: Arc<Listener>) -> Result<()> {
@@ -312,10 +314,10 @@ async fn connect(
             disconnect(&mut writer, &mut encoder, "Invalid Minecraft username.").await?;
             return Ok(None);
         }
-        let Ok(permit) = server.players.clone().try_acquire_owned() else {
-            disconnect(&mut writer, &mut encoder, "Rustbed is full.").await?;
+        if let Some(reason) = server.gate.refusal() {
+            disconnect(&mut writer, &mut encoder, reason).await?;
             return Ok(None);
-        };
+        }
         let profile = match (&server.auth, version) {
             (None, _) => auth::Profile::offline(name),
             (Some(auth), Version::Translated(table)) => {
@@ -342,20 +344,12 @@ async fn connect(
                 .await?
             }
         };
-        let fresh = server.active.lock().unwrap().insert(profile.id);
-        if !fresh {
-            disconnect(
-                &mut writer,
-                &mut encoder,
-                "This account is already connected.",
-            )
-            .await?;
-            return Ok(None);
-        }
-        let active = ActivePlayer {
-            server: server.clone(),
-            uuid: profile.id,
-            _permit: permit,
+        let admission = match server.gate.admit(profile.id, &profile.name) {
+            Ok(admission) => admission,
+            Err(reason) => {
+                disconnect(&mut writer, &mut encoder, &reason).await?;
+                return Ok(None);
+            }
         };
 
         let compresses = match version {
@@ -407,13 +401,13 @@ async fn connect(
             })?;
             writer.write_all(&encoder.take()).await?;
         }
-        Ok::<_, anyhow::Error>(Some((version, profile, settings, active)))
+        Ok::<_, anyhow::Error>(Some((version, profile, settings, admission)))
     })
     .await
     .context("login timed out")??;
 
     drop(pending);
-    let Some((version, profile, settings, _active)) = session else {
+    let Some((version, profile, settings, _admission)) = session else {
         return Ok(());
     };
     let (to_game, from_socket) = mpsc::channel(PACKET_QUEUE);
@@ -448,7 +442,11 @@ async fn connect(
         tokio::select! {
             received = read_packet(&mut reader, &mut decoder) => {
                 for packet in session.serverbound(received?, &mut encoder)? {
-                    to_game.try_send(packet).map_err(|_| anyhow!("incoming packet queue is full or closed"))?;
+                    // A closed queue means that the game let this player go.
+                    // Its last packets, such as the reason, must still go out.
+                    if let Err(TrySendError::Full(_)) = to_game.try_send(packet) {
+                        bail!("incoming packet queue is full");
+                    }
                 }
                 let reply = encoder.take();
                 timeout(HANDSHAKE_TIMEOUT, writer.write_all(&reply)).await??;
@@ -465,6 +463,15 @@ async fn connect(
             break;
         }
     }
+    // Closing with packets unread would reset the connection, and the client
+    // would lose the reason. Say goodbye and read until the client does.
+    writer.shutdown().await?;
+    let mut rest = [0; 1024];
+    let _ = timeout(GOODBYE_TIMEOUT, async {
+        while reader.read(&mut rest).await? != 0 {}
+        Ok::<_, std::io::Error>(())
+    })
+    .await;
     Ok(())
 }
 
@@ -544,11 +551,10 @@ async fn status(
     } else {
         versions::Table::newest().protocol
     };
-    let online = server.active.lock().unwrap().len();
     let response = json!({
         "version": { "name": format!("Rustbed {}", releases()), "protocol": protocol },
-        "players": { "max": crate::game::MAX_PLAYERS, "online": online, "sample": [] },
-        "description": { "text": "Rustbed | Island Bed Wars" }
+        "players": { "max": server.gate.max_players(), "online": server.gate.online(), "sample": [] },
+        "description": { "text": server.gate.motd() }
     })
     .to_string();
     send(writer, encoder, 0, |out| response.encode(out)).await?;

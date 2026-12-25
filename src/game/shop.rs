@@ -8,7 +8,7 @@ use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 use super::commands::{self, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::matches::Match;
 use super::player::{Player, PlayerQuery, PlayerQueryItem, Seat};
-use super::signals::{PurchaseRefused, Purchased, Refusal};
+use super::signals::{PurchaseRefused, Purchased, Refusal, Reloaded};
 use super::upgrades::UPGRADES;
 use super::{combat, items, GameSet};
 use crate::arena;
@@ -116,13 +116,38 @@ pub fn at_shop(player: &Player, position: DVec3, game: &Match, upgrades: bool) -
 #[derive(Resource)]
 struct Menu(Entity);
 
-fn setup(mut commands: Commands, gameplay: Res<Gameplay>) {
+fn contents(gameplay: &Gameplay) -> Inventory {
     let products = PRODUCTS.iter().map(|product| {
         let price = gameplay.price(product.id).expect("every product has one");
         (product.name, product.icon, price)
     });
-    let menu = commands.spawn(menu("Item Shop", products)).id();
+    menu("Item Shop", products)
+}
+
+fn setup(mut commands: Commands, gameplay: Res<Gameplay>) {
+    let menu = commands.spawn(contents(&gameplay)).id();
     commands.insert_resource(Menu(menu));
+}
+
+/// Writes the new prices into a menu, which players may have open.
+pub fn relabel(menu: &mut Inventory, new: &Inventory) {
+    for slot in 0..new.slot_count() {
+        menu.set_slot(slot, new.slot(slot).clone());
+    }
+}
+
+fn reprice(
+    mut reloaded: EventReader<Reloaded>,
+    gameplay: Res<Gameplay>,
+    menu: Res<Menu>,
+    mut menus: Query<&mut Inventory>,
+) {
+    if reloaded.read().count() == 0 {
+        return;
+    }
+    if let Ok(mut inventory) = menus.get_mut(menu.0) {
+        relabel(&mut inventory, &contents(&gameplay));
+    }
 }
 
 /// Turns `/shop`, `/buy` and clicks into requests.
@@ -277,7 +302,9 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (requests, open_menu, buy).chain().in_set(GameSet::Act),
-        );
+        )
+        // After the commands of the tick, which include `reload`.
+        .add_systems(Update, reprice.in_set(GameSet::Present));
 }
 
 #[cfg(test)]

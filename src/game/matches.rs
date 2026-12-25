@@ -64,6 +64,8 @@ pub struct Match {
     pub placed: HashSet<BlockPos>,
     /// The timeline has called time.
     pub time_up: bool,
+    /// Started by a host, with however many are here.
+    pub forced: bool,
 }
 
 impl Match {
@@ -76,6 +78,7 @@ impl Match {
             roster: Vec::new(),
             placed: HashSet::new(),
             time_up: false,
+            forced: false,
         }
     }
 
@@ -87,6 +90,18 @@ impl Match {
     pub fn open(&self) -> bool {
         matches!(self.phase, Phase::Waiting | Phase::Countdown(_))
             && self.roster.len() < self.mode.capacity()
+    }
+
+    /// Skips the waiting. Two players are needed, or nobody would be left to
+    /// play against.
+    pub fn force_start(&mut self, tick: i64) -> bool {
+        let waiting = matches!(self.phase, Phase::Waiting | Phase::Countdown(_));
+        let can = waiting && self.roster.len() >= 2;
+        if can {
+            self.forced = true;
+            self.phase = Phase::Countdown(Timer::after(tick, 0));
+        }
+        can
     }
 
     pub fn base(&self, team: usize) -> &Base {
@@ -189,7 +204,12 @@ fn countdown(
 ) {
     let tick = server.current_tick();
     for (id, mut game, mut chunks) in &mut matches {
-        let enough = game.roster.len() >= required(&settings, *development, game.mode);
+        let needed = if game.forced {
+            2
+        } else {
+            required(&settings, *development, game.mode)
+        };
+        let enough = game.roster.len() >= needed;
         match game.phase {
             Phase::Waiting if enough => {
                 let seconds = i64::from(settings.countdown_seconds);
@@ -198,6 +218,7 @@ fn countdown(
             }
             Phase::Countdown(_) if !enough => {
                 game.phase = Phase::Waiting;
+                game.forced = false;
                 events.cancelled.send(CountdownCancelled { id });
             }
             Phase::Countdown(timer) if !timer.done(tick) => {

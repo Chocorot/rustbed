@@ -6,7 +6,7 @@ use valence::prelude::*;
 use super::matches::Match;
 use super::player::{Player, PlayerQuery};
 use super::shop::{self, BuyRequest, OpenShop};
-use super::signals::{PurchaseRefused, Refusal, UpgradeBought};
+use super::signals::{PurchaseRefused, Refusal, Reloaded, UpgradeBought};
 use super::{items, GameSet};
 use crate::config::Gameplay;
 
@@ -43,13 +43,31 @@ pub const UPGRADES: [Upgrade; 2] = [
 #[derive(Resource)]
 struct Menu(Entity);
 
-fn setup(mut commands: Commands, gameplay: Res<Gameplay>) {
+fn contents(gameplay: &Gameplay) -> Inventory {
     let products = UPGRADES.iter().map(|upgrade| {
         let price = gameplay.price(upgrade.id).expect("every upgrade has one");
         (upgrade.name, upgrade.icon, price)
     });
-    let menu = commands.spawn(shop::menu("Team Upgrades", products)).id();
+    shop::menu("Team Upgrades", products)
+}
+
+fn setup(mut commands: Commands, gameplay: Res<Gameplay>) {
+    let menu = commands.spawn(contents(&gameplay)).id();
     commands.insert_resource(Menu(menu));
+}
+
+fn reprice(
+    mut reloaded: EventReader<Reloaded>,
+    gameplay: Res<Gameplay>,
+    menu: Res<Menu>,
+    mut menus: Query<&mut Inventory>,
+) {
+    if reloaded.read().count() == 0 {
+        return;
+    }
+    if let Ok(mut inventory) = menus.get_mut(menu.0) {
+        shop::relabel(&mut inventory, &contents(&gameplay));
+    }
 }
 
 fn clicks(
@@ -144,8 +162,10 @@ fn buy(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(
-        Update,
-        (clicks, open_menu, buy).chain().in_set(GameSet::Act),
-    );
+    app.add_systems(Startup, setup)
+        .add_systems(
+            Update,
+            (clicks, open_menu, buy).chain().in_set(GameSet::Act),
+        )
+        .add_systems(Update, reprice.in_set(GameSet::Present));
 }

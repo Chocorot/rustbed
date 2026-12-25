@@ -1,5 +1,5 @@
 //! Everything a host can change. The code reads these resources instead of
-//! constants. Nothing reads the files yet: the defaults are the game.
+//! constants. `server::config_file` reads and checks the files.
 
 use std::collections::BTreeMap;
 
@@ -27,7 +27,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             address: "127.0.0.1:25565".into(),
-            motd: "Rustbed Bed Wars".into(),
+            motd: "Rustbed | Island Bed Wars".into(),
             max_players: crate::game::MAX_PLAYERS,
             countdown_seconds: 10,
             maps: Vec::new(),
@@ -38,23 +38,25 @@ impl Default for Settings {
 }
 
 /// `Settings::default()` as a file with comments. A test keeps them equal.
-#[allow(dead_code)] // For the host setup, which writes it on the first start.
-pub const SETTINGS_FILE: &str = r#"# Rustbed server settings.
+pub const SETTINGS_FILE: &str = r#"# Rustbed server settings. A line left out takes its default.
+# The `reload` command reads this again. Only `address` needs a restart.
 
-# Address and port to listen on.
+# Address and port to listen on. 127.0.0.1 lets only this computer in, without
+# account checks. Use 0.0.0.0:25565 to let others in; accounts are then checked.
 address = "127.0.0.1:25565"
 # The line under the server name in the server list.
-motd = "Rustbed Bed Wars"
-# Most players at once.
+motd = "Rustbed | Island Bed Wars"
+# Most players at once, from 1 to 1000.
 max_players = 128
 # Seconds between enough players and the start of a match.
 countdown_seconds = 10
 # Maps in use, by name. Empty means every map.
 maps = []
-# Players who may run admin commands.
+# Names of the players who may run admin commands.
 admins = []
 
-# Players needed to start a match. A mode left out waits for a full roster.
+# Players needed to start a match, at least 2. A mode left out waits for a full
+# roster.
 [minimum_players]
 # bedwars_eight_one = 8
 # bedwars_eight_two = 16
@@ -338,9 +340,9 @@ impl Default for Timeline {
 }
 
 /// `Gameplay::default()` as a file with comments. A test keeps them equal.
-#[allow(dead_code)] // For the host setup, which writes it on the first start.
 pub const GAMEPLAY_FILE: &str = r#"# Rustbed match rules. Times are in ticks, 20 to a second. Speeds are in blocks
-# per second.
+# per second. A line left out takes its default. The `reload` command reads this
+# again.
 
 [combat]
 health = 20.0

@@ -18,8 +18,10 @@ sha1 = "0.10"
 sha2 = { version = "0.10", features = ["oid"] }
 subtle = "2"
 toml = "0.8"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+toml_edit = "0.22"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 aes = "0.8"
 cfb8 = "0.8"
 ring = "0.17"
@@ -27,3 +29,8 @@ ring = "0.17"
 # Unoptimized, sending chunks takes most of the time of the tests.
 [profile.dev.package."*"]
 opt-level = 2
+
+# The downloads: smaller files. `tools/release.sh` builds them.
+[profile.release]
+lto = "thin"
+strip = "symbols"

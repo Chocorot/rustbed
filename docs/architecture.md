@@ -4,13 +4,15 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 
 | Path | Holds |
 | --- | --- |
-| `src/main.rs` | Start-up from `RUSTBED_ADDR` and `RUSTBED_DEV` |
+| `src/main.rs` | The command line |
+| `src/server/` | Hosting: data folder, config files, console, admin commands, saving, logs, stop |
 | `src/config.rs` | `Settings`, `Gameplay` and their commented default files |
 | `src/map.rs` | `Map`, `Base`, `Region`, `Blocks`: a map as plain data |
 | `src/arena.rs` | `Mode`, `TeamColor`, the generated maps and the lobby |
 | `src/game.rs` | `GamePlugin`, `GameSet`, the list of feature plugins |
 | `src/game/` | One module for each feature, listed below |
 | `src/net*` | The network and the protocol translators |
+| `tools/release.sh` | Builds the downloads into `dist/` |
 
 ## Modules
 
@@ -89,7 +91,8 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 `PlayerDied` (killer, assists, final kill), `PlayerRespawned`, `BedBroken`,
 `TeamEliminated`, `MatchEnded`, `Purchased`, `UpgradeBought`,
 `PurchaseRefused`, `ItemPickedUp`, `BlockPlaced`, `BlockBroken`,
-`TimelineReached`, `TrapTriggered` (nothing sends it yet).
+`TimelineReached`, `TrapTriggered` (nothing sends it yet), `Reloaded`,
+`Stopping`.
 
 `PlayerRespawned` is only for coming back after a death. `PlayerLeft` covers
 `/lobby`, switching queues and disconnecting, not the return after results.
@@ -116,12 +119,38 @@ number is its place in `bases`. Read all positions from the map.
 
 `Settings` and `Gameplay` are resources with today's values as defaults. Read
 them; do not add constants for anything a host may want to change. When you add
-a field, add it to the commented file in `config.rs` too: a test compares them.
-Nothing reads files yet. Insert a resource before or after `GamePlugin` to
-change it. The shop menus are built once at start-up from `Gameplay`.
+a field, add it to the commented file in `config.rs` (a test compares them) and,
+if some values would break the game, a range in `server/config_file.rs`.
+
+`server::run` inserts both from the files before `GamePlugin`. `reload` replaces
+them and sends `Reloaded`: whatever you build once from them must be rebuilt on
+that event, as the shop menus are. The address needs a restart.
 
 `development` in `GamePlugin` makes two players enough, whatever
 `minimum_players` says.
+
+## Hosting
+
+`HostPlugin` adds the admin commands and the stop, after `GamePlugin`. Game
+tests run without it, so take its resources as `Option<Res<_>>` in the game.
+
+| Resource | Use |
+| --- | --- |
+| `server::DataDir` | `maps()`, `players()`, `matches()`, `data()`, `logs()` |
+| `server::Saver` | `save`, `save_json`, `append_json`, `flush`: atomic writes on one thread, in order |
+| `server::Gate` | MOTD, player limit, bans; shared with the network |
+| `server::Shutdown` | `stopping()` is true once a stop has begun |
+
+- Save with `Saver`; never write a data file in a system. Load with
+  `server::save::load_json`, which moves a damaged file aside. An error from it
+  means: do not save over the file. Call `Saver::flush` first if the file may
+  just have been saved.
+- On `Stopping`, players are still in the world: save what you hold. They are
+  disconnected on the next tick, which makes matches report `PlayerLeft` and
+  results. Do not count those; check `Shutdown::stopping()`.
+- The server flushes the saver before it exits. A second Ctrl-C does not.
+- Log with `tracing`; it reaches the console and `logs/`. Never log addresses of
+  players or tokens at `info`.
 
 ## Add a command
 
@@ -143,9 +172,12 @@ for command in invoked.read().filter(|c| c.name == "kick") {
 }
 ```
 
-`Args` is `Nothing`, `Word`, `Text` (one word or more) or `Choices`.
-The command tree, permissions and the list of commands follow. A console sends
-`ConsoleCommand { sender: Sender::Console, text }`, without the slash. Tab
+`Args` is `Nothing`, `Word`, `Text` (one word or more) or `Choices` (which also
+takes nothing). The command tree, permissions and the list of commands follow.
+The console sends `ConsoleCommand { sender: Sender::Console, text }`, without
+the slash. `Permission::Admin` is the console and `Settings::admins`, which holds
+the admins of `config.toml` and of `data/ops.json`. The admin commands are in
+`server/admin.rs`. Tab
 completion for 1.8 is still a fixed list in `src/net/legacy/mod.rs`.
 
 ## Tests

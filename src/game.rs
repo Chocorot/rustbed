@@ -31,6 +31,8 @@ pub mod upgrades;
 #[cfg(test)]
 pub mod support;
 
+/// The default of `Settings::max_players`, which is the limit. Old clients are
+/// also told this number to size their tab list.
 pub const MAX_PLAYERS: usize = 128;
 
 /// The order of a tick. A system goes into a set; systems of one set that

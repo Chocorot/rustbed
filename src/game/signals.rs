@@ -13,6 +13,14 @@ use super::matches::{EndReason, MatchId};
 use crate::arena::Mode;
 use crate::config::TimelineStep;
 
+/// The config files were read again. Rebuild what was made from them.
+#[derive(Event, Clone, Copy, Debug)]
+pub struct Reloaded;
+
+/// The server is about to stop and players are still here. Save now.
+#[derive(Event, Clone, Copy, Debug)]
+pub struct Stopping;
+
 #[derive(Event, Clone, Debug)]
 pub struct MatchCreated {
     pub id: MatchId,
@@ -196,7 +204,9 @@ pub struct TrapTriggered {
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_event::<MatchCreated>()
+    app.add_event::<Reloaded>()
+        .add_event::<Stopping>()
+        .add_event::<MatchCreated>()
         .add_event::<PlayerJoinedMatch>()
         .add_event::<PlayerLeft>()
         .add_event::<CountdownStarted>()

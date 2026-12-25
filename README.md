@@ -3,7 +3,14 @@
 Rustbed is a Rust Bed Wars server for Minecraft Java Edition. It runs five modes
 with 1.8-style combat, original arenas, and Hypixel-style queue commands.
 
-## Run locally
+## Host a server
+
+Download the file for your system, put it in an empty folder and run it. There
+is nothing to install. It makes its config files, data and logs next to itself.
+[Hosting](docs/hosting.md) covers the first start, settings, console commands,
+updates, backups, services and Docker.
+
+## Run from source
 
 Install Git, stable Rust with Cargo, and Minecraft Java Edition. On macOS, install
 Xcode or its command-line tools. If you installed Rustup with Homebrew on Apple
@@ -16,12 +23,19 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 From the repository root, start a local two-player test server.
 
 ```sh
-RUSTBED_DEV=1 cargo run --locked
+RUSTBED_DEV=1 cargo run --locked -- --dir run
 ```
+
+`--dir run` keeps the config, data and logs in `run/`, which Git ignores.
+Without it they go next to the built program, in `target/`.
 
 Direct-connect to `127.0.0.1:25565` from any **Minecraft Java release from 1.8
 to 26.4.1**. Both players must pick the same mode. Without `RUSTBED_DEV=1`,
 each queue waits for a full roster.
+
+`RUSTBED_ADDR` overrides the `address` of `config.toml`. `RUSTBED_DEV=1` works
+only on a loopback address. `tools/release.sh` builds the downloads; see
+[building releases](docs/hosting.md#build-the-downloads).
 
 ## Native multi-version play
 
@@ -44,12 +58,11 @@ a packet's layout changed. Login differs too: releases 1.19 to 1.19.2 sign it,
 and 26.4 replaced the older RSA encryption with a new key exchange
 (`secure.rs`).
 
-To host for friends, run
-`RUSTBED_ADDR=0.0.0.0:25565 cargo run --release --locked` with `RUSTBED_DEV`
-unset. Without `--release`, encrypting the world for 26.4 clients is too slow
-and they join late. Rustbed verifies Minecraft accounts with Mojang's
-session service when bound to a non-loopback address. On loopback it uses
-offline login for local testing.
+By default the server listens on `127.0.0.1`, which only this computer can
+reach, and lets players in by name without checking accounts. On any other
+address it verifies Minecraft accounts with Mojang's session service. From
+source, host others with `--release`: without it, encrypting the world for 26.4
+clients is too slow and they join late.
 
 ## Add a Minecraft release
 

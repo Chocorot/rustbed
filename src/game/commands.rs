@@ -13,7 +13,6 @@ use crate::config::Settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sender {
-    #[allow(dead_code)] // For the server console.
     Console,
     Player(Entity),
 }
@@ -66,9 +65,7 @@ impl Reply {
 pub enum Permission {
     Everyone,
     /// The console, and the players in `Settings::admins`.
-    #[allow(dead_code)] // For admin commands.
     Admin,
-    #[allow(dead_code)] // For commands such as `stop`.
     Console,
 }
 
@@ -79,7 +76,6 @@ pub enum Args {
     /// One word of the client's choosing.
     Word(&'static str),
     /// One word or more, such as a message. The handler gets the words.
-    #[allow(dead_code)] // For commands such as `say` and `kick`.
     Text(&'static str),
     /// One of these words. The handler gets whatever was typed.
     Choices(Vec<&'static str>),
@@ -133,6 +129,18 @@ impl CommandRegistry {
             Permission::Admin => admin || sender == Sender::Console,
             Permission::Console => sender == Sender::Console,
         }
+    }
+
+    /// How to type each command that helps the sender, given that a player who
+    /// asks is an admin. A console cannot play, so it is not told of those.
+    pub fn usages(&self, sender: Sender) -> impl Iterator<Item = &'static str> + '_ {
+        self.0
+            .iter()
+            .filter(move |spec| Self::allowed(spec.permission, sender, true))
+            .filter(move |spec| {
+                sender != Sender::Console || spec.permission != Permission::Everyone
+            })
+            .map(|spec| spec.usage)
     }
 
     /// The command tree for a client, with the commands that it may run.
@@ -189,16 +197,24 @@ impl CommandRegistry {
     }
 }
 
+/// Minecraft names differ by more than their case.
 fn is_admin(settings: &Settings, name: Option<&Username>) -> bool {
-    name.is_some_and(|name| settings.admins.iter().any(|admin| admin == &name.0))
+    name.is_some_and(|name| {
+        let mut admins = settings.admins.iter();
+        admins.any(|admin| admin.eq_ignore_ascii_case(&name.0))
+    })
 }
 
 fn advertise(
     registry: Res<CommandRegistry>,
     settings: Res<Settings>,
-    mut clients: Query<(Entity, &mut Client, Option<&Username>), Added<Client>>,
+    mut clients: Query<(Entity, &mut Client, Option<&Username>)>,
 ) {
     for (player, mut client, name) in &mut clients {
+        // Who is an admin can change while players are here.
+        if !settings.is_changed() && !client.is_added() {
+            continue;
+        }
         let tree = registry.tree(Sender::Player(player), is_admin(&settings, name));
         client.write_packet(&tree);
     }

@@ -1570,7 +1570,9 @@ dependencies = [
  "subtle",
  "tokio",
  "toml",
+ "toml_edit",
  "tracing",
+ "tracing-subscriber",
  "valence",
 ]
 
