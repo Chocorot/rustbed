@@ -293,7 +293,7 @@ impl Play {
                 let p = frame.decode::<GameJoinS2c<'_>>()?;
                 self.entities.join(p.entity_id);
                 table.write(encoder, Out::Login, |out| join(table, &p, self.online, out))?;
-                if (V1_17..V1_20_2).contains(&protocol) {
+                if (V1_13..V1_20_2).contains(&protocol) {
                     table.write(encoder, Out::Tags, |out| config::tags(table, out))?;
                 }
                 loading(table, encoder)?;

@@ -11,10 +11,12 @@ use super::table::*;
 use super::tables::{In, Out};
 use super::world;
 
-/// Tag names a 1.17 or 1.18 client insists on receiving, even when empty.
+/// Tag names that 1.16 to 1.18.1 clients insist on receiving, even when empty.
 const REQUIRED_TAGS: &str = include_str!("data/required_tags.txt");
 /// Listed in the data so that their tags are sent, but not synced themselves.
-const TAG_ONLY: [&str; 3] = ["minecraft:block", "minecraft:entity_type", "minecraft:item"];
+const TAG_ONLY: [&str; 3] = [BLOCK, "minecraft:entity_type", ITEM];
+const BLOCK: &str = "minecraft:block";
+const ITEM: &str = "minecraft:item";
 
 /// A tag name and the IDs it covers.
 type Tag = (String, Vec<i32>);
@@ -227,7 +229,8 @@ fn registry(registries: &Compound, name: &str, known: bool) -> Result<Vec<u8>> {
 }
 
 /// Writes the body of the tag packet, which is the same in play and in the
-/// configuration phase.
+/// configuration phase. Releases before 1.17 have it in play only, without the
+/// registry names.
 pub(super) fn tags(table: &Table, out: &mut Vec<u8>) -> Result<()> {
     let mut registries: Vec<(String, Vec<Tag>)> = Vec::new();
     if table.protocol < V1_18_2 {
@@ -239,6 +242,12 @@ pub(super) fn tags(table: &Table, out: &mut Vec<u8>) -> Result<()> {
             match registries.last_mut() {
                 Some((name, tags)) if name == registry => tags.push(tag),
                 _ => registries.push((registry.to_owned(), vec![tag])),
+            }
+        }
+        // 1.16 and 1.16.1 also ask for a tag that was gone by 1.17.
+        if table.protocol < V1_16_2 {
+            for (_, tags) in registries.iter_mut().filter(|(name, _)| name == ITEM) {
+                tags.push(("minecraft:furnace_materials".to_owned(), Vec::new()));
             }
         }
     } else {
@@ -256,7 +265,6 @@ pub(super) fn tags(table: &Table, out: &mut Vec<u8>) -> Result<()> {
             registries.push((name.clone(), tags.collect::<Result<_>>()?));
         }
     }
-    const BLOCK: &str = "minecraft:block";
     if !registries.iter().any(|(name, _)| name == BLOCK) {
         registries.push((BLOCK.to_owned(), Vec::new()));
     }
@@ -270,16 +278,31 @@ pub(super) fn tags(table: &Table, out: &mut Vec<u8>) -> Result<()> {
         }
     }
 
+    if table.protocol < V1_17 {
+        // One list per registry in a fixed order. Entity types came in 1.14.
+        let lists = [BLOCK, ITEM, "minecraft:fluid", "minecraft:entity_type"];
+        let count = if table.protocol < V1_14 { 3 } else { 4 };
+        for list in &lists[..count] {
+            let found = registries.iter().find(|(name, _)| name == list);
+            tag_list(found.map_or(&[], |(_, tags)| tags), out)?;
+        }
+        return Ok(());
+    }
     VarInt(registries.len() as i32).encode(&mut *out)?;
     for (registry, tags) in registries {
         registry.encode(&mut *out)?;
-        VarInt(tags.len() as i32).encode(&mut *out)?;
-        for (tag, ids) in tags {
-            tag.encode(&mut *out)?;
-            VarInt(ids.len() as i32).encode(&mut *out)?;
-            for id in ids {
-                VarInt(id).encode(&mut *out)?;
-            }
+        tag_list(&tags, out)?;
+    }
+    Ok(())
+}
+
+fn tag_list(tags: &[Tag], out: &mut Vec<u8>) -> Result<()> {
+    VarInt(tags.len() as i32).encode(&mut *out)?;
+    for (tag, ids) in tags {
+        tag.encode(&mut *out)?;
+        VarInt(ids.len() as i32).encode(&mut *out)?;
+        for id in ids {
+            VarInt(*id).encode(&mut *out)?;
         }
     }
     Ok(())
@@ -304,5 +327,42 @@ fn string<'a>(value: &'a Compound, key: &str) -> Result<&'a str> {
     match value.get(key) {
         Some(Value::String(name)) => Ok(name),
         _ => Err(anyhow!("missing string registry field {key}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads one list of the tag packet as it was before 1.17.
+    fn list<'a>(body: &mut &'a [u8]) -> Vec<(&'a str, Vec<i32>)> {
+        let count = VarInt::decode(body).unwrap().0;
+        (0..count)
+            .map(|_| {
+                let name = <&str>::decode(body).unwrap();
+                let ids = Vec::<VarInt>::decode(body).unwrap();
+                (name, ids.into_iter().map(|id| id.0).collect())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn releases_before_1_17_get_unnamed_tag_lists_with_wool() {
+        for (protocol, lists) in [(V1_13, 3), (V1_14, 4), (V1_16, 4), (V1_16_2, 4)] {
+            let table = Table::find(protocol).unwrap();
+            let mut data = Vec::new();
+            tags(table, &mut data).unwrap();
+            let mut body = data.as_slice();
+            let found: Vec<_> = (0..lists).map(|_| list(&mut body)).collect();
+            assert!(body.is_empty(), "protocol {protocol}");
+            // Shears only cut wool quickly when the server names it.
+            let wool = found[0].iter().find(|tag| tag.0 == "minecraft:wool");
+            assert!(!wool.unwrap().1.is_empty(), "protocol {protocol}");
+            // 1.16 and 1.16.1 disconnect without this one.
+            let furnace = found[1]
+                .iter()
+                .any(|tag| tag.0 == "minecraft:furnace_materials");
+            assert_eq!(furnace, protocol < V1_16_2, "protocol {protocol}");
+        }
     }
 }

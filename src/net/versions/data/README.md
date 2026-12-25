@@ -12,7 +12,10 @@ Do not edit those by hand.
 The official reports come from
 `java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports`.
 `required_tags.txt` lists the tag names in the official 1.17.1 and 1.18.1
-servers. Clients of those releases disconnect when one is missing.
+servers. Clients of those releases disconnect when one is missing. 1.16 clients
+do the same and need no other names, except `furnace_materials` in 1.16 and
+1.16.1. 1.13 to 1.16.5 also get these tags, because their shears need the wool
+tag.
 
 PicoLimbo describes a world from 0 to 255 in every release. The generator
 corrects that to -64 to 319 from 1.18, or arenas appear 64 blocks too high.
