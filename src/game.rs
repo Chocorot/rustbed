@@ -4,6 +4,8 @@
 
 use valence::prelude::*;
 
+use crate::maps::Lobby;
+
 pub mod blocks;
 pub mod chat;
 pub mod chests;
@@ -14,6 +16,7 @@ pub mod events;
 pub mod generators;
 pub mod hologram;
 pub mod items;
+pub mod map_menu;
 pub mod matches;
 pub mod npc;
 pub mod physics;
@@ -70,6 +73,8 @@ impl Plugin for GamePlugin {
         app.init_resource::<crate::config::Settings>()
             .init_resource::<crate::config::Gameplay>()
             .insert_resource(Development(self.development))
+            // The plain one, until `maps::HostedMaps` brings the real one.
+            .insert_resource(crate::arena::lobby())
             .configure_sets(
                 Update,
                 (
@@ -110,6 +115,8 @@ impl Plugin for GamePlugin {
                 stats::plugin,
                 chat::plugin,
                 sounds::plugin,
+                map_menu::plugin,
+                crate::maps::plugin,
             ));
     }
 }
@@ -117,12 +124,13 @@ impl Plugin for GamePlugin {
 /// `npc` adds the guides after this.
 pub fn setup_lobby(
     mut commands: Commands,
+    lobby: Res<Lobby>,
     server: Res<Server>,
     dimensions: Res<DimensionTypeRegistry>,
     biomes: Res<BiomeRegistry>,
 ) {
     let lobby = commands
-        .spawn(crate::arena::lobby(&dimensions, &biomes, &server))
+        .spawn(lobby.layer(&dimensions, &biomes, &server))
         .id();
     commands.insert_resource(Layers { lobby });
 }

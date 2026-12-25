@@ -52,12 +52,10 @@ pub fn currency(currency: Currency) -> ItemKind {
 }
 
 /// An item that is told apart from others of its kind.
-#[allow(dead_code)] // For items with an action of their own.
 pub fn tagged(kind: ItemKind, count: i8, tag: &str) -> ItemStack {
     ItemStack::new(kind, count, Some(compound!(TAG => tag.to_owned())))
 }
 
-#[allow(dead_code)] // For items with an action of their own.
 pub fn tag(stack: &ItemStack) -> Option<&str> {
     match stack.nbt.as_ref()?.get(TAG)? {
         valence::nbt::Value::String(tag) => Some(tag),

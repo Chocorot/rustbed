@@ -13,7 +13,8 @@ fn changing_world_sends_the_position_and_items_after_the_respawn() {
     tick(&mut app, 3);
     // Joining a queue changes world, to the empty-handed waiting area.
     let waiting = DVec3::from(round(&app, Mode::Solo).map.waiting_spawn);
-    assert_placed_after_respawn(&mut second_client, waiting, 0);
+    // The item that leaves the queue.
+    assert_placed_after_respawn(&mut second_client, waiting, 1);
 
     tick(&mut app, START_DELAY);
     let base = base_of(Mode::Solo, player(&app, first).seat().unwrap().team);

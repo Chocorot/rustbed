@@ -85,6 +85,12 @@ For releases newer than the ones above.
    accepts releases from the tables once they are in that list. `RUSTBED_DEV=1`
    accepts the others too, and only works on a loopback address.
 
+## Maps
+
+The first start writes six maps and a lobby into `maps/`. They are normal
+Minecraft worlds: open them, change them, or copy your own in. See
+[making maps](docs/maps.md).
+
 ## Play
 
 Right-click a lobby guide or run one of these commands to join a queue.

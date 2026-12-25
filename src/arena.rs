@@ -1,10 +1,13 @@
-//! The maps that Rustbed generates, the modes played on them, and the lobby.
+//! The modes and teams, and the plain maps that are generated in code. The
+//! server plays the maps in `maps/`; these remain for tests and as a last
+//! resort.
 
 use std::collections::HashSet;
 
 use valence::prelude::*;
 
-use crate::map::{Base, Bed, Blocks, GeneratorSite, Map, Region};
+use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region};
+use crate::maps::Lobby;
 
 pub const FLOOR: i32 = 64;
 pub const VOID_HEIGHT: f64 = 45.0;
@@ -14,11 +17,9 @@ const WAITING_FLOOR: i32 = 100;
 const WAITING_RADIUS: i32 = 6;
 /// How far from the middle players can build on a generated map.
 const REACH: i32 = 73;
-/// The chunks from the middle of a generated map to its edge, with the empty
-/// one around everything that players can reach (see `Map::chunk_bounds`).
-const ARENA_CHUNKS: i32 = REACH / 16 + 2;
-/// The view distance that shows an arena from one end to the other.
-pub const MAX_VIEW: i8 = 2 * ARENA_CHUNKS as i8;
+/// The most chunks that a client is sent in each direction. A map no wider than
+/// this is seen from one end to the other; `map check` reports wider ones.
+pub const MAX_VIEW: i8 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -212,6 +213,7 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
 
     Map {
         name: name.into(),
+        title: name.into(),
         modes: modes.to_vec(),
         bases,
         generators,
@@ -225,6 +227,8 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
         void_height: VOID_HEIGHT,
         protected,
         blocks,
+        block_entities: Default::default(),
+        chunks: Chunks::default(),
     }
 }
 
@@ -245,6 +249,9 @@ fn base(index: usize, color: TeamColor, x: i32, z: i32) -> Base {
         shop: at(-4, 2),
         upgrades: at(4, 2),
         forge: at(0, -3),
+        extra_forges: Vec::new(),
+        shop_yaw: 0.0,
+        upgrades_yaw: 0.0,
         team_chest: at(-3, -2),
         ender_chest: at(-3, -4),
     }
@@ -267,31 +274,25 @@ fn waiting_platform(blocks: &mut Blocks) -> Region {
     }
 }
 
-/// The lobby's blocks, in a new world.
-pub fn lobby(
-    dimensions: &DimensionTypeRegistry,
-    biomes: &BiomeRegistry,
-    server: &Server,
-) -> LayerBundle {
-    let mut layer = LayerBundle::new(ident!("overworld"), dimensions, biomes, server);
-    for x in -2..2 {
-        for z in -2..2 {
-            layer.chunk.insert_chunk([x, z], UnloadedChunk::new());
-        }
-    }
+/// The plain lobby, with a guide for each mode in a row.
+pub fn lobby() -> Lobby {
     let mut blocks = Blocks::default();
     island(&mut blocks, 0, 0, 13, BlockState::STONE_BRICKS);
-    let area = Region {
-        min: BlockPos::new(-13, FLOOR - 1, -13),
-        max: BlockPos::new(13, FLOOR, 13),
-    };
-    for pos in area.positions() {
-        let state = blocks.get(pos);
-        if state != BlockState::AIR {
-            layer.chunk.set_block(pos, state);
-        }
+    let guides = Mode::ALL.map(|mode| {
+        let pos = BlockPos::new((mode.index() as i32 - 2) * 4, FLOOR + 1, 0);
+        (mode, pos, 0.0)
+    });
+    Lobby {
+        spawn: LOBBY,
+        yaw: 0.0,
+        void_height: VOID_HEIGHT,
+        guides: guides.to_vec(),
+        stats: Vec::new(),
+        boards: Vec::new(),
+        blocks,
+        block_entities: Default::default(),
+        chunks: Chunks::default(),
     }
-    layer
 }
 
 fn island(blocks: &mut Blocks, x: i32, z: i32, radius: i32, surface: BlockState) {

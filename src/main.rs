@@ -2,6 +2,7 @@ mod arena;
 mod config;
 mod game;
 mod map;
+mod maps;
 mod net;
 
 use std::env;
@@ -42,6 +43,8 @@ fn main() -> ExitCode {
         )
         .add_plugins(network)
         .add_plugins(game::GamePlugin { development })
+        // Reads `maps::MapsDir`, ./maps unless inserted before.
+        .add_plugins(maps::HostedMaps)
         .run();
     ExitCode::SUCCESS
 }

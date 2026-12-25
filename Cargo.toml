@@ -22,6 +22,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-threa
 tracing = "0.1"
 aes = "0.8"
 cfb8 = "0.8"
+flate2 = "1"
 ring = "0.17"
 
 # Unoptimized, sending chunks takes most of the time of the tests.

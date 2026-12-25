@@ -12,13 +12,14 @@ use valence::protocol::{VarInt, WritePacket};
 use super::combat::{self, Cause, Hurt};
 use super::commands::{CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::items;
-use super::matches::{Match, MatchId};
+use super::map_menu;
+use super::matches::{Maps, Match, MatchId};
 use super::signals::{PlayerDied, PlayerRespawned};
 use super::timer::Timer;
 use super::{GameSet, Layers};
-use crate::arena::{self, LOBBY};
-use crate::config::Gameplay;
+use crate::config::{Gameplay, Settings};
 use crate::map::Base;
+use crate::maps::Lobby;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Life {
@@ -253,6 +254,7 @@ struct JoiningClient {
     chunks: &'static mut VisibleChunkLayer,
     entities: &'static mut VisibleEntityLayers,
     position: &'static mut Position,
+    look: &'static mut Look,
     mode: &'static mut GameMode,
     attributes: &'static mut EntityAttributes,
     health: &'static mut Health,
@@ -261,6 +263,7 @@ struct JoiningClient {
 fn join(
     mut commands: Commands,
     layers: Res<Layers>,
+    lobby: Res<Lobby>,
     gameplay: Res<Gameplay>,
     mut clients: Query<JoiningClient, Added<Client>>,
 ) {
@@ -268,7 +271,8 @@ fn join(
         entry.layer.0 = layers.lobby;
         entry.chunks.0 = layers.lobby;
         entry.entities.0.insert(layers.lobby);
-        entry.position.set(LOBBY);
+        entry.position.set(lobby.spawn);
+        entry.look.yaw = lobby.yaw;
         *entry.mode = GameMode::Adventure;
         entry.health.0 = gameplay.combat.health; // Valence starts players at 14.
         entry.attributes.set_base_value(
@@ -308,6 +312,7 @@ pub(super) fn leave_command(
 fn watch_falls(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
+    lobby: Res<Lobby>,
     matches: Query<&Match, Without<Despawned>>,
     mut players: Query<(Entity, PlayerQuery), Without<Despawned>>,
     mut hurts: EventWriter<Hurt>,
@@ -317,7 +322,7 @@ fn watch_falls(
         let y = entry.position.0.y;
         let game = entry.player.match_id.and_then(|id| matches.get(id).ok());
         match (entry.player.life, game) {
-            (Life::Lobby, _) if y < arena::VOID_HEIGHT => teleport(&mut entry, LOBBY),
+            (Life::Lobby, _) if y < lobby.void_height => teleport(&mut entry, lobby.spawn),
             (Life::Waiting, Some(game)) if y < game.map.waiting_spawn[1] - 8.0 => {
                 teleport(&mut entry, game.map.waiting_spawn);
             }
@@ -358,6 +363,9 @@ fn fall(entry: &mut PlayerQueryItem, gameplay: &Gameplay, tick: i64) -> Option<f
 fn arrive(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
+    lobby: Res<Lobby>,
+    maps: Res<Maps>,
+    settings: Res<Settings>,
     matches: Query<&Match, Without<Despawned>>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
 ) {
@@ -366,13 +374,16 @@ fn arrive(
         match entry.player.life {
             Life::Arriving(timer) if timer.done(tick) => {
                 entry.player.life = Life::Lobby;
-                settle(&mut entry, LOBBY, &gameplay);
+                entry.look.yaw = lobby.yaw;
+                entry.look.pitch = 0.0;
+                settle(&mut entry, lobby.spawn, &gameplay);
             }
             Life::Joining(timer) if timer.done(tick) => {
                 let id = entry.player.match_id.expect("joining a match");
                 if let Ok(game) = matches.get(id) {
                     entry.player.life = Life::Waiting;
                     settle(&mut entry, game.map.waiting_spawn, &gameplay);
+                    map_menu::waiting_kit(&mut entry, game, &maps, &settings);
                 }
             }
             _ => {}
