@@ -385,7 +385,7 @@ pub(super) fn changes(
         } else {
             packet.chunk_sect_pos.encode(&mut *out)?;
             if table.protocol < V1_20 {
-                true.encode(&mut *out)?; // Trust the light at the edges.
+                true.encode(&mut *out)?; // Everything is fully lit, so nothing to recompute.
             }
         }
         VarInt(packet.blocks.len() as i32).encode(&mut *out)?;
