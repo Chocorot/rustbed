@@ -13,6 +13,7 @@ use valence::interact_item::InteractItemEvent;
 use valence::inventory::{ClickSlotEvent, DropItemStackEvent, InventoryKind, OpenInventory};
 use valence::nbt::{compound, List};
 use valence::prelude::*;
+use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 
 use super::commands::Reply;
 use super::matches::{self, Maps, Match, MatchId, Phase};
@@ -110,6 +111,14 @@ fn open(
     }
     let menu = commands.spawn((inventory, menu)).id();
     shop::open(commands, player, entry, menu);
+}
+
+/// The slot of a menu that a player chose, with either button.
+fn clicked(event: &ClickSlotEvent) -> Option<usize> {
+    let chosen = event.window_id != 0
+        && matches!(event.mode, ClickMode::Click | ClickMode::ShiftClick)
+        && matches!(event.button, 0 | 1);
+    usize::try_from(event.slot_id).ok().filter(|_| chosen)
 }
 
 /// The guide: joins at once if there is only one map, or else asks.
@@ -243,7 +252,7 @@ fn pick(
         let Some(menu) = menu else {
             continue;
         };
-        let Some(entry) = shop::clicked(event).and_then(|slot| menu.entries.get(slot)) else {
+        let Some(entry) = clicked(event).and_then(|slot| menu.entries.get(slot)) else {
             continue;
         };
         let player = event.client;

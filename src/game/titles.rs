@@ -180,7 +180,7 @@ fn fight_titles(mut events: Fights, everyone: Everyone, mut titles: EventWriter<
     for event in events.traps.read() {
         for (player, team) in everyone.of(event.id) {
             if team == Some(event.team) {
-                let subtitle = format!("§fYour {} trap was set off", event.trap);
+                let subtitle = format!("§fSet off: {}", event.trap);
                 titles.send(ShowTitle::new(player, "§c§lTRAP TRIGGERED!", subtitle));
             }
         }

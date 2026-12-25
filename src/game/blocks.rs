@@ -9,7 +9,7 @@ use valence::protocol::WritePacket;
 use super::matches::{Match, MatchId};
 use super::player::{Life, PlayerQuery, PlayerQueryItem};
 use super::signals::{BedBroken, BlockBroken, BlockPlaced};
-use super::{items, physics};
+use super::{chests, items, physics};
 use crate::arena;
 use crate::config::Gameplay;
 
@@ -101,11 +101,21 @@ fn place(
             continue;
         };
         let remaining = stack.count - 1;
+        // A click on a chest opens it instead.
+        let main = entry.inventory.slot(entry.held.slot()).is_empty();
+        let sneaking = entry.entity_flags.sneaking();
+        let clicked = matches.get(entry.layer.0).ok();
+        let clicked = clicked.and_then(|(_, layer)| layer.block(event.position));
+        if clicked.is_some_and(|block| chests::opens(block.state, sneaking, main)) {
+            continue;
+        }
         let id: MatchId = entry.layer.0;
         let Ok((mut game, mut layer)) = matches.get_mut(id) else {
             continue;
         };
         let pos = event.position.get_in_direction(event.face);
+        let turned = items::facing(block, event.face);
+        let block = turned.unwrap_or(block);
         let current = [event.position, pos]
             .map(|pos| (pos, layer.block(pos).map_or(BlockState::AIR, |b| b.state)));
         let [(_, against), (_, replaced)] = current;
@@ -117,6 +127,7 @@ fn place(
         let eye = physics::eye(entry.position.0, entry.entity_flags.sneaking());
         let allowed = entry.player.alive().is_some()
             && game.playing()
+            && turned.is_some()
             && !is_protected(&game, pos)
             && in_reach(&gameplay, eye, pos)
             && !occupied

@@ -26,8 +26,11 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `combat` | `Hurt`, damage, melee, blocking |
 | `blocks` | Placing, digging, block predicates |
 | `physics` | Line of sight, box collision, player box |
-| `items` | Inventory arithmetic, starting kit, item tags |
-| `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, products and prices |
+| `items` | Inventory arithmetic, item tags, and `Gear`: what a player keeps and wears (`outfit`) |
+| `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, the tables of products and upgrades |
+| `traps` | Queued traps going off |
+| `chests` | Team and ender chests, and the guard over clicks in them |
+| `utility`, `tower`, `mobs` | Food and drink, water, sponge, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
 | `events` | The match timeline |
@@ -44,7 +47,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `stats` | `Profile`, kept per player; `/stats`, `/title`, `/forget` |
 | `records` | `MatchLog` of each match, one line per finished match, `/report` |
 | `timer` | `Timer`, a deadline in ticks |
-| `projectiles`, `chests` | Empty plugins, to be filled |
+| `projectiles` | Empty plugin, to be filled |
 
 Each module has a `plugin` function. `GamePlugin` adds them all in one list.
 
@@ -89,6 +92,21 @@ the teleports of that tick, so place them on the next tick. `Life::Joining`,
 `Arriving` and `Spawning` do that. A start moves players within one world, so
 they are placed at once.
 
+## Items, menus and chests
+
+- A new product is one line in `shop::PRODUCTS` and its price in `config.rs`.
+- Every player has a menu entity of their own (`shop::Menu`), filled each tick.
+- Gear is not handed out at spawn by a call: `items` repairs the inventory of
+  every living player each tick. Bound items carry the `rustbed:"bound"` tag.
+- Move items with `items::store_stack`, which keeps their data.
+- Each viewer of a chest has a window of their own; `chests::Chest` holds the
+  truth. After each packet the guard compares totals per kind of item with what
+  there was before, and reverts clicks that would make or lose any, including
+  two viewers taking the same stack. A vetoed click's drop is cancelled through
+  `chests::Vetoed`.
+- `generators::Sites`, a component of the match, has the tier and the tick of the
+  next item of each site.
+
 ## Damage and death
 
 Send `combat::Hurt { victim, attacker, cause, amount, knockback }`. Never
@@ -131,8 +149,9 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 `PlayerDied` (killer, assists, final kill), `PlayerRespawned`, `BedBroken`,
 `TeamEliminated`, `MatchEnded`, `Purchased`, `UpgradeBought`,
 `PurchaseRefused`, `ItemPickedUp`, `BlockPlaced`, `BlockBroken`,
-`TimelineReached`, `TrapTriggered` and `ProjectileLanded` (nothing sends these
-yet), `Reloaded`, `Stopping`.
+`TimelineReached`, `TrapTriggered`, `ChestOpened`, `ChestClosed`,
+`ProjectileLanded` (nothing sends it yet), `Reloaded`,
+`Stopping`.
 
 `PlayerRespawned` is only for coming back after a death. `PlayerLeft` covers
 `/lobby`, switching queues and disconnecting, not the return after results.
@@ -176,7 +195,7 @@ if some values would break the game, a range in `server/config_file.rs`.
 
 `server::run` inserts both from the files before `GamePlugin`. `reload` replaces
 them and sends `Reloaded`: whatever you build once from them must be rebuilt on
-that event, as the shop menus are. The address needs a restart.
+that event. The address needs a restart.
 
 `development` in `GamePlugin` makes two players enough, whatever
 `minimum_players` says.

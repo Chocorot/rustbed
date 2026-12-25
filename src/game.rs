@@ -22,6 +22,7 @@ pub mod items;
 pub mod leaderboard;
 pub mod map_menu;
 pub mod matches;
+pub mod mobs;
 pub mod npc;
 pub mod physics;
 pub mod player;
@@ -36,8 +37,11 @@ pub mod tab;
 pub mod teams;
 pub mod timer;
 pub mod titles;
+pub mod tower;
+pub mod traps;
 pub mod ui;
 pub mod upgrades;
+pub mod utility;
 
 #[cfg(test)]
 pub mod support;
@@ -135,6 +139,7 @@ impl Plugin for GamePlugin {
                 chests::plugin,
                 events::plugin,
             ))
+            .add_plugins((traps::plugin, utility::plugin, tower::plugin, mobs::plugin))
             .add_plugins((
                 effects::plugin,
                 ui::plugin,

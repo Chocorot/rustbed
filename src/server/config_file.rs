@@ -234,8 +234,42 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
         ),
         ("generators.iron_ticks", rates.iron_ticks, 1.0),
         ("generators.gold_ticks", rates.gold_ticks, 1.0),
+        ("generators.team_iron_ticks", rates.team_iron_ticks, 1.0),
+        ("generators.team_gold_ticks", rates.team_gold_ticks, 1.0),
         ("generators.diamond_ticks", rates.diamond_ticks, 1.0),
+        ("generators.diamond_two_ticks", rates.diamond_two_ticks, 1.0),
+        (
+            "generators.diamond_three_ticks",
+            rates.diamond_three_ticks,
+            1.0,
+        ),
         ("generators.emerald_ticks", rates.emerald_ticks, 1.0),
+        ("generators.emerald_two_ticks", rates.emerald_two_ticks, 1.0),
+        (
+            "generators.emerald_three_ticks",
+            rates.emerald_three_ticks,
+            1.0,
+        ),
+        (
+            "generators.team_emerald_ticks",
+            rates.team_emerald_ticks,
+            1.0,
+        ),
+        (
+            "generators.team_emerald_two_ticks",
+            rates.team_emerald_two_ticks,
+            1.0,
+        ),
+        (
+            "generators.team_emerald_three_ticks",
+            rates.team_emerald_three_ticks,
+            1.0,
+        ),
+        (
+            "generators.forge_emerald_ticks",
+            rates.forge_emerald_ticks,
+            1.0,
+        ),
         ("rounds.respawn_ticks", rounds.respawn_ticks, 0.0),
         ("rounds.results_ticks", rounds.results_ticks, 0.0),
         ("rounds.pickup_delay_ticks", rounds.pickup_delay_ticks, 0.0),
@@ -286,6 +320,9 @@ fn check_prices(
         if known.contains_key(id) {
             let amount = format!("{key}.amount");
             file.range(&amount, price.amount.into(), 1.0, 127.0);
+            if let Some(team) = price.team_amount {
+                file.range(&format!("{key}.team_amount"), team.into(), 1.0, 127.0);
+            }
         } else {
             file.warn(&key, "is not sold, so it does nothing. Check the spelling.");
         }

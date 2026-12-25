@@ -4,18 +4,16 @@
 //! and `remove` it when done. Those in a match go with the match. `personal`
 //! is for text that only one client sees.
 
-use std::collections::HashMap;
-
 use valence::entity::armor_stand::{ArmorStandEntityBundle, ArmorStandFlags};
 use valence::entity::{entity, HeadYaw};
 use valence::equipment::Equipment;
 use valence::prelude::*;
 
 use super::format;
-use super::matches::{Match, MatchId, MatchScoped, Phase};
+use super::generators::Sites;
+use super::matches::{Match, MatchId, MatchScoped};
 use super::signals::MatchStarted;
 use crate::arena;
-use crate::config::{Gameplay, TimelineStep};
 
 /// The gap between two lines.
 pub const LINE: f64 = 0.28;
@@ -113,42 +111,6 @@ fn take_down(
     }
 }
 
-/// The tier of a generator and the ticks until it makes its next item. Items
-/// appear when the ticks of the match divide by the interval, as in
-/// `generators`. This is the one place that knows both.
-pub fn generator_status(gameplay: &Gameplay, item: ItemKind, elapsed: i64) -> (u8, i64) {
-    let rates = &gameplay.generators;
-    let (interval, two, three) = if item == ItemKind::Diamond {
-        (
-            rates.diamond_ticks,
-            TimelineStep::DiamondTwo,
-            TimelineStep::DiamondThree,
-        )
-    } else {
-        (
-            rates.emerald_ticks,
-            TimelineStep::EmeraldTwo,
-            TimelineStep::EmeraldThree,
-        )
-    };
-    let reached = |step| {
-        gameplay
-            .timeline
-            .events
-            .iter()
-            .any(|entry| entry.step == step && entry.at_seconds * 20 <= elapsed)
-    };
-    let tier = if reached(three) {
-        3
-    } else if reached(two) {
-        2
-    } else {
-        1
-    };
-    let interval = interval.max(1);
-    (tier, interval - elapsed.rem_euclid(interval))
-}
-
 fn generator_lines(item: ItemKind, tier: u8, left: i64) -> Vec<String> {
     let name = if item == ItemKind::Diamond {
         "§b§lDiamond"
@@ -166,7 +128,7 @@ fn generator_lines(item: ItemKind, tier: u8, left: i64) -> Vec<String> {
 #[derive(Component)]
 struct GeneratorSign {
     id: MatchId,
-    item: ItemKind,
+    pos: BlockPos,
 }
 
 /// The block that turns over a generator.
@@ -179,24 +141,19 @@ struct BedSign {
     team: usize,
 }
 
-fn raise(
-    mut commands: Commands,
-    gameplay: Res<Gameplay>,
-    mut started: EventReader<MatchStarted>,
-    matches: Query<&Match>,
-) {
+fn raise(mut commands: Commands, mut started: EventReader<MatchStarted>, matches: Query<&Match>) {
     for event in started.read() {
         let Ok(game) = matches.get(event.id) else {
             continue;
         };
         for site in &game.map.generators {
             let at = arena::feet(site.pos);
-            let (tier, left) = generator_status(&gameplay, site.item, 0);
-            let lines = generator_lines(site.item, tier, left);
+            // `update` fills in the time.
+            let lines = generator_lines(site.item, 1, 0);
             let sign = spawn(&mut commands, event.id, at + DVec3::Y * 2.8, lines);
             commands.entity(sign).insert(GeneratorSign {
                 id: event.id,
-                item: site.item,
+                pos: site.pos,
             });
             let block = if site.item == ItemKind::Diamond {
                 ItemKind::DiamondBlock
@@ -230,24 +187,20 @@ fn raise(
 fn update(
     mut commands: Commands,
     server: Res<Server>,
-    gameplay: Res<Gameplay>,
-    matches: Query<&Match, Without<Despawned>>,
+    matches: Query<(&Match, Option<&Sites>), Without<Despawned>>,
     mut generators: Query<(&GeneratorSign, &mut Hologram), Without<Despawned>>,
     beds: Query<(Entity, &BedSign), Without<Despawned>>,
 ) {
     let tick = server.current_tick();
-    let mut lines = HashMap::new();
     for (sign, mut hologram) in &mut generators {
-        let Ok(Phase::Playing { started }) = matches.get(sign.id).map(|game| game.phase) else {
+        let Ok((game, Some(sites))) = matches.get(sign.id) else {
             continue;
         };
-        let new = lines
-            .entry((sign.id, sign.item))
-            .or_insert_with(|| {
-                let (tier, left) = generator_status(&gameplay, sign.item, tick - started);
-                generator_lines(sign.item, tier, left)
-            })
-            .clone();
+        let site = sites.list.iter().find(|site| site.pos == sign.pos);
+        let Some(site) = site.filter(|_| game.playing()) else {
+            continue;
+        };
+        let new = generator_lines(site.item, site.tier, site.next - tick);
         if hologram.lines != new {
             hologram.lines = new;
         }
@@ -255,7 +208,7 @@ fn update(
     for (entity, sign) in &beds {
         if matches
             .get(sign.id)
-            .is_ok_and(|game| game.playing() && !game.teams[sign.team].bed)
+            .is_ok_and(|(game, _)| game.playing() && !game.teams[sign.team].bed)
         {
             remove(&mut commands, entity);
         }

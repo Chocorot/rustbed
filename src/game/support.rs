@@ -405,3 +405,28 @@ pub fn timeline(app: &mut App, steps: &[(crate::config::TimelineStep, i64)]) {
         }
     }
 }
+
+/// Stands a player at their item shop and opens it, or the upgrades menu.
+pub fn visit(app: &mut App, entity: Entity, client: &mut MockClientHelper, upgrades: bool) {
+    let seat = player(app, entity).seat().expect("a running match");
+    let game = app.world().get::<Match>(seat.id).unwrap();
+    let keeper = game.base(seat.team).keeper(upgrades);
+    move_player(app, entity, arena::feet(keeper));
+    if upgrades {
+        app.world_mut().send_event(super::shop::OpenShop {
+            player: entity,
+            upgrades,
+        });
+    } else {
+        command(client, "shop");
+    }
+    tick(app, 2);
+}
+
+pub fn stack(app: &App, entity: Entity, slot: u16) -> ItemStack {
+    app.world()
+        .get::<Inventory>(entity)
+        .unwrap()
+        .slot(slot)
+        .clone()
+}

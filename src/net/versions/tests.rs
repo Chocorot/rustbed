@@ -86,6 +86,15 @@ mod known {
     pub const DROP: Since = &[(107, 2), (477, 34), (573, 35), (735, 37), (755, 41), (759, 44), (761, 45), (762, 54), (765, 55), (766, 58), (768, 69), (769, 68), (771, 69), (773, 70), (774, 71), (777, 72), (778, 74)];
     pub const NAME: Since = &[(766, 5), (774, 6)];
     pub const LORE: Since = &[(766, 7), (768, 8), (774, 11)];
+    // Item components, from minecraft-data and the 26.x registry reports.
+    pub const ENCHANTED: Since = &[(766, 9), (768, 10), (774, 13)];
+    pub const GLINT: Since = &[(766, 18), (768, 19), (770, 18), (774, 21)];
+    pub const DYED: Since = &[(766, 24), (768, 34), (770, 35), (774, 42), (775, 44), (777, 47), (778, 48)];
+    pub const POTION: Since = &[(766, 31), (768, 41), (770, 42), (774, 49), (775, 51), (777, 53), (778, 54)];
+    pub const UNBREAKABLE: Since = &[(766, 4)];
+    /// Hides the extra lines until 1.21.4, and lists what is hidden after.
+    pub const TOOLTIP: Since = &[(766, 14), (768, 15), (774, 18)];
+    pub const MODIFIERS: Since = &[(766, 12), (768, 13), (774, 16)];
     pub const HASTE: Since = &[(766, 4), (776, 5)];
     pub const STAND: Since = &[(393, 1), (759, 2), (766, 3), (768, 5)];
     pub const ARROW: Since = &[(393, 2), (759, 3), (766, 4), (768, 6)];
@@ -1081,6 +1090,69 @@ impl Peer {
         })
     }
 
+    /// Reads the components of gear and potions, which must use up exactly
+    /// their own bytes.
+    fn component(&self, component: i32, body: &mut Body) -> Result<()> {
+        let protocol = self.protocol;
+        let is = |known| component == since(known, protocol);
+        // Until 1.21.4 each component says itself whether it is shown.
+        let shown = |body: &mut Body| match protocol < 770 {
+            true => body.bool().map(drop),
+            false => Ok(()),
+        };
+        if is(known::ENCHANTED) {
+            for _ in 0..body.count()? {
+                body.var()?;
+                let level = body.var()?;
+                ensure!((1..=255).contains(&level), "enchantment level {level}");
+            }
+            shown(body)
+        } else if is(known::GLINT) {
+            body.bool().map(drop)
+        } else if is(known::DYED) {
+            let color = body.i32()?;
+            ensure!((0..=0xFF_FFFF).contains(&color), "dyed {color}");
+            shown(body)
+        } else if is(known::UNBREAKABLE) {
+            shown(body)
+        } else if is(known::MODIFIERS) {
+            ensure!(body.count()? == 0, "attribute modifiers");
+            shown(body)
+        } else if is(known::TOOLTIP) {
+            if protocol < 770 {
+                return Ok(());
+            }
+            if protocol >= 778 {
+                body.bool()?;
+            }
+            ensure!(!body.bool()?, "the whole tooltip is hidden");
+            for _ in 0..body.count()? {
+                body.var()?;
+            }
+            Ok(())
+        } else if is(known::POTION) {
+            if body.bool()? {
+                body.var()?;
+            }
+            if body.bool()? {
+                body.i32()?;
+            }
+            for _ in 0..body.count()? {
+                for _ in 0..3 {
+                    body.var()?;
+                }
+                for _ in 0..3 {
+                    body.bool()?;
+                }
+                ensure!(!body.bool()?, "an effect under an effect");
+            }
+            ensure!(protocol < 768 || !body.bool()?, "a potion's own name");
+            Ok(())
+        } else {
+            bail!("item component {component}")
+        }
+    }
+
     fn slot(&self, body: &mut Body) -> Result<String> {
         let protocol = self.protocol;
         if protocol >= V1_20_5 {
@@ -1101,7 +1173,7 @@ impl Peer {
                         lore.push(self.text(body)?);
                     }
                 } else {
-                    bail!("item component {component}");
+                    self.component(component, body)?;
                 }
             }
             return Ok(item(id, 0, count, &name, &lore));

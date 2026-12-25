@@ -1,4 +1,4 @@
-use super::{generator_status, Hologram};
+use super::Hologram;
 use crate::config::TimelineStep;
 use crate::game::support::*;
 
@@ -13,16 +13,30 @@ fn texts(app: &App, layer: Entity) -> Vec<String> {
 }
 
 #[test]
-fn a_generator_counts_down_and_gains_tiers() {
-    let mut gameplay = Gameplay::default();
-    let interval = gameplay.generators.diamond_ticks;
-    let status = |gameplay: &Gameplay, at| generator_status(gameplay, ItemKind::Diamond, at);
-    assert_eq!(status(&gameplay, 0), (1, interval));
-    assert_eq!(status(&gameplay, interval - 1), (1, 1));
-    assert_eq!(status(&gameplay, 6 * 60 * 20).0, 2);
-    assert_eq!(status(&gameplay, 18 * 60 * 20).0, 3);
-    gameplay.timeline.events.clear();
-    assert_eq!(status(&gameplay, 1_000_000).0, 1);
+fn a_generator_shows_when_its_next_item_comes() {
+    let mut app = setup(true);
+    let [_first, _other] = solo(&mut app);
+    let id = match_of(&app, Mode::Solo);
+    // Whole seconds, rounded up.
+    let shows = |app: &App, seconds: i64| {
+        let text = format!("Spawns in §c{seconds} ");
+        texts(app, id).iter().any(|t| t.contains(&text))
+    };
+    let next = |app: &App| {
+        let sites = app
+            .world()
+            .get::<crate::game::generators::Sites>(id)
+            .unwrap();
+        let site = sites.list.iter().find(|site| site.team.is_none()).unwrap();
+        site.next - app.world().resource::<Server>().current_tick()
+    };
+    tick(&mut app, 2);
+    let left = next(&app);
+    // The tick has already been counted on when a test looks.
+    assert!(shows(&app, (left + 1 + 19) / 20) || shows(&app, (left + 19) / 20));
+    tick(&mut app, 40);
+    assert_eq!(next(&app), left - 40);
+    assert!(!shows(&app, (left + 1 + 19) / 20));
 }
 
 #[test]

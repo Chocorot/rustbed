@@ -11,6 +11,7 @@ use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 use valence::protocol::packets::play::{ClickSlotC2s, CloseHandledScreenC2s};
 
 use super::blocks::is_replaceable;
+use super::chests::Vetoed;
 use super::matches::{Match, MatchId};
 use super::player::{PlayerQuery, PlayerQueryItem};
 use super::signals::ItemPickedUp;
@@ -78,6 +79,9 @@ impl Thrower<'_, '_> {
         let Some(seat) = entry.player.alive().filter(|_| !stack.is_empty()) else {
             return;
         };
+        if items::bound(&stack) {
+            return; // Gear is not left lying; `items` gives it back.
+        }
         if stack.item == ItemKind::Shield {
             let slot = std::iter::once(items::OFF_HAND)
                 .chain(items::storage())
@@ -124,7 +128,7 @@ fn close(
                 continue;
             }
             if stack.item != ItemKind::Shield {
-                stack.count = items::store(&mut entry.inventory, stack.item, stack.count);
+                stack.count = items::store_stack(&mut entry.inventory, &stack);
             }
             thrower.throw(&mut entry, stack);
         }
@@ -159,7 +163,7 @@ fn pick_up(
                 continue;
             }
             let count = stack.0.count;
-            let left = items::store(&mut entry.inventory, stack.0.item, count);
+            let left = items::store_stack(&mut entry.inventory, &stack.0);
             if left == count {
                 continue;
             }
@@ -182,6 +186,7 @@ fn pick_up(
 
 fn throw(
     mut thrower: Thrower,
+    vetoed: Res<Vetoed>,
     mut events: EventReader<DropItemStackEvent>,
     mut packets: EventReader<PacketEvent>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
@@ -197,7 +202,10 @@ fn throw(
         })
         .map(|event| event.client)
         .collect();
-    for event in events.read() {
+    for (event, id) in events.read_with_id() {
+        if vetoed.0.contains(&id) {
+            continue;
+        }
         let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
         };

@@ -28,7 +28,8 @@ fn changing_world_sends_the_position_and_items_after_the_respawn() {
     let frames = second_client.collect_received().0;
     second_client.clear_received();
     assert!(!frames.iter().any(|frame| frame.id == PlayerRespawnS2c::ID));
-    assert_placed(&frames, base_of(Mode::Solo, 1).spawn.into(), 2);
+    // The sword, the shield and four pieces of armor.
+    assert_placed(&frames, base_of(Mode::Solo, 1).spawn.into(), 6);
     assert_eq!(
         app.world().get::<Position>(first).unwrap().0,
         DVec3::from(base.spawn)

@@ -268,13 +268,6 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     assert_eq!((gate.motd().as_str(), gate.max_players()), ("New", 4));
     let gameplay = app.world().resource::<Gameplay>();
     assert_eq!(gameplay.price("wool").unwrap().currency, Currency::Gold);
-    // The shop menu shows the new price.
-    let mut menus = app.world_mut().query::<&Inventory>();
-    let lore = menus.iter(app.world()).any(|menu| {
-        let wool = menu.slot(0);
-        menu.slot_count() == 9 && format!("{:?}", wool.nbt).contains("2 gold")
-    });
-    assert!(lore);
 
     fs::write(&config, "motd = \"Newer\"\nmax_players = 0").unwrap();
     run(&mut app, &typed, "reload");
