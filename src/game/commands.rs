@@ -14,7 +14,7 @@ use valence::protocol::packets::play::{
 
 use super::*;
 
-const OBJECTIVE: &str = "skyforge";
+const OBJECTIVE: &str = "rustbed";
 
 pub(super) fn advertise(client: &mut Client) {
     let literal = |name: &str, executable, children| Node {

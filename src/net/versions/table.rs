@@ -41,7 +41,7 @@ const VERIFIED: &[i32] = &[
     768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779,
 ];
 
-// Releases in which a packet format used by Skyforge changed.
+// Releases in which a packet format used by Rustbed changed.
 pub const V1_9_1: i32 = 108;
 pub const V1_9_3: i32 = 110;
 pub const V1_10: i32 = 210;
@@ -136,7 +136,7 @@ impl Table {
             bytes.len() <= u16::MAX.into(),
             "text component exceeds wire size"
         );
-        // A string is a valid unnamed-NBT Text component and suffices for Skyforge's labels.
+        // A string is a valid unnamed-NBT Text component and suffices for Rustbed's labels.
         8u8.encode(&mut *out)?;
         (bytes.len() as u16).encode(&mut *out)?;
         out.extend_from_slice(bytes);

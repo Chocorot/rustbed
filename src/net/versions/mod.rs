@@ -303,7 +303,7 @@ impl Play {
             }
             PlayerRespawnS2c::ID => {
                 let p = frame.decode::<PlayerRespawnS2c<'_>>()?;
-                // Clients keep their entities and chunks here: every Skyforge layer is
+                // Clients keep their entities and chunks here: every Rustbed layer is
                 // the overworld, and only a dimension change clears the world.
                 table.write(encoder, Out::Respawn, |out| respawn(table, &p, out))?;
                 loading(table, encoder)?;
@@ -410,7 +410,7 @@ impl Play {
                 table.write(encoder, Out::WorldEvent, |out| {
                     p.event.encode(&mut *out)?;
                     table.position(p.location, out)?;
-                    // Skyforge only sends broken blocks, whose data is the block.
+                    // Rustbed only sends broken blocks, whose data is the block.
                     let block = u16::try_from(p.data).ok().and_then(BlockState::from_raw);
                     let block = block.unwrap_or(BlockState::STONE);
                     if protocol < V1_13 {
@@ -461,7 +461,7 @@ impl Play {
             CloseScreenS2c::ID => {
                 let p = frame.decode::<CloseScreenS2c>()?;
                 self.windows.close(p.window_id);
-                // Skyforge's window IDs are below 128, so the byte is a valid VarInt too.
+                // Rustbed's window IDs are below 128, so the byte is a valid VarInt too.
                 copy(table, encoder, Out::CloseWindow, &frame)?;
             }
             ScoreboardObjectiveUpdateS2c::ID => {
@@ -587,7 +587,7 @@ fn join(table: &Table, p: &GameJoinS2c<'_>, online: bool, out: &mut Vec<u8>) -> 
         online.encode(&mut *out)?;
     }
     if protocol >= V1_20_5 {
-        false.encode(out)?; // Skyforge sends system chat and allows unsigned slash commands.
+        false.encode(out)?; // Rustbed sends system chat and allows unsigned slash commands.
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
-# Skyforge
+# Rustbed
 
-Skyforge is a Rust Bed Wars server for Minecraft Java Edition. It runs five modes
+Rustbed is a Rust Bed Wars server for Minecraft Java Edition. It runs five modes
 with 1.8-style combat, original arenas, and Hypixel-style queue commands.
 
 ## Run locally
@@ -16,11 +16,11 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 From the repository root, start a local two-player test server.
 
 ```sh
-SKYFORGE_DEV=1 cargo run --locked
+RUSTBED_DEV=1 cargo run --locked
 ```
 
 Direct-connect to `127.0.0.1:25565` from any **Minecraft Java release from 1.8
-to 26.4.1**. Both players must pick the same mode. Without `SKYFORGE_DEV=1`,
+to 26.4.1**. Both players must pick the same mode. Without `RUSTBED_DEV=1`,
 each queue waits for a full roster.
 
 ## Native multi-version play
@@ -45,9 +45,9 @@ and 26.4 replaced the older RSA encryption with a new key exchange
 (`secure.rs`).
 
 To host for friends, run
-`SKYFORGE_ADDR=0.0.0.0:25565 cargo run --release --locked` with `SKYFORGE_DEV`
+`RUSTBED_ADDR=0.0.0.0:25565 cargo run --release --locked` with `RUSTBED_DEV`
 unset. Without `--release`, encrypting the world for 26.4 clients is too slow
-and they join late. Skyforge verifies Minecraft accounts with Mojang's
+and they join late. Rustbed verifies Minecraft accounts with Mojang's
 session service when bound to a non-loopback address. On loopback it uses
 offline login for local testing.
 
@@ -72,14 +72,14 @@ For releases newer than the ones above.
    `SERVERBOUND` and run it again.
 4. Where a packet's layout changed, add a release constant to
    `src/net/versions/table.rs` and branch on it in `src/net/versions`.
-5. Run the tests (see [Play](#play)), start a `SKYFORGE_DEV=1` server, and play a
+5. Run the tests (see [Play](#play)), start a `RUSTBED_DEV=1` server, and play a
    full match on the new release with the real client. A script that only speaks
    the protocol does not replace it: it does not forget its position and items
    at a respawn, predict the result of a click or a placed block, draw anything,
    or play sounds, and bugs in all of these have passed one.
 6. Add its protocol number to `VERIFIED` in `src/net/versions/table.rs`, and
-   update the release range in this file. A server without `SKYFORGE_DEV=1` only
-   accepts releases from the tables once they are in that list. `SKYFORGE_DEV=1`
+   update the release range in this file. A server without `RUSTBED_DEV=1` only
+   accepts releases from the tables once they are in that list. `RUSTBED_DEV=1`
    accepts the others too, and only works on a loopback address.
 
 ## Play
@@ -100,4 +100,4 @@ Right-click a lobby guide or run one of these commands to join a queue.
   bed, destroy enemy beds, and be the last surviving team.
 - Use `/lobby` to leave a queue or forfeit your current match.
 
-Run `cargo test --locked --bin skyforge` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.
+Run `cargo test --locked --bin rustbed` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.

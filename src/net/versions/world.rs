@@ -85,7 +85,7 @@ fn blocks(table: &Table, palette: &Palette, out: &mut Vec<u8>) -> Result<()> {
         }
         return Ok(());
     }
-    // Skyforge's blocks always fit a small palette, so the full block list of a
+    // Rustbed's blocks always fit a small palette, so the full block list of a
     // release is never needed.
     let mut known = palette.values.clone();
     let direct = known.is_empty();
@@ -159,7 +159,7 @@ pub(super) fn chunk(
     for (count, states) in &sections {
         count.encode(&mut data)?;
         if table.protocol >= V26_1 {
-            0i16.encode(&mut data)?; // Skyforge's arenas have no fluid blocks.
+            0i16.encode(&mut data)?; // Rustbed's arenas have no fluid blocks.
         }
         blocks(table, states, &mut data)?;
         0u8.encode(&mut data)?;

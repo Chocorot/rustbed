@@ -144,7 +144,7 @@ impl Windows {
                 return (SHOP_SLOTS as u8).encode(out);
             }
             VarInt(id.into()).encode(&mut *out)?;
-            VarInt(0).encode(&mut *out)?; // Skyforge uses a generic nine-slot shop.
+            VarInt(0).encode(&mut *out)?; // Rustbed uses a generic nine-slot shop.
             self.table.text(title, out)
         })
     }

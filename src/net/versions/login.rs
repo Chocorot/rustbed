@@ -62,7 +62,7 @@ pub(in crate::net) async fn verify(
         .await
 }
 
-/// 26.4 moved compression into the connection options, where Skyforge leaves
+/// 26.4 moved compression into the connection options, where Rustbed leaves
 /// it off.
 pub(in crate::net) fn compresses(table: &Table) -> bool {
     table.protocol < V26_4

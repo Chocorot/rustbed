@@ -6,7 +6,7 @@ use valence::protocol::{Encode, PacketEncoder};
 
 use super::super::write;
 
-/// The names that the sounds in Skyforge had in 1.8.
+/// The names that the sounds in Rustbed had in 1.8.
 fn name(modern: &str) -> Option<&'static str> {
     Some(match modern {
         "minecraft:block.wool.place" => "dig.cloth",

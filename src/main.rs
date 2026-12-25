@@ -9,29 +9,29 @@ use std::process::ExitCode;
 use valence::prelude::*;
 
 fn main() -> ExitCode {
-    let bind = env::var("SKYFORGE_ADDR").unwrap_or_else(|_| "127.0.0.1:25565".into());
+    let bind = env::var("RUSTBED_ADDR").unwrap_or_else(|_| "127.0.0.1:25565".into());
     let Ok(address) = bind.parse::<SocketAddr>() else {
-        eprintln!("SKYFORGE_ADDR must be an IP address and port, such as 127.0.0.1:25565");
+        eprintln!("RUSTBED_ADDR must be an IP address and port, such as 127.0.0.1:25565");
         return ExitCode::FAILURE;
     };
 
-    let development = match env::var("SKYFORGE_DEV").as_deref() {
+    let development = match env::var("RUSTBED_DEV").as_deref() {
         Ok("1") if address.ip().is_loopback() => true,
         Ok("0") | Err(env::VarError::NotPresent) => false,
         _ => {
-            eprintln!("SKYFORGE_DEV must be 0 or 1 and may only be enabled on loopback");
+            eprintln!("RUSTBED_DEV must be 0 or 1 and may only be enabled on loopback");
             return ExitCode::FAILURE;
         }
     };
     let network = match net::Network::bind(address, development) {
         Ok(network) => network,
         Err(error) => {
-            eprintln!("Could not start Skyforge on {address}: {error:#}");
+            eprintln!("Could not start Rustbed on {address}: {error:#}");
             return ExitCode::FAILURE;
         }
     };
 
-    println!("Skyforge | Minecraft Java {} | {address}", net::releases());
+    println!("Rustbed | Minecraft Java {} | {address}", net::releases());
     App::new()
         .add_plugins(
             DefaultPlugins

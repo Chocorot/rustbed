@@ -330,7 +330,7 @@ pub(in crate::net) fn skip(kind: i32, source: &mut &[u8]) -> Result<bool> {
 }
 
 /// Writes the player list as it was until 1.19.2. The last two of those
-/// releases also expect a chat key, which Skyforge never sends.
+/// releases also expect a chat key, which Rustbed never sends.
 pub(in crate::net) fn player_list(
     packet: PlayerListS2c<'_>,
     id: i32,

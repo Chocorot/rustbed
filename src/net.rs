@@ -284,7 +284,7 @@ async fn connect(
             disconnect(
                 &mut writer,
                 &mut encoder,
-                &format!("Skyforge supports Minecraft Java {}.", releases()),
+                &format!("Rustbed supports Minecraft Java {}.", releases()),
             )
             .await?;
             return Ok(None);
@@ -313,7 +313,7 @@ async fn connect(
             return Ok(None);
         }
         let Ok(permit) = server.players.clone().try_acquire_owned() else {
-            disconnect(&mut writer, &mut encoder, "Skyforge is full.").await?;
+            disconnect(&mut writer, &mut encoder, "Rustbed is full.").await?;
             return Ok(None);
         };
         let profile = match (&server.auth, version) {
@@ -546,9 +546,9 @@ async fn status(
     };
     let online = server.active.lock().unwrap().len();
     let response = json!({
-        "version": { "name": format!("Skyforge {}", releases()), "protocol": protocol },
+        "version": { "name": format!("Rustbed {}", releases()), "protocol": protocol },
         "players": { "max": crate::game::MAX_PLAYERS, "online": online, "sample": [] },
-        "description": { "text": "Skyforge | Island Bed Wars" }
+        "description": { "text": "Rustbed | Island Bed Wars" }
     })
     .to_string();
     send(writer, encoder, 0, |out| response.encode(out)).await?;

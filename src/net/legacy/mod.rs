@@ -272,7 +272,7 @@ impl Play {
                     packet.entity_id.encode(&mut *out)?;
                     ((packet.game_mode as u8) | if packet.is_hardcore { 8 } else { 0 })
                         .encode(&mut *out)?;
-                    0i8.encode(&mut *out)?; // Skyforge arenas all use the overworld.
+                    0i8.encode(&mut *out)?; // Rustbed arenas all use the overworld.
                     1u8.encode(&mut *out)?;
                     (crate::game::MAX_PLAYERS as u8).encode(&mut *out)?;
                     "flat".encode(&mut *out)?;
@@ -444,7 +444,7 @@ impl Play {
                 write(encoder, 0x28, |out| {
                     packet.event.encode(&mut *out)?;
                     world::block_position(packet.location, out)?;
-                    // Skyforge only sends broken blocks, whose data is the block.
+                    // Rustbed only sends broken blocks, whose data is the block.
                     let block = u16::try_from(packet.data).ok();
                     let block = block.and_then(BlockState::from_raw);
                     world::event_data(block.unwrap_or(BlockState::STONE)).encode(&mut *out)?;

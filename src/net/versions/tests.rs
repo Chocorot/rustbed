@@ -1862,7 +1862,7 @@ fn status(server: &mut Server, table: &'static Table) -> Result<()> {
         response["version"]
     );
     ensure!(
-        response["version"]["name"] == format!("Skyforge {}", releases()),
+        response["version"]["name"] == format!("Rustbed {}", releases()),
         "status names {}",
         response["version"]
     );
@@ -1917,7 +1917,7 @@ fn join(server: &mut Server, peer: &mut Peer, name: &str) -> Result<Entity> {
         // The inventory is still empty; this is what holds the cursor.
         "slot -1/-1 empty",
         "attack speed ",
-        "say Welcome to Skyforge",
+        "say Welcome to Rustbed",
         "listed Observer",
         "meta ",
         "chunk",
@@ -2196,14 +2196,14 @@ fn translations(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<
     );
 
     let update = |score| ScoreboardPlayerUpdateAction::Update {
-        objective_name: "skyforge",
+        objective_name: "rustbed",
         objective_score: VarInt(score),
     };
     step!(
         "scoreboard",
         [
             ScoreboardObjectiveUpdateS2c {
-                objective_name: "skyforge",
+                objective_name: "rustbed",
                 mode: ObjectiveMode::Create {
                     objective_display_name: Cow::Owned("BED WARS".into_text()),
                     render_type: ObjectiveRenderType::Integer,
@@ -2211,7 +2211,7 @@ fn translations(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<
             },
             ScoreboardDisplayS2c {
                 position: ScoreboardPosition::Sidebar,
-                score_name: "skyforge",
+                score_name: "rustbed",
             },
             ScoreboardPlayerUpdateS2c {
                 entity_name: "Red: Out",
@@ -2220,20 +2220,20 @@ fn translations(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<
             ScoreboardPlayerUpdateS2c {
                 entity_name: "Red: Out",
                 action: ScoreboardPlayerUpdateAction::Remove {
-                    objective_name: "skyforge",
+                    objective_name: "rustbed",
                 },
             },
             ScoreboardObjectiveUpdateS2c {
-                objective_name: "skyforge",
+                objective_name: "rustbed",
                 mode: ObjectiveMode::Remove,
             },
         ],
         vec![
-            "objective skyforge 0 BED WARS".into(),
-            "display 1 skyforge".into(),
-            "score Red: Out skyforge 3".into(),
-            "unscore Red: Out skyforge".into(),
-            "objective skyforge removed".into(),
+            "objective rustbed 0 BED WARS".into(),
+            "display 1 rustbed".into(),
+            "score Red: Out rustbed 3".into(),
+            "unscore Red: Out rustbed".into(),
+            "objective rustbed removed".into(),
         ]
     );
 
@@ -3280,7 +3280,7 @@ fn has_serverbound(packet: In, protocol: i32) -> bool {
         In::SignedChatCommand => protocol >= V1_20_5,
         // Attacking left the interaction packet.
         In::Attack => protocol >= V26_1,
-        // Before 1.21.2 this only steered vehicles, which Skyforge has none of.
+        // Before 1.21.2 this only steered vehicles, which Rustbed has none of.
         In::Input => protocol >= V1_21_2,
         In::ConfigSettings | In::ConfigFinish => protocol >= V1_20_2,
         In::ConfigPacks => protocol >= V1_20_5,

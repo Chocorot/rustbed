@@ -231,7 +231,7 @@ fn join_players(
         ));
         commands::advertise(&mut entry.client);
         entry.client.send_chat_message(
-            "Welcome to Skyforge. Choose a Bed Wars mode at a lobby guide or use /play.",
+            "Welcome to Rustbed. Choose a Bed Wars mode at a lobby guide or use /play.",
         );
     }
 }

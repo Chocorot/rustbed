@@ -431,7 +431,7 @@ def registry_data(sources, protocol):
         root[1]["minecraft:chat_type"] = chat
     suffix = "_chat" if protocol == 759 else ""
     if protocol >= 757:
-        # PicoLimbo keeps the world as it was before 1.18. Vanilla, and Skyforge,
+        # PicoLimbo keeps the world as it was before 1.18. Vanilla, and Rustbed,
         # reach from -64 to 319.
         for _, dimension in root[1]["minecraft:dimension_type"][1]["value"][1][1]:
             element = dimension["element"][1]

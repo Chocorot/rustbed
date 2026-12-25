@@ -38,7 +38,7 @@ fn renumber(table: &Table, frame: &mut PacketFrame) -> Result<()> {
         EntitiesDestroyS2c::ID | PlayerListS2c::ID | PlayerRemoveS2c::ID => return Ok(()),
         EntityStatusS2c::ID if i32::decode(&mut rest)? == 0 => own(table).encode(&mut body)?,
         EntityStatusS2c::ID => return Ok(()),
-        // Packets that Skyforge leaves out also come by, and may be empty.
+        // Packets that Rustbed leaves out also come by, and may be empty.
         _ if VarInt::decode(&mut rest).is_ok_and(|id| id.0 == 0) => {
             VarInt(own(table)).encode(&mut body)?
         }
@@ -491,7 +491,7 @@ impl Fields {
     }
 }
 
-/// Translates the metadata Skyforge relies on and leaves out the rest, since
+/// Translates the metadata Rustbed relies on and leaves out the rest, since
 /// field numbers and types differ between releases.
 fn metadata(
     table: &Table,
