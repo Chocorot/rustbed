@@ -31,7 +31,6 @@ const ABSORPTION: f32 = 4.0;
 
 /// Gives a player an effect. Everything that does so sends this.
 #[derive(Event, Clone, Copy, Debug)]
-#[allow(dead_code)] // For potions, golden apples, traps and team upgrades.
 pub struct ApplyEffect {
     pub player: Entity,
     pub effect: StatusEffect,

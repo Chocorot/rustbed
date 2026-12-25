@@ -204,9 +204,7 @@ pub struct Base {
     pub shop_yaw: f32,
     pub upgrades_yaw: f32,
     /// Shared by the team.
-    #[allow(dead_code)] // For the chests.
     pub team_chest: BlockPos,
-    #[allow(dead_code)] // For the chests.
     pub ender_chest: BlockPos,
 }
 
@@ -256,7 +254,6 @@ pub struct Map {
     /// Where queued players wait, and the blocks that go away at the start.
     pub waiting_spawn: [f64; 3],
     pub waiting_area: Region,
-    #[allow(dead_code)] // For spectators.
     pub spectator_spawn: [f64; 3],
     /// Players cannot place blocks outside this box.
     pub build: Region,

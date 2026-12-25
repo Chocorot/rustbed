@@ -29,7 +29,6 @@ pub enum Cause {
     /// A bed bug, a Dream Defender or a dragon.
     Mob,
     Explosion,
-    #[allow(dead_code)] // For fire.
     Fire,
 }
 

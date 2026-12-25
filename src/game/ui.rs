@@ -133,7 +133,7 @@ pub enum Priority {
     Tracker,
     /// What an arrow hit.
     Target,
-    #[allow(dead_code)] // For warnings from other features.
+    #[allow(dead_code)] // For warnings.
     Alert,
 }
 

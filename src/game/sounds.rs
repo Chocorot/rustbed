@@ -39,16 +39,48 @@ pub const TRAP: (Sound, f32) = (Sound::EntityEndermanTeleport, 0.5);
 pub const TELEPORT: (Sound, f32) = (Sound::EntityEndermanTeleport, 1.0);
 pub const LEVEL_UP: (Sound, f32) = (Sound::EntityPlayerLevelup, 1.2);
 pub const CHEST: (Sound, f32) = (Sound::BlockChestOpen, 1.0);
+pub const CHEST_CLOSED: (Sound, f32) = (Sound::BlockChestClose, 1.0);
 pub const CLICK: (Sound, f32) = (Sound::UiButtonClick, 1.0);
 pub const HEARTBEAT: (Sound, f32) = (Sound::BlockNoteBlockBasedrum, 0.6);
 pub const ARROW_HIT: (Sound, f32) = (Sound::EntityArrowHitPlayer, 1.0);
 pub const FIREWORK: (Sound, f32) = (Sound::EntityFireworkRocketBlast, 1.0);
+pub const SHOT: (Sound, f32) = (Sound::EntityArrowShoot, 1.0);
+pub const FIREBALL: (Sound, f32) = (Sound::EntityGhastShoot, 1.0);
+pub const FUSE: (Sound, f32) = (Sound::EntityTntPrimed, 1.0);
+pub const THROWN_PEARL: (Sound, f32) = (Sound::EntityEnderPearlThrow, 0.4);
+pub const THROWN_EGG: (Sound, f32) = (Sound::EntityEggThrow, 0.4);
+pub const THROWN: (Sound, f32) = (Sound::EntitySnowballThrow, 0.4);
 
 /// All of the above, for the check against old releases.
 #[cfg(test)]
-pub const ALL: [(Sound, f32); 20] = [
-    START, COUNTDOWN, RESPAWN, WIN, LOSS, BED, OWN_BED, KILL, FINAL_KILL, DEATH, PURCHASE, REFUSAL,
-    TRAP, TELEPORT, LEVEL_UP, CHEST, CLICK, HEARTBEAT, ARROW_HIT, FIREWORK,
+pub const ALL: [(Sound, f32); 27] = [
+    START,
+    COUNTDOWN,
+    RESPAWN,
+    WIN,
+    LOSS,
+    BED,
+    OWN_BED,
+    KILL,
+    FINAL_KILL,
+    DEATH,
+    PURCHASE,
+    REFUSAL,
+    TRAP,
+    TELEPORT,
+    LEVEL_UP,
+    CHEST,
+    CLICK,
+    HEARTBEAT,
+    ARROW_HIT,
+    FIREWORK,
+    CHEST_CLOSED,
+    SHOT,
+    FIREBALL,
+    FUSE,
+    THROWN_PEARL,
+    THROWN_EGG,
+    THROWN,
 ];
 
 const BLOCK_BROKEN: i32 = 2001;
@@ -303,16 +335,14 @@ fn shopping(
     }
 }
 
-/// Clicks in menus, opening chests, and coming back to the lobby.
+/// Clicks in menus and coming back to the lobby.
 fn menus(
     mut clicks: EventReader<ClickSlotEvent>,
-    opened: Query<(Entity, &OpenInventory), Changed<OpenInventory>>,
     open: Query<&OpenInventory>,
     inventories: Query<&Inventory>,
     mut arrived: Query<(Entity, &Player, &mut Ears)>,
     mut listeners: Listeners,
 ) {
-    let chest = |title: &Text| title.insertion == crate::net::chest_title("").insertion;
     for click in clicks.read() {
         let menu = open
             .get(click.client)
@@ -320,14 +350,6 @@ fn menus(
             .and_then(|open| inventories.get(open.entity).ok());
         if menu.is_some_and(|menu| menu.readonly) && click.window_id != 0 {
             listeners.one(click.client, CLICK);
-        }
-    }
-    for (player, window) in &opened {
-        if inventories
-            .get(window.entity)
-            .is_ok_and(|window| chest(window.title()))
-        {
-            listeners.one(player, CHEST);
         }
     }
     for (player, state, mut ears) in &mut arrived {
@@ -348,6 +370,34 @@ struct Ears {
 fn add_ears(mut commands: Commands, players: Query<Entity, Added<Player>>) {
     for player in &players {
         commands.entity(player).insert(Ears::default());
+    }
+}
+
+/// What everyone near hears of chests and of things that are shot or thrown.
+/// Clients leave these sounds to the server.
+fn world(
+    mut opened: EventReader<ChestOpened>,
+    mut closed: EventReader<ChestClosed>,
+    mut launched: EventReader<ProjectileLaunched>,
+    mut listeners: Listeners,
+) {
+    let opened = opened.read().map(|e| (e.id, arena::center(e.pos), CHEST));
+    let closed = closed
+        .read()
+        .map(|e| (e.id, arena::center(e.pos), CHEST_CLOSED));
+    let launched = launched.read().map(|event| {
+        let sound = match event.item {
+            ItemKind::Arrow => SHOT,
+            ItemKind::FireCharge => FIREBALL,
+            ItemKind::Tnt => FUSE,
+            ItemKind::EnderPearl => THROWN_PEARL,
+            ItemKind::Egg => THROWN_EGG,
+            _ => THROWN,
+        };
+        (event.id, event.position, sound)
+    });
+    for (id, at, sound) in opened.chain(closed).chain(launched) {
+        listeners.each(id, |_, client, _, _| tell(client, at, sound));
     }
 }
 
@@ -417,6 +467,7 @@ pub(super) fn plugin(app: &mut App) {
             pickups,
             shopping,
             menus,
+            world,
             heartbeat,
             fireworks,
         )

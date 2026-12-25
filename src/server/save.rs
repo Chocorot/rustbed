@@ -119,7 +119,6 @@ enum Job {
 #[derive(Resource, Clone)]
 pub struct Saver(Sender<Job>);
 
-#[allow(dead_code)] // Some are for the modules that save profiles and records.
 impl Saver {
     pub fn start() -> io::Result<Self> {
         let (sender, jobs) = mpsc::channel();

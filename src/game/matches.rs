@@ -139,7 +139,6 @@ impl Match {
 /// Removed together with the match. Entities in the match's world need not
 /// have this.
 #[derive(Component, Clone, Copy)]
-#[allow(dead_code)] // For what a match owns outside its world, such as chests.
 pub struct MatchScoped(pub MatchId);
 
 /// The maps that matches are played on.
@@ -167,9 +166,8 @@ impl Maps {
     }
 }
 
-/// Creates an empty match right away, for tests and admin tools. The queue
-/// makes its own.
-#[allow(dead_code)] // Only tests need it so far.
+/// Creates an empty match right away. The queue makes its own.
+#[cfg(test)]
 pub fn create(world: &mut World, mode: Mode) -> MatchId {
     let settings = world.resource::<Settings>();
     let map = world.resource::<Maps>().find(settings, mode, None);

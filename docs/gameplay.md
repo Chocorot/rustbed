@@ -219,7 +219,8 @@ Right-click the chests at a base.
 The server plays the sounds that a client does not make by itself:
 
 - Blocks that other players place and break, and hits on other players.
-- Picking up an item, buying, a refused purchase, menu clicks and chests.
+- Bows, thrown items, fireballs and lit TNT, and chests that open and close.
+- Picking up an item, buying, a refused purchase and menu clicks.
 - The countdown, the start, a respawn, kills and final kills, your death, an
   arrow hit, a destroyed bed (worse for its owners), traps, a new level, the
   return to the lobby, a heartbeat at three hearts or less, and the result, with

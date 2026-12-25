@@ -16,8 +16,8 @@ pub const GAMEPLAY_NAME: &str = "gameplay.toml";
 #[derive(Resource, Clone, Debug)]
 pub struct DataDir(PathBuf);
 
-#[allow(dead_code)] // Some are for the modules that save and load there.
 impl DataDir {
+    #[cfg(test)]
     pub fn new(root: PathBuf) -> Self {
         Self(root)
     }

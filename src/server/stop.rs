@@ -27,7 +27,6 @@ pub enum Shutdown {
 
 impl Shutdown {
     /// Whether what happens now is only because the server stops.
-    #[allow(dead_code)] // For modules that count wins and losses.
     pub fn stopping(self) -> bool {
         self != Self::Running
     }

@@ -89,7 +89,7 @@ Placing and digging run in `EventLoopUpdate`, once for each packet, before
   `Despawned`. Give an entity `MatchScoped(id)` if it belongs to a match but is
   in no world (a chest inventory, say).
 - Never `despawn` an entity that is in a world. Insert `Despawned`.
-- `matches::create(world, mode)` makes an empty match, for tests and tools.
+- `matches::create(world, mode)` makes an empty match, for tests.
 
 A player who changes world (`player::set_layer`) gets the respawn packet after
 the teleports of that tick, so place them on the next tick. `Life::Joining`,
@@ -125,7 +125,7 @@ protection). `player::die` is the only way to die.
   does not replace a higher one that still shows.
 - `hologram::spawn(commands, layer, bottom, lines)` returns an entity; change
   its `Hologram::lines`, or `hologram::remove` it. One in a match goes with the
-  match. `hologram::personal::{show, rename, hide}` is for one client only and
+  match. `hologram::personal::{show, rename}` is for one client only and
   must be sent again after a world change.
 - Generator signs read tier and countdown from `generators::Sites`.
 - Send packets only when something changed. The release tests compare what

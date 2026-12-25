@@ -100,3 +100,21 @@ fn a_match_starts_and_ends_with_a_sound() {
     // Only their own way back to the lobby.
     assert_eq!(heard(&mut second), ["entity.enderman.teleport"]);
 }
+
+#[test]
+fn others_hear_a_throw() {
+    let mut app = setup(true);
+    let [(first, mut client, _), (_, mut other, _)] = solo(&mut app);
+    give(&mut app, first, 37, ItemKind::EnderPearl, 1);
+    client.send(&UpdateSelectedSlotC2s { slot: 1 });
+    tick(&mut app, 2);
+    heard(&mut other);
+    client.send(&PlayerInteractItemC2s {
+        hand: Hand::Main,
+        sequence: VarInt(1),
+    });
+    tick(&mut app, 2);
+    let sounds = heard(&mut other);
+    let throw = "entity.ender_pearl.throw";
+    assert!(sounds.iter().any(|s| s.contains(throw)), "{sounds:?}");
+}

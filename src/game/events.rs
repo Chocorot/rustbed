@@ -8,7 +8,6 @@ use super::GameSet;
 use crate::config::{Gameplay, TimelineStep};
 
 /// The ticks until a step of the timeline, if it is still to come.
-#[allow(dead_code)] // For features that wait for one step.
 pub fn until(gameplay: &Gameplay, step: TimelineStep, elapsed: i64) -> Option<i64> {
     gameplay
         .timeline

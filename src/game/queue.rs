@@ -6,7 +6,7 @@ use valence::prelude::*;
 
 use super::commands::{self, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::matches::{Maps, Match, MatchId};
-use super::player::{self, Player, PlayerQuery};
+use super::player::{self, PlayerQuery};
 use super::signals::{MatchCreated, PlayerJoinedMatch};
 use super::GameSet;
 use crate::arena::Mode;
@@ -172,12 +172,6 @@ fn handle(
         let layer = map.layer(&worlds.dimensions, &worlds.biomes, &worlds.server);
         commands.entity(id).insert((game, layer));
     }
-}
-
-/// What the player waits for, if anything.
-#[allow(dead_code)] // For the lobby sidebar and the leave item.
-pub fn queued(player: &Player) -> Option<MatchId> {
-    player.match_id.filter(|_| player.team.is_none())
 }
 
 pub(super) fn plugin(app: &mut App) {

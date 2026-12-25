@@ -28,12 +28,6 @@ pub fn is_replaceable(state: BlockState) -> bool {
     state.is_air() || state.is_liquid()
 }
 
-/// Whether the block is part of the map, which players cannot break.
-#[allow(dead_code)] // For what breaks blocks in other ways.
-pub fn is_map_block(game: &Match, pos: BlockPos) -> bool {
-    !game.placed.contains(&pos) && game.map.blocks.get(pos) != BlockState::AIR
-}
-
 /// What is left where a placed block goes: air, or the water or lava of the map
 /// that it was put into.
 pub fn beneath(game: &Match, pos: BlockPos) -> BlockState {
