@@ -32,6 +32,9 @@ two opposing bases. All arenas have a central island and diamond side islands.
 | Iron Forge | 2 diamonds | `/buy forge` |
 | Sharpened Swords | 4 diamonds | `/buy sharpness` |
 
+Any color of wool can be placed, from either hand. When the server refuses a
+block, for example because a player stands there, the item returns to the stack.
+
 Iron Forge doubles the team's iron and gold production. Sharpened Swords adds
 damage to the team's sword hits. Both upgrades last for the match.
 

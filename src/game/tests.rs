@@ -4,9 +4,10 @@ use valence::entity::EntityId;
 use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 use valence::protocol::packets::play::{
-    ClickSlotC2s, CommandExecutionC2s, CommandTreeS2c, GameJoinS2c, InventoryS2c, PlayerActionC2s,
-    PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s, PlayerPositionLookS2c,
-    PlayerRespawnS2c, UpdateSelectedSlotC2s, UpdateSelectedSlotS2c,
+    BlockUpdateS2c, ClickSlotC2s, CommandExecutionC2s, CommandTreeS2c, GameJoinS2c, InventoryS2c,
+    PlayerActionC2s, PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s,
+    PlayerPositionLookS2c, PlayerRespawnS2c, ScreenHandlerSlotUpdateS2c, UpdateSelectedSlotC2s,
+    UpdateSelectedSlotS2c,
 };
 use valence::protocol::{Bounded, FixedBitSet, Packet};
 use valence::testing::{self, MockClientHelper};
@@ -438,4 +439,183 @@ fn combat_checks_blocking_hurt_window_and_independent_matches() {
     attack(&mut attacker, entity_id);
     app.update();
     assert_eq!(player(&app, second).health, 10.0);
+}
+
+/// Two players in a Solo match, with the tick already past spawn protection.
+fn solo(app: &mut App) -> [(Entity, MockClientHelper, Base); 2] {
+    let players = ["First", "Second"].map(|name| connect(app, name));
+    let mut players = players.map(|(entity, mut client)| {
+        queue(&mut client, Mode::Solo);
+        (entity, client)
+    });
+    tick(app, START_DELAY + 42);
+    for (_, client) in &mut players {
+        client.collect_received();
+        client.clear_received();
+    }
+    players.map(|(entity, client)| {
+        let base = Mode::Solo.base(player(app, entity).seat.unwrap().team);
+        (entity, client, base)
+    })
+}
+
+fn give(app: &mut App, entity: Entity, slot: u16, item: ItemKind, count: i8) {
+    let mut inventory = app.world_mut().get_mut::<Inventory>(entity).unwrap();
+    inventory.set_slot(slot, ItemStack::new(item, count, None));
+}
+
+fn item(app: &App, entity: Entity, slot: u16) -> (ItemKind, i8) {
+    let stack = app.world().get::<Inventory>(entity).unwrap().slot(slot);
+    (stack.item, stack.count)
+}
+
+fn place(client: &mut MockClientHelper, hand: Hand, position: BlockPos, face: Direction) {
+    client.send(&PlayerInteractBlockC2s {
+        hand,
+        position,
+        face,
+        cursor_pos: Vec3::splat(0.5),
+        head_inside_block: false,
+        sequence: VarInt(1),
+    });
+}
+
+fn block(app: &App, pos: BlockPos) -> BlockState {
+    arena_layer(app, Mode::Solo).block(pos).unwrap().state
+}
+
+/// The blocks and the player slots that the server sent since the last call.
+fn corrections(client: &mut MockClientHelper) -> (Vec<BlockPos>, Vec<(i16, i8)>) {
+    let frames = client.collect_received().0;
+    client.clear_received();
+    let blocks = frames
+        .iter()
+        .filter(|frame| frame.id == BlockUpdateS2c::ID)
+        .map(|frame| frame.decode::<BlockUpdateS2c>().unwrap().position);
+    let slots = frames
+        .iter()
+        .filter(|frame| frame.id == ScreenHandlerSlotUpdateS2c::ID)
+        .map(|frame| {
+            let packet = frame.decode::<ScreenHandlerSlotUpdateS2c>().unwrap();
+            (packet.slot_idx, packet.slot_data.count)
+        });
+    (blocks.collect(), slots.collect())
+}
+
+#[test]
+fn a_sneaking_player_can_bridge_from_an_edge() {
+    let mut app = setup(true);
+    let [(first, mut client, base), _] = solo(&mut app);
+    give(&mut app, first, 36, base.wool().0, 16);
+    let [x, _, z] = base.spawn().map(|value| value.floor() as i32);
+    let edge = BlockPos::new(x + 8, 64, z);
+    let bridge = edge.get_in_direction(Direction::East);
+    assert_eq!(block(&app, bridge), BlockState::AIR);
+    // The center of the player hangs over the edge.
+    move_player(
+        &mut app,
+        first,
+        arena::feet(edge) + DVec3::new(0.75, 1.0, 0.0),
+    );
+    place(&mut client, Hand::Main, edge, Direction::East);
+    app.update();
+    assert_eq!(block(&app, bridge), base.wool().1);
+    assert_eq!(item(&app, first, 36).1, 15);
+}
+
+#[test]
+fn a_refused_block_returns_to_the_stack() {
+    let mut app = setup(true);
+    let [(first, mut client, base), (second, _, _)] = solo(&mut app);
+    give(&mut app, first, 36, base.wool().0, 16);
+    let [x, _, z] = base.spawn().map(|value| value.floor() as i32);
+    let floor = BlockPos::new(x + 2, 64, z);
+    let above = floor.get_in_direction(Direction::Up);
+    move_player(&mut app, first, arena::feet(above));
+    app.update();
+    client.collect_received();
+    client.clear_received();
+
+    place(&mut client, Hand::Main, floor, Direction::Up);
+    app.update();
+    assert_eq!(block(&app, above), BlockState::AIR);
+    let (blocks, slots) = corrections(&mut client);
+    assert!(blocks.contains(&above));
+    assert_eq!(slots, [(36, 16)]);
+
+    // Another player is in the way.
+    move_player(&mut app, first, arena::feet(above) + DVec3::X * 2.0);
+    move_player(&mut app, second, arena::feet(above) + DVec3::X * 0.7);
+    place(&mut client, Hand::Main, floor, Direction::Up);
+    app.update();
+    assert_eq!(block(&app, above), BlockState::AIR);
+    assert_eq!(corrections(&mut client).1, [(36, 16)]);
+
+    move_player(&mut app, second, arena::feet(above) + DVec3::X * 0.81);
+    place(&mut client, Hand::Main, floor, Direction::Up);
+    // Scrolling right after placing must not change which stack was used.
+    client.send(&UpdateSelectedSlotC2s { slot: 1 });
+    app.update();
+    assert_eq!(block(&app, above), base.wool().1);
+    assert_eq!(item(&app, first, 36).1, 15);
+}
+
+#[test]
+fn any_wool_can_be_placed_from_either_hand() {
+    let mut app = setup(true);
+    let [(first, mut client, base), (_, _, enemy)] = solo(&mut app);
+    give(&mut app, first, 45, enemy.wool().0, 2);
+    let [x, _, z] = base.spawn().map(|value| value.floor() as i32);
+    let floor = BlockPos::new(x + 2, 64, z);
+    place(&mut client, Hand::Off, floor, Direction::Up);
+    app.update();
+    let placed = floor.get_in_direction(Direction::Up);
+    assert_eq!(block(&app, placed), enemy.wool().1);
+    assert_eq!(item(&app, first, 45).1, 1);
+}
+
+#[test]
+fn blocks_break_as_fast_as_the_client_breaks_them() {
+    let mut app = setup(true);
+    let [(first, mut client, base), _] = solo(&mut app);
+    let [x, _, z] = base.spawn().map(|value| value.floor() as i32);
+    let floor = BlockPos::new(x + 2, 64, z);
+    let clay = floor.get_in_direction(Direction::Up);
+    give(&mut app, first, 36, ItemKind::Terracotta, 1);
+    place(&mut client, Hand::Main, floor, Direction::Up);
+    app.update();
+    assert_eq!(block(&app, clay), BlockState::TERRACOTTA);
+
+    // Only the top is visible past this block.
+    let cover = clay.get_in_direction(Direction::West);
+    let layer = app.world().resource::<Layers>().arenas[Mode::Solo.index()];
+    let mut chunks = app.world_mut().get_mut::<ChunkLayer>(layer).unwrap();
+    chunks.set_block(cover, BlockState::BLUE_WOOL);
+    move_player(&mut app, first, arena::feet(clay) - DVec3::X * 2.0);
+    give(&mut app, first, 36, ItemKind::DiamondPickaxe, 1);
+    dig_block(&mut app, &mut client, clay);
+    assert_eq!(block(&app, clay), BlockState::AIR);
+
+    let [foot, head] = base.bed();
+    move_player(&mut app, first, arena::feet(foot) + DVec3::Z);
+    app.update();
+    corrections(&mut client);
+    dig_block(&mut app, &mut client, foot);
+    let (blocks, _) = corrections(&mut client);
+    assert!(blocks.contains(&foot) && blocks.contains(&head));
+}
+
+#[test]
+fn hits_reach_as_far_as_the_client_allows() {
+    let mut app = setup(true);
+    let [(first, mut client, _), (second, _, _)] = solo(&mut app);
+    let target = app.world().get::<EntityId>(second).unwrap().get();
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 0.5));
+    for (distance, hits) in [(4.5, false), (3.29, true)] {
+        move_player(&mut app, second, DVec3::new(0.5, 65.0, 0.5 + distance));
+        attack(&mut client, target);
+        app.update();
+        let hurt = player(&app, second).health < STARTING_HEALTH;
+        assert_eq!(hurt, hits, "{distance} blocks away");
+    }
 }

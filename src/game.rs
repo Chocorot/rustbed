@@ -3,6 +3,7 @@ use std::collections::{HashSet, VecDeque};
 use valence::entity::attributes::{EntityAttribute, EntityAttributes};
 use valence::entity::living::Health;
 use valence::entity::OnGround;
+use valence::event_loop::EventLoopUpdate;
 use valence::inventory::{HeldItem, OpenInventory};
 use valence::prelude::bevy_ecs::query::QueryData;
 use valence::prelude::*;
@@ -40,14 +41,13 @@ impl Plugin for GamePlugin {
                     shop::interact,
                     shop::click,
                     combat::inputs,
-                    combat::place_blocks,
-                    combat::dig,
                     combat::fight,
                     tick_matches,
                     shop::drops,
                 )
                     .chain(),
-            );
+            )
+            .add_systems(EventLoopUpdate, (combat::place_blocks, combat::dig).chain());
     }
 }
 
@@ -184,6 +184,7 @@ struct PlayerQuery {
     entity_id: &'static valence::entity::EntityId,
     ground: &'static OnGround,
     flags: &'static mut valence::entity::living::LivingFlags,
+    entity_flags: &'static valence::entity::entity::Flags,
     layer: &'static mut EntityLayerId,
     chunks: &'static mut VisibleChunkLayer,
     entities: &'static mut VisibleEntityLayers,

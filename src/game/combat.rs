@@ -8,7 +8,12 @@ use valence::protocol::packets::play::{
 use super::*;
 
 const HURT_WINDOW: i64 = 10;
-const ATTACK_REACH: f64 = 3.2;
+// Clients reach three blocks from the eye. The rest allows for movement that has
+// not arrived yet.
+const ATTACK_REACH: f64 = 3.5;
+/// The reach that the vanilla server allows, for the same reason.
+const BLOCK_REACH: f64 = 6.0;
+const BED_HEIGHT: f64 = 0.5625;
 
 pub(super) fn sword_damage(item: ItemKind) -> f32 {
     match item {
@@ -137,14 +142,23 @@ pub(super) fn fight(
             continue;
         }
         let offset = victim.position.0 - attacker.position.0;
-        if offset.length_squared() > ATTACK_REACH.powi(2) || !offset.is_finite() {
+        if !offset.is_finite() {
+            continue;
+        }
+        let eye = eye(attacker.position.0, attacker.entity_flags.sneaking());
+        let (min, max) = body(victim.position.0, victim.entity_flags.sneaking());
+        let nearest = eye.clamp(min, max);
+        if eye.distance_squared(nearest) > ATTACK_REACH.powi(2) {
             continue;
         }
         let Ok(chunk) = chunks.get(attacker.layer.0) else {
             continue;
         };
-        let eye = attacker.position.0 + DVec3::Y * 1.45;
-        if !unobstructed(chunk, eye, eye + offset, None) {
+        let middle = (min + max) * 0.5;
+        let visible = [nearest, middle, middle.with_y(min.y), middle.with_y(max.y)]
+            .iter()
+            .any(|&point| unobstructed(chunk, eye, point, None));
+        if !visible {
             continue;
         }
 
@@ -211,6 +225,25 @@ pub(super) fn fight(
     }
 }
 
+/// Releases disagree on the height of a sneaking player's eyes: 1.27 from 1.14
+/// and 1.54 before. This is in between.
+fn eye(position: DVec3, sneaking: bool) -> DVec3 {
+    position + DVec3::Y * if sneaking { 1.4 } else { 1.62 }
+}
+
+/// The lowest and highest corner of the space that a player takes up.
+fn body(position: DVec3, sneaking: bool) -> (DVec3, DVec3) {
+    let height = if sneaking { 1.5 } else { 1.8 };
+    (
+        position - DVec3::new(0.3, 0.0, 0.3),
+        position + DVec3::new(0.3, height, 0.3),
+    )
+}
+
+fn is_bed(state: BlockState) -> bool {
+    state.to_kind() == BlockKind::RedBed
+}
+
 fn unobstructed(
     chunk: &ChunkLayer,
     start: DVec3,
@@ -220,86 +253,132 @@ fn unobstructed(
     let offset = target - start;
     let samples = (offset.length() * 8.0).ceil() as i32;
     (1..samples).all(|step| {
-        let point = (start + offset * (f64::from(step) / f64::from(samples)))
-            .floor()
-            .as_ivec3();
-        let block = BlockPos::new(point.x, point.y, point.z);
+        let point = start + offset * (f64::from(step) / f64::from(samples));
+        let cell = point.floor().as_ivec3();
+        let block = BlockPos::new(cell.x, cell.y, cell.z);
         Some(block) == target_block
-            || chunk
-                .block(block)
-                .is_some_and(|block| block.state == BlockState::AIR)
+            || chunk.block(block).is_some_and(|block| {
+                block.state == BlockState::AIR
+                    || is_bed(block.state) && point.y - point.y.floor() > BED_HEIGHT
+            })
     })
 }
 
-fn in_reach(position: DVec3, block: BlockPos) -> bool {
-    (position + DVec3::Y * 1.5).distance_squared(arena::center(block)) <= 5.25_f64.powi(2)
+/// Whether any part of a block can be seen. Players often aim at a corner.
+fn visible(chunk: &ChunkLayer, eye: DVec3, pos: BlockPos, state: BlockState) -> bool {
+    const PARTS: [f64; 3] = [0.05, 0.5, 0.95];
+    let height = if is_bed(state) { BED_HEIGHT } else { 1.0 };
+    let corner = arena::feet(pos) - DVec3::new(0.5, 0.0, 0.5);
+    PARTS.iter().any(|&x| {
+        PARTS.iter().any(|&y| {
+            PARTS.iter().any(|&z| {
+                let part = corner + DVec3::new(x, y * height, z);
+                unobstructed(chunk, eye, part, Some(pos))
+            })
+        })
+    })
 }
 
+fn in_reach(eye: DVec3, block: BlockPos) -> bool {
+    eye.distance_squared(arena::center(block)) <= BLOCK_REACH.powi(2)
+}
+
+fn placed_block(item: ItemKind) -> Option<BlockState> {
+    match item {
+        ItemKind::Terracotta => Some(BlockState::TERRACOTTA),
+        ItemKind::OakPlanks => Some(BlockState::OAK_PLANKS),
+        ItemKind::Obsidian => Some(BlockState::OBSIDIAN),
+        // Solo has a base for every color.
+        _ => Mode::Solo
+            .bases()
+            .map(Base::wool)
+            .find_map(|(wool, block)| (wool == item).then_some(block)),
+    }
+}
+
+/// Undoes a placement that the client has already shown: it removed the item
+/// from the stack and put the block in the world.
+fn refuse(entry: &mut PlayerQueryItem, slot: u16, blocks: &[(BlockPos, BlockState)]) {
+    entry.inventory.changed |= 1 << slot;
+    for &(position, block_id) in blocks {
+        entry
+            .client
+            .write_packet(&BlockUpdateS2c { position, block_id });
+    }
+}
+
+/// Runs for every packet, so that the held item and the position are those the
+/// player had when placing.
 pub(super) fn place_blocks(
     mut matches: ResMut<Matches>,
     mut events: EventReader<valence::interact_block::InteractBlockEvent>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
     mut layers: Query<&mut ChunkLayer>,
 ) {
+    if events.is_empty() {
+        return;
+    }
+    let players: Vec<_> = clients
+        .iter()
+        .filter(|entry| entry.player.life == Life::Alive)
+        .map(|entry| {
+            let (min, max) = body(entry.position.0, entry.entity_flags.sneaking());
+            // Clients do not report very small movements.
+            (entry.layer.0, min + 0.03, max - 0.03)
+        })
+        .collect();
     for event in events.read() {
         let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
         };
-        let Some(seat) = entry.player.alive() else {
+        let slot = if event.hand == Hand::Main {
+            entry.held.slot()
+        } else {
+            45
+        };
+        let stack = entry.inventory.slot(slot);
+        let Some(block) = placed_block(stack.item).filter(|_| !stack.is_empty()) else {
             continue;
         };
-        let round = matches.round_mut(seat.mode);
-        if event.hand != Hand::Main || !matches!(round.phase, Phase::Playing { .. }) {
-            continue;
-        }
+        let remaining = stack.count - 1;
         let Ok(mut layer) = layers.get_mut(entry.layer.0) else {
             continue;
         };
-        let (team_wool, wool_block) = seat.mode.base(seat.team).wool();
-        let slot = entry.held.slot();
-        let stack = entry.inventory.slot(slot);
-        let block = match stack.item {
-            item if item == team_wool => wool_block,
-            ItemKind::Terracotta => BlockState::TERRACOTTA,
-            ItemKind::OakPlanks => BlockState::OAK_PLANKS,
-            ItemKind::Obsidian => BlockState::OBSIDIAN,
-            _ => continue,
-        };
-
         let pos = event.position.get_in_direction(event.face);
-        let Some(current) = layer.block(pos).map(|block| block.state) else {
+        let current = [event.position, pos]
+            .map(|pos| (pos, layer.block(pos).map_or(BlockState::AIR, |b| b.state)));
+        let [(_, against), (_, replaced)] = current;
+
+        let allowed = entry.player.alive().filter(|seat| {
+            let corner = arena::feet(pos) - DVec3::new(0.5, 0.0, 0.5);
+            let occupied = players.iter().any(|&(world, min, max)| {
+                world == entry.layer.0
+                    && min.cmplt(corner + DVec3::ONE).all()
+                    && max.cmpgt(corner).all()
+            });
+            let shop_or_forge = seat.mode.bases().any(|base| {
+                [base.shop(false), base.shop(true), base.forge()]
+                    .iter()
+                    .any(|site| pos == *site || pos == site.get_in_direction(Direction::Up))
+            });
+            let eye = eye(entry.position.0, entry.entity_flags.sneaking());
+            matches!(matches.round(seat.mode).phase, Phase::Playing { .. })
+                && arena::buildable(pos)
+                && in_reach(eye, pos)
+                && !occupied
+                && !shop_or_forge
+                && replaced == BlockState::AIR
+                && against != BlockState::AIR
+        });
+        let Some(seat) = allowed.filter(|_| layer.set_block(pos, block).is_some()) else {
+            refuse(&mut entry, slot, &current);
             continue;
         };
-        let occupied = entry.position.0.distance_squared(arena::center(pos)) < 0.8
-            || (entry.position.0 + DVec3::Y).distance_squared(arena::center(pos)) < 0.8;
-        let shop_or_forge = seat.mode.bases().any(|base| {
-            [base.shop(false), base.shop(true), base.forge()]
-                .iter()
-                .any(|site| pos == *site || pos == site.get_in_direction(Direction::Up))
-        });
-        if !arena::buildable(pos)
-            || !in_reach(entry.position.0, pos)
-            || occupied
-            || shop_or_forge
-            || current != BlockState::AIR
-            || layer
-                .block(event.position)
-                .is_none_or(|block| block.state == BlockState::AIR)
-        {
-            entry.client.write_packet(&BlockUpdateS2c {
-                position: pos,
-                block_id: current,
-            });
-            continue;
-        }
-        if layer.set_block(pos, block).is_some() {
-            round.placed.insert(pos);
-            let remaining = stack.count - 1;
-            if remaining == 0 {
-                entry.inventory.set_slot(slot, ItemStack::EMPTY);
-            } else {
-                entry.inventory.set_slot_amount(slot, remaining);
-            }
+        matches.round_mut(seat.mode).placed.insert(pos);
+        if remaining == 0 {
+            entry.inventory.set_slot(slot, ItemStack::EMPTY);
+        } else {
+            entry.inventory.set_slot_amount(slot, remaining);
         }
     }
 }
@@ -328,12 +407,13 @@ pub(super) fn dig(
             continue;
         };
         let pos = event.position;
+        let eye = eye(entry.position.0, entry.entity_flags.sneaking());
         let Some(state) = layer.block(pos).map(|block| block.state) else {
             continue;
         };
         match event.state {
             DiggingState::Start => {
-                entry.player.digging = in_reach(entry.position.0, pos).then_some((pos, tick));
+                entry.player.digging = in_reach(eye, pos).then_some((pos, tick));
                 continue;
             }
             DiggingState::Abort => {
@@ -357,13 +437,8 @@ pub(super) fn dig(
             .digging
             .take()
             .is_some_and(|(started_pos, started)| started_pos == pos && tick - started >= min_ticks)
-            && in_reach(entry.position.0, pos)
-            && unobstructed(
-                &layer,
-                entry.position.0 + DVec3::Y * 1.45,
-                arena::center(pos),
-                Some(pos),
-            )
+            && in_reach(eye, pos)
+            && visible(&layer, eye, pos, state)
         {
             if round.placed.remove(&pos) {
                 layer.set_block(pos, BlockState::AIR);
@@ -378,10 +453,17 @@ pub(super) fn dig(
                 continue;
             }
         }
-        entry.client.write_packet(&BlockUpdateS2c {
-            position: pos,
-            block_id: state,
-        });
+        // Clients remove both halves of a bed.
+        let bed = seat.mode.bases().map(Base::bed);
+        let bed = bed.into_iter().find(|bed| bed.contains(&pos));
+        for position in bed.unwrap_or([pos, pos]) {
+            if let Some(block) = layer.block(position) {
+                entry.client.write_packet(&BlockUpdateS2c {
+                    position,
+                    block_id: block.state,
+                });
+            }
+        }
     }
     for (mode, message) in messages {
         for mut entry in &mut clients {
@@ -398,6 +480,7 @@ fn mining_ticks(state: BlockState, item: ItemKind) -> i64 {
     match state {
         BlockState::OBSIDIAN if diamond => 180,
         BlockState::OBSIDIAN => 4_900,
+        BlockState::TERRACOTTA if diamond => 3,
         BlockState::TERRACOTTA if pickaxe => 6,
         BlockState::TERRACOTTA => 55,
         BlockState::OAK_PLANKS => 55,
