@@ -3,7 +3,7 @@ use valence::prelude::*;
 use valence::protocol::packets::play::{ChunkDataS2c, ChunkDeltaUpdateS2c};
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt};
 
-use super::super::{palette::Palette, write};
+use super::super::{palette::Palette, versions::OLDEST, write};
 
 const SECTION_BLOCKS: usize = 4096;
 const LIGHT_BYTES: usize = 2048;
@@ -26,50 +26,9 @@ pub(in crate::net) fn read_position(body: &mut &[u8]) -> Result<BlockPos> {
     ))
 }
 
+/// The block ID times 16 plus its data value.
 pub(in crate::net) fn state(block: BlockState) -> u16 {
-    let (id, data) = match block {
-        BlockState::AIR | BlockState::CAVE_AIR | BlockState::VOID_AIR => (0, 0),
-        BlockState::SMOOTH_STONE => (1, 0),
-        BlockState::COBBLESTONE => (4, 0),
-        BlockState::OAK_PLANKS => (5, 0),
-        BlockState::RED_WOOL => (35, 14),
-        BlockState::BLUE_WOOL => (35, 11),
-        BlockState::LIME_WOOL => (35, 5),
-        BlockState::YELLOW_WOOL => (35, 4),
-        BlockState::CYAN_WOOL => (35, 9),
-        BlockState::WHITE_WOOL => (35, 0),
-        BlockState::PINK_WOOL => (35, 6),
-        BlockState::GRAY_WOOL => (35, 7),
-        BlockState::GOLD_BLOCK => (41, 0),
-        BlockState::OBSIDIAN => (49, 0),
-        BlockState::DIAMOND_BLOCK => (57, 0),
-        BlockState::STONE_BRICKS => (98, 0),
-        BlockState::EMERALD_BLOCK => (133, 0),
-        BlockState::TERRACOTTA => (172, 0),
-        bed if bed.to_kind() == BlockKind::RedBed => {
-            let facing = match bed.get(PropName::Facing) {
-                Some(PropValue::West) => 1,
-                Some(PropValue::North) => 2,
-                Some(PropValue::East) => 3,
-                _ => 0,
-            };
-            let head = if bed.get(PropName::Part) == Some(PropValue::Head) {
-                8
-            } else {
-                0
-            };
-            (26, facing | head)
-        }
-        // Keep unknown solid terrain visible to legacy clients.
-        _ => (1, 0),
-    };
-    id << 4 | data
-}
-
-/// The block number that events use before 1.13.
-pub(in crate::net) fn event_data(block: BlockState) -> i32 {
-    let state = i32::from(state(block));
-    state >> 4 | (state & 15) << 12
+    OLDEST.state(block) as u16
 }
 
 fn raw_state(raw: u64) -> u16 {

@@ -6,29 +6,29 @@ use valence::protocol::packets::play::client_settings_c2s::{
     ChatMode, DisplayedSkinParts, MainArm,
 };
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
-use valence::protocol::packets::play::scoreboard_objective_update_s2c::{
-    ObjectiveMode, ObjectiveRenderType,
-};
-use valence::protocol::packets::play::scoreboard_player_update_s2c::ScoreboardPlayerUpdateAction;
 use valence::protocol::packets::play::*;
-use valence::protocol::sound::SoundId;
-use valence::protocol::{Bounded, Decode, Encode, FixedBitSet, Packet, PacketEncoder, VarInt};
+use valence::protocol::{Bounded, Decode, Encode, Packet, PacketEncoder, VarInt};
 
 use super::{legacy, received};
 
 mod config;
-mod entities;
+pub(super) mod entities;
+mod fx;
 mod items;
 pub(super) mod login;
 pub(super) mod secure;
+pub(super) mod shared;
 mod table;
 mod tables;
 #[cfg(test)]
 mod tests;
+mod text;
+mod ui;
+pub(super) mod windows;
 mod world;
 
-pub(super) use table::Table;
 use table::*;
+pub(super) use table::{Table, OLDEST};
 use tables::{In, Out};
 
 /// Translates between the game, which speaks 1.20.1, and one client.
@@ -36,10 +36,8 @@ pub(super) struct Play {
     table: &'static Table,
     online: bool,
     sneaking: bool,
-    keepalive: Option<u64>,
     sequence: i32,
-    windows: items::Windows,
-    entities: entities::Entities,
+    pub(super) shared: shared::Shared,
 }
 
 impl Play {
@@ -48,10 +46,8 @@ impl Play {
             table,
             online,
             sneaking: false,
-            keepalive: None,
             sequence: 0,
-            windows: items::Windows::new(table),
-            entities: entities::Entities::new(table),
+            shared: shared::Shared::new(table),
         }
     }
 
@@ -75,8 +71,7 @@ impl Play {
         match packet {
             In::KeepAlive if protocol < V1_12_2 => {
                 let id = VarInt::decode(&mut body)?;
-                if let Some(full_id) = self.keepalive.filter(|full_id| *full_id as i32 == id.0) {
-                    self.keepalive = None;
+                if let Some(full_id) = self.shared.answered(id.0) {
                     emit!(KeepAliveC2s { id: full_id });
                 }
             }
@@ -90,14 +85,9 @@ impl Play {
             In::Spectate => emit!(SpectatorTeleportC2s {
                 target: Uuid::decode(&mut body)?
             }),
-            In::Chat => {
-                let text = <Bounded<&str, 256>>::decode(&mut body)?.0;
-                if let Some(command) = text.strip_prefix('/') {
-                    emit!(run(command));
-                }
-            }
+            In::Chat => packets.push(shared::said(<Bounded<&str, 256>>::decode(&mut body)?.0)?),
             In::ChatCommand | In::SignedChatCommand => {
-                emit!(run(<Bounded<&str, 256>>::decode(&mut body)?.0))
+                emit!(shared::run(<Bounded<&str, 256>>::decode(&mut body)?.0))
             }
             In::Attack => emit!(PlayerInteractEntityC2s {
                 entity_id: VarInt::decode(&mut body)?,
@@ -234,30 +224,23 @@ impl Play {
             }
             In::Input => self.sneak(u8::decode(&mut body)? & 0x20 != 0, &mut packets)?,
             In::CloseWindow => {
-                let id = items::read_window(table, &mut body)?;
-                self.windows.close(id);
+                let id = windows::read_window(table, &mut body)?;
+                self.shared.windows.close(id);
                 emit!(CloseHandledScreenC2s {
                     window_id: id as i8
                 });
             }
             In::Click => {
-                if let Some(packet) = self.windows.click(&mut body, encoder)? {
+                if let Some(packet) = self.shared.windows.click(&mut body, encoder)? {
                     emit!(packet);
                 }
             }
             In::Settings => packets.push(settings(table, body)?),
-            In::Abilities => {
-                let flying = u8::decode(&mut body)? & 2;
-                let mut packet = received(&UpdatePlayerAbilitiesC2s::StopFlying)?;
-                packet.body = bytes::Bytes::copy_from_slice(&[flying]);
-                packets.push(packet);
-            }
+            In::Abilities => packets.push(shared::flying(&mut body)?),
             // Later releases complete commands from the command tree.
-            In::Suggest if protocol < V1_13 => legacy::tab_complete(
-                <&str>::decode(&mut body)?,
-                table.clientbound(Out::Suggestions)?,
-                encoder,
-            )?,
+            In::Suggest if protocol < V1_13 => {
+                self.shared.complete(<&str>::decode(&mut body)?, encoder)?
+            }
             In::Suggest | In::ConfigSettings | In::ConfigFinish | In::ConfigPacks => {}
         }
         Ok(packets)
@@ -294,7 +277,7 @@ impl Play {
         match frame.id {
             GameJoinS2c::ID => {
                 let p = frame.decode::<GameJoinS2c<'_>>()?;
-                self.entities.join();
+                self.shared.entities.join();
                 table.write(encoder, Out::Login, |out| join(table, &p, self.online, out))?;
                 if (V1_13..V1_20_2).contains(&protocol) {
                     table.write(encoder, Out::Tags, |out| config::tags(table, out))?;
@@ -331,22 +314,6 @@ impl Play {
                     Ok(())
                 })?;
             }
-            PlayerSpawnPositionS2c::ID => {
-                let p = frame.decode::<PlayerSpawnPositionS2c>()?;
-                table.write(encoder, Out::SpawnPosition, |out| {
-                    if protocol >= V1_21_9 {
-                        world::OVERWORLD.encode(&mut *out)?;
-                    }
-                    table.position(p.position, out)?;
-                    if protocol >= V1_17 {
-                        p.angle.encode(&mut *out)?;
-                    }
-                    if protocol >= V1_21_9 {
-                        0f32.encode(out)?;
-                    }
-                    Ok(())
-                })?;
-            }
             ChunkDataS2c::ID => world::chunk(table, frame.decode::<ChunkDataS2c<'_>>()?, encoder)?,
             UnloadChunkS2c::ID => {
                 let p = frame.decode::<UnloadChunkS2c>()?;
@@ -375,120 +342,14 @@ impl Play {
             ChunkLoadDistanceS2c::ID => copy(table, encoder, Out::ViewDistance, &frame)?,
             SimulationDistanceS2c::ID if protocol < V1_18 => {}
             SimulationDistanceS2c::ID => copy(table, encoder, Out::SimulationDistance, &frame)?,
-            HealthUpdateS2c::ID => copy(table, encoder, Out::Health, &frame)?,
-            GameStateChangeS2c::ID => copy(table, encoder, Out::GameEvent, &frame)?,
-            PlayerAbilitiesS2c::ID => copy(table, encoder, Out::Abilities, &frame)?,
-            // A slot is below 128, so the byte is a valid VarInt too.
-            UpdateSelectedSlotS2c::ID => copy(table, encoder, Out::HeldSlot, &frame)?,
-            PlaySoundS2c::ID if protocol >= V1_19_3 => copy(table, encoder, Out::Sound, &frame)?,
-            PlaySoundS2c::ID => {
-                let p = frame.decode::<PlaySoundS2c<'_>>()?;
-                let SoundId::Direct { id, .. } = &p.id else {
-                    return Ok(());
-                };
-                table.write(encoder, Out::Sound, |out| {
-                    if protocol < V1_13 {
-                        old_sound(id.as_str()).encode(&mut *out)?;
-                    } else {
-                        id.encode(&mut *out)?;
-                    }
-                    p.category.encode(&mut *out)?;
-                    p.position.encode(&mut *out)?;
-                    p.volume.encode(&mut *out)?;
-                    if protocol < V1_10 {
-                        return legacy::pitch(p.pitch).encode(out);
-                    }
-                    p.pitch.encode(&mut *out)?;
-                    if protocol >= V1_19 {
-                        p.seed.encode(out)?;
-                    }
-                    Ok(())
-                })?;
-            }
-            WorldEventS2c::ID => {
-                let p = frame.decode::<WorldEventS2c>()?;
-                table.write(encoder, Out::WorldEvent, |out| {
-                    p.event.encode(&mut *out)?;
-                    table.position(p.location, out)?;
-                    // Rustbed only sends broken blocks, whose data is the block.
-                    let block = u16::try_from(p.data).ok().and_then(BlockState::from_raw);
-                    let block = block.unwrap_or(BlockState::STONE);
-                    if protocol < V1_13 {
-                        legacy::world::event_data(block).encode(&mut *out)?;
-                    } else {
-                        world::state_id(table, block).encode(&mut *out)?;
-                    }
-                    p.disable_relative_volume.encode(out)
-                })?;
-            }
-            KeepAliveS2c::ID if protocol < V1_12_2 => {
-                let p = frame.decode::<KeepAliveS2c>()?;
-                self.keepalive = Some(p.id);
-                table.write(encoder, Out::KeepAlive, |out| {
-                    VarInt(p.id as i32).encode(out)
-                })?;
-            }
-            KeepAliveS2c::ID => copy(table, encoder, Out::KeepAlive, &frame)?,
-            GameMessageS2c::ID => {
-                let p = frame.decode::<GameMessageS2c<'_>>()?;
-                message(table, &p.chat, p.overlay, encoder)?;
-            }
-            OverlayMessageS2c::ID => {
-                let p = frame.decode::<OverlayMessageS2c<'_>>()?;
-                if protocol < V1_17 {
-                    message(table, &p.action_bar_text, true, encoder)?;
-                } else {
-                    table.write(encoder, Out::ActionBar, |out| {
-                        table.text(&p.action_bar_text, out)
-                    })?;
-                }
-            }
-            DisconnectS2c::ID => {
-                let p = frame.decode::<DisconnectS2c<'_>>()?;
-                table.write(encoder, Out::Disconnect, |out| table.text(&p.reason, out))?;
-            }
-            InventoryS2c::ID => self
-                .windows
-                .contents(frame.decode::<InventoryS2c<'_>>()?, encoder)?,
-            ScreenHandlerSlotUpdateS2c::ID => self
-                .windows
-                .slot(frame.decode::<ScreenHandlerSlotUpdateS2c<'_>>()?, encoder)?,
-            OpenScreenS2c::ID => {
-                let p = frame.decode::<OpenScreenS2c<'_>>()?;
-                let id = u8::try_from(p.window_id.0)?;
-                self.windows.open(id, &p.window_title, encoder)?;
-            }
-            CloseScreenS2c::ID => {
-                let p = frame.decode::<CloseScreenS2c>()?;
-                self.windows.close(p.window_id);
-                // Rustbed's window IDs are below 128, so the byte is a valid VarInt too.
-                copy(table, encoder, Out::CloseWindow, &frame)?;
-            }
-            ScoreboardObjectiveUpdateS2c::ID => {
-                let p = frame.decode::<ScoreboardObjectiveUpdateS2c<'_>>()?;
-                table.write(encoder, Out::Objective, |out| objective(table, p, out))?;
-            }
-            ScoreboardPlayerUpdateS2c::ID => {
-                let p = frame.decode::<ScoreboardPlayerUpdateS2c<'_>>()?;
-                score(table, p, &frame, encoder)?;
-            }
-            ScoreboardDisplayS2c::ID => copy(table, encoder, Out::DisplayObjective, &frame)?,
-            CommandTreeS2c::ID if protocol < V1_13 => {}
-            CommandTreeS2c::ID => {
+            CommandTreeS2c::ID if protocol >= V1_13 => {
                 let p = frame.decode::<CommandTreeS2c>()?;
                 table.write(encoder, Out::Commands, |out| commands(table, p, out))?;
             }
-            _ => self.entities.packet(frame, encoder)?,
+            _ => self.shared.clientbound(frame, encoder)?,
         }
         Ok(())
     }
-}
-
-/// Some sounds were renamed in 1.13.
-fn old_sound(name: &str) -> String {
-    name.replace("block.wool.", "block.cloth.")
-        .replace("block.note_block.", "block.note.")
-        .replace("entity.ender_dragon.", "entity.enderdragon.")
 }
 
 fn copy(
@@ -702,38 +563,6 @@ fn loading(table: &Table, encoder: &mut PacketEncoder) -> Result<()> {
     })
 }
 
-fn message(table: &Table, text: &Text, overlay: bool, encoder: &mut PacketEncoder) -> Result<()> {
-    if table.protocol < V1_19 {
-        return table.write(encoder, Out::Chat, |out| {
-            table.text(text, out)?;
-            (1 + u8::from(overlay)).encode(&mut *out)?;
-            if table.protocol >= V1_16 {
-                Uuid::nil().encode(out)?; // Not from a player.
-            }
-            Ok(())
-        });
-    }
-    table.write(encoder, Out::SystemChat, |out| {
-        table.text(text, out)?;
-        if table.protocol < V1_19_1 {
-            // Positions in the bundled chat registry: system and game_info.
-            return VarInt(1 + i32::from(overlay)).encode(out);
-        }
-        overlay.encode(out)
-    })
-}
-
-fn run(command: &str) -> CommandExecutionC2s<'_> {
-    CommandExecutionC2s {
-        command: Bounded(command),
-        timestamp: 0,
-        salt: 0,
-        argument_signatures: Vec::new(),
-        message_count: VarInt(0),
-        acknowledgement: FixedBitSet([0; 3]),
-    }
-}
-
 fn action(protocol: i32, id: i32) -> Option<PlayerAction> {
     // 26.3 inserted a change of direction at 1, and 26.4 a canceled use at 7.
     let id = match id {
@@ -792,83 +621,33 @@ pub(super) fn settings(table: &Table, mut body: &[u8]) -> Result<ReceivedPacket>
     })
 }
 
-fn objective(table: &Table, p: ScoreboardObjectiveUpdateS2c<'_>, out: &mut Vec<u8>) -> Result<()> {
-    p.objective_name.encode(&mut *out)?;
-    let (action, value) = match p.mode {
-        ObjectiveMode::Create {
-            objective_display_name,
-            render_type,
-        } => (0u8, Some((objective_display_name, render_type))),
-        ObjectiveMode::Remove => (1, None),
-        ObjectiveMode::Update {
-            objective_display_name,
-            render_type,
-        } => (2, Some((objective_display_name, render_type))),
-    };
-    action.encode(&mut *out)?;
-    let Some((name, render)) = value else {
-        return Ok(());
-    };
-    if table.protocol < V1_13 {
-        name.to_legacy_lossy().encode(&mut *out)?;
-        let hearts = render == ObjectiveRenderType::Hearts;
-        return (if hearts { "hearts" } else { "integer" }).encode(out);
-    }
-    table.text(&name, out)?;
-    VarInt(render as i32).encode(&mut *out)?;
-    if table.protocol >= V1_20_3 {
-        false.encode(out)?; // No custom number format.
-    }
-    Ok(())
-}
-
-fn score(
-    table: &Table,
-    p: ScoreboardPlayerUpdateS2c<'_>,
-    frame: &PacketFrame,
-    encoder: &mut PacketEncoder,
-) -> Result<()> {
-    if table.protocol < V1_20_3 {
-        return copy(table, encoder, Out::Score, frame);
-    }
-    match p.action {
-        ScoreboardPlayerUpdateAction::Update {
-            objective_name,
-            objective_score,
-        } => table.write(encoder, Out::Score, |out| {
-            p.entity_name.encode(&mut *out)?;
-            objective_name.encode(&mut *out)?;
-            objective_score.encode(&mut *out)?;
-            false.encode(&mut *out)?; // No separate display name.
-            false.encode(out) // No custom number format.
-        }),
-        ScoreboardPlayerUpdateAction::Remove { objective_name } => {
-            table.write(encoder, Out::ResetScore, |out| {
-                p.entity_name.encode(&mut *out)?;
-                true.encode(&mut *out)?;
-                objective_name.encode(out)
-            })
-        }
-    }
-}
-
+/// Writes the command tree, with every argument as a string: Rustbed's commands
+/// take words, and the other parsers are numbered differently by each release.
 fn commands(table: &Table, packet: CommandTreeS2c, out: &mut Vec<u8>) -> Result<()> {
-    use valence::protocol::packets::play::command_tree_s2c::NodeData;
+    use valence::protocol::packets::play::command_tree_s2c::{
+        NodeData, Parser, StringArg, Suggestion,
+    };
 
     VarInt(packet.commands.len() as i32).encode(&mut *out)?;
     for node in packet.commands {
-        let kind = match &node.data {
-            NodeData::Root => 0u8,
-            NodeData::Literal { .. } => 1,
-            NodeData::Argument { .. } => 2,
+        let (kind, suggestion) = match &node.data {
+            NodeData::Root => (0u8, None),
+            NodeData::Literal { .. } => (1, None),
+            NodeData::Argument { suggestion, .. } => (2, *suggestion),
         };
-        (kind | (u8::from(node.executable) * 4)).encode(&mut *out)?;
+        let flags = kind
+            | (u8::from(node.executable) * 4)
+            | (u8::from(node.redirect_node.is_some()) * 8)
+            | (u8::from(suggestion.is_some()) * 16);
+        flags.encode(&mut *out)?;
         node.children.encode(&mut *out)?;
+        if let Some(target) = node.redirect_node {
+            target.encode(&mut *out)?;
+        }
         match node.data {
             NodeData::Root => {}
             NodeData::Literal { name } => name.encode(&mut *out)?,
-            NodeData::Argument { name, .. } => {
-                // The only argument is the shop item, a string.
+            NodeData::Argument { name, parser, .. } => {
                 name.encode(&mut *out)?;
                 if table.protocol < V1_19 {
                     "brigadier:string".encode(&mut *out)?;
@@ -876,7 +655,22 @@ fn commands(table: &Table, packet: CommandTreeS2c, out: &mut Vec<u8>) -> Result<
                     VarInt(table.string_parser).encode(&mut *out)?;
                 }
                 if table.protocol < V26_4 {
-                    VarInt(0).encode(&mut *out)?; // A single word.
+                    let words = match parser {
+                        Parser::String(StringArg::QuotablePhrase) => 1,
+                        Parser::String(StringArg::GreedyPhrase) => 2,
+                        _ => 0, // A single word.
+                    };
+                    VarInt(words).encode(&mut *out)?;
+                }
+                if let Some(suggestion) = suggestion {
+                    match suggestion {
+                        Suggestion::AskServer => "minecraft:ask_server",
+                        Suggestion::AllRecipes => "minecraft:all_recipes",
+                        Suggestion::AvailableSounds => "minecraft:available_sounds",
+                        Suggestion::AvailableBiomes => "minecraft:available_biomes",
+                        Suggestion::SummonableEntities => "minecraft:summonable_entities",
+                    }
+                    .encode(&mut *out)?;
                 }
             }
         }

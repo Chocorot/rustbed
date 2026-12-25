@@ -3,13 +3,14 @@ use std::borrow::Cow;
 use anyhow::{ensure, Result};
 use valence::nbt::{Compound, Value};
 use valence::prelude::*;
+use valence::protocol::packets::play::chunk_data_s2c::ChunkDataBlockEntity;
 use valence::protocol::packets::play::{ChunkDataS2c, ChunkDeltaUpdateS2c};
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt, VarLong};
 
-use super::super::{legacy, palette::Palette};
+use super::super::palette::Palette;
 use super::config::encode_nbt;
 use super::table::*;
-use super::tables::{Out, BLOCKS};
+use super::tables::Out;
 
 pub(super) const OVERWORLD: &str = "minecraft:overworld";
 const SECTION_BLOCKS: usize = 4096;
@@ -21,28 +22,7 @@ const OLD_SECTIONS: usize = 16;
 const BELOW_ZERO: usize = 4;
 
 pub(super) fn state_id(table: &Table, block: BlockState) -> i32 {
-    if table.protocol < V1_13 {
-        return legacy::world::state(block).into();
-    }
-    let kind = block.to_kind();
-    if kind == BlockKind::RedBed {
-        let facing = match block.get(PropName::Facing) {
-            Some(PropValue::South) => 1,
-            Some(PropValue::West) => 2,
-            Some(PropValue::East) => 3,
-            _ => 0,
-        };
-        let foot = block.get(PropName::Part) == Some(PropValue::Foot);
-        return table.beds[facing * 2 + usize::from(foot)];
-    }
-    let name = match kind {
-        BlockKind::CaveAir | BlockKind::VoidAir => "air",
-        kind => kind.to_str(),
-    };
-    BLOCKS
-        .iter()
-        .position(|known| *known == name)
-        .map_or(1, |index| table.states[index]) // Keep unrecognized solid terrain visible.
+    table.state(block)
 }
 
 fn raw_state(table: &Table, id: u64) -> i32 {
@@ -96,7 +76,6 @@ fn blocks(table: &Table, palette: &Palette, out: &mut Vec<u8>) -> Result<()> {
                 known.push(value);
             }
         }
-        ensure!(known.len() <= 256, "too many kinds of blocks in a section");
     }
     let words = if !single && !direct && table.protocol >= V1_16 {
         Cow::Borrowed(&palette.words)
@@ -175,12 +154,12 @@ pub(super) fn chunk(
         data.as_slice().encode(&mut *out)?;
         // Beds are the only blocks here that some releases draw as entities.
         let beds = if table.bed_entity < 0 {
-            &[]
+            Vec::new()
         } else {
-            &*packet.block_entities
+            beds_in(&packet, &sections)?
         };
         VarInt(beds.len() as i32).encode(&mut *out)?;
-        for bed in beds {
+        for (bed, _) in beds {
             bed.packed_xz.encode(&mut *out)?;
             bed.y.encode(&mut *out)?;
             VarInt(table.bed_entity).encode(&mut *out)?;
@@ -320,33 +299,88 @@ fn old_chunk(
         }
         data.as_slice().encode(&mut *out)?;
         if table.protocol >= V1_9_3 {
-            beds(table, packet, out)?;
+            beds(table, packet, sections, out)?;
         }
         Ok(())
     })
 }
 
+/// The block entities that belong to beds, each with its block. A world may hold
+/// others, such as chests and signs, which clients draw without their data.
+fn beds_in<'a>(
+    packet: &'a ChunkDataS2c<'_>,
+    sections: &[(i16, Palette)],
+) -> Result<Vec<(&'a ChunkDataBlockEntity<'a>, BlockKind)>> {
+    let mut beds = Vec::new();
+    for entity in packet.block_entities.iter() {
+        let height = usize::try_from(i32::from(entity.y) + 64).unwrap_or(usize::MAX);
+        let Some((_, states)) = sections.get(height / 16) else {
+            continue;
+        };
+        let (x, z) = (entity.packed_xz as u8 >> 4, entity.packed_xz as u8 & 15);
+        let index = (height % 16) * 256 + usize::from(z) * 16 + usize::from(x);
+        let state = u16::try_from(states.at(index)?).ok();
+        let kind = state
+            .and_then(BlockState::from_raw)
+            .map(BlockState::to_kind);
+        if let Some(kind) = kind.filter(|kind| kind.to_str().ends_with("_bed")) {
+            beds.push((entity, kind));
+        }
+    }
+    Ok(beds)
+}
+
 /// Colored beds became block entities in 1.12, and clients only draw the ones
 /// that come with the chunk.
-fn beds(table: &Table, packet: &ChunkDataS2c<'_>, out: &mut Vec<u8>) -> Result<()> {
+fn beds(
+    table: &Table,
+    packet: &ChunkDataS2c<'_>,
+    sections: &[(i16, Palette)],
+    out: &mut Vec<u8>,
+) -> Result<()> {
     let beds = if table.protocol < V1_12 {
-        &[]
+        Vec::new()
     } else {
-        &*packet.block_entities
+        beds_in(packet, sections)?
     };
     VarInt(beds.len() as i32).encode(&mut *out)?;
-    for bed in beds {
+    for (bed, kind) in beds {
         let mut data = Compound::<String>::new();
         data.insert("id", "minecraft:bed");
         data.insert("x", packet.pos.x * 16 + i32::from(bed.packed_xz as u8 >> 4));
         data.insert("y", i32::from(bed.y));
-        data.insert("z", packet.pos.z * 16 + i32::from(bed.packed_xz & 15));
+        data.insert("z", packet.pos.z * 16 + i32::from(bed.packed_xz as u8 & 15));
         if table.protocol < V1_13 {
-            data.insert("color", 14); // Red.
+            data.insert("color", color(kind));
         }
         data.encode(&mut *out)?;
     }
     Ok(())
+}
+
+/// The number of a bed's color before 1.13.
+fn color(bed: BlockKind) -> i32 {
+    const COLORS: [&str; 16] = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    let name = bed.to_str().trim_end_matches("_bed");
+    let color = COLORS.iter().position(|color| *color == name);
+    color.map_or(14, |color| color as i32)
 }
 
 /// Positions outside the world cannot be sent to releases before 1.18.
@@ -411,11 +445,7 @@ pub(super) fn changes(
 pub(super) fn mining_tags(table: &Table) -> Vec<(&'static str, Vec<i32>)> {
     const IRON: &[&str] = &["gold_block", "diamond_block", "emerald_block"];
     const DIAMOND: &[&str] = &["obsidian"];
-    let wool: Vec<_> = BLOCKS
-        .iter()
-        .filter(|name| name.ends_with("_wool"))
-        .copied()
-        .collect();
+    let wool: Vec<_> = blocks_named(|name| name.ends_with("_wool"));
     let stone = [
         "smooth_stone",
         "cobblestone",
@@ -426,11 +456,12 @@ pub(super) fn mining_tags(table: &Table) -> Vec<(&'static str, Vec<i32>)> {
         "emerald_block",
         "terracotta",
         "stone",
+        "end_stone",
     ];
     let both = [IRON, DIAMOND].concat();
     [
         ("minecraft:mineable/pickaxe", &stone[..]),
-        ("minecraft:mineable/axe", &["oak_planks"]),
+        ("minecraft:mineable/axe", &["oak_planks", "ladder"]),
         ("minecraft:needs_iron_tool", IRON),
         ("minecraft:needs_diamond_tool", DIAMOND),
         ("minecraft:incorrect_for_wooden_tool", &both),
@@ -440,13 +471,23 @@ pub(super) fn mining_tags(table: &Table) -> Vec<(&'static str, Vec<i32>)> {
         ("minecraft:incorrect_for_iron_tool", DIAMOND),
         ("minecraft:incorrect_for_diamond_tool", &[]),
         ("minecraft:incorrect_for_netherite_tool", &[]),
-        ("minecraft:wool", &wool),
     ]
     .into_iter()
-    .map(|(tag, names)| {
-        let ids = BLOCKS.iter().zip(table.blocks);
-        let ids = ids.filter(|(name, _)| names.contains(name));
-        (tag, ids.map(|(_, id)| *id).collect())
+    .map(|(tag, names)| (tag, blocks_named(|name| names.contains(&name))))
+    .chain([("minecraft:wool", wool)])
+    .map(|(tag, blocks)| {
+        let ids = &table.ids.get().blocks;
+        let ids = blocks
+            .iter()
+            .filter_map(|block| ids.get(usize::from(block.to_raw())).copied());
+        (tag, ids.collect())
     })
     .collect()
+}
+
+fn blocks_named(keep: impl Fn(&str) -> bool) -> Vec<BlockKind> {
+    BlockKind::ALL
+        .into_iter()
+        .filter(|kind| keep(kind.to_str()))
+        .collect()
 }

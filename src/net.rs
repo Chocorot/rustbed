@@ -19,6 +19,10 @@ use valence::client::{
 };
 use valence::prelude::*;
 use valence::protocol::packets::login::{LoginDisconnectS2c, LoginHelloC2s, LoginSuccessS2c};
+use valence::protocol::packets::play::{
+    ClickSlotC2s, CloseHandledScreenC2s, CloseScreenS2c, InventoryS2c, OpenScreenS2c,
+    ScreenHandlerSlotUpdateS2c,
+};
 use valence::protocol::{
     Bounded, Decode, Encode, Packet, PacketDecoder, PacketEncoder, PacketSide, PacketState, VarInt,
 };
@@ -29,6 +33,9 @@ mod clicks;
 mod legacy;
 mod palette;
 mod versions;
+
+#[allow(unused_imports)] // The game opens its chests with it.
+pub use clicks::chest_title;
 
 const LEGACY_PROTOCOL: i32 = 47;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
@@ -89,17 +96,19 @@ pub fn releases() -> String {
 
 /// Both sides of a client connection.
 enum Session {
-    Legacy(legacy::Play),
-    Modern,
-    Translated(versions::Play),
+    Legacy(Box<legacy::Play>),
+    Modern(Box<versions::windows::Windows>),
+    Translated(Box<versions::Play>),
 }
 
 impl Session {
     fn new(version: Version, online: bool) -> Self {
         match version {
-            Version::Legacy => Self::Legacy(legacy::Play::default()),
-            Version::Modern => Self::Modern,
-            Version::Translated(table) => Self::Translated(versions::Play::new(table, online)),
+            Version::Legacy => Self::Legacy(Box::default()),
+            Version::Modern => Self::Modern(Box::new(versions::windows::Windows::new(None))),
+            Version::Translated(table) => {
+                Self::Translated(Box::new(versions::Play::new(table, online)))
+            }
         }
     }
 
@@ -110,7 +119,7 @@ impl Session {
     ) -> Result<Vec<ReceivedPacket>> {
         match self {
             Self::Legacy(play) => play.serverbound(packet, encoder),
-            Self::Modern => Ok(vec![to_received(packet)]),
+            Self::Modern(windows) => native(windows, packet, encoder),
             Self::Translated(play) => play.serverbound(packet, encoder),
         }
     }
@@ -121,20 +130,71 @@ impl Session {
         internal: &mut PacketDecoder,
         encoder: &mut PacketEncoder,
     ) -> Result<()> {
-        if let Self::Modern = self {
+        // A 1.20.1 client gets the game's packets as they are.
+        if let Self::Modern(_) = self {
             encoder.append_bytes(&batch);
-            return Ok(());
         }
         internal.queue_bytes(batch);
         while let Some(packet) = internal.try_next_packet()? {
             match self {
                 Self::Legacy(play) => play.clientbound(packet, encoder)?,
                 Self::Translated(play) => play.clientbound(packet, encoder)?,
-                Self::Modern => {}
+                Self::Modern(windows) => follow(windows, packet, encoder)?,
             }
         }
         Ok(())
     }
+
+    /// Sends what waits for its time, after the packets that just went by.
+    fn flush(&mut self, encoder: &mut PacketEncoder) -> Result<()> {
+        match self {
+            Self::Legacy(play) => play.shared.entities.flush(encoder),
+            Self::Translated(play) => play.shared.entities.flush(encoder),
+            Self::Modern(_) => Ok(()),
+        }
+    }
+}
+
+/// Keeps track of the windows a 1.20.1 client has.
+fn follow(
+    windows: &mut versions::windows::Windows,
+    frame: PacketFrame,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
+    match frame.id {
+        InventoryS2c::ID => windows.contents(frame.decode()?, encoder),
+        ScreenHandlerSlotUpdateS2c::ID => windows.slot(frame.decode()?, encoder),
+        OpenScreenS2c::ID => windows.open(frame.decode()?, encoder),
+        CloseScreenS2c::ID => {
+            windows.close(frame.decode::<CloseScreenS2c>()?.window_id);
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A 1.20.1 client's packets reach the game as they are, apart from clicks in
+/// windows with a container, which are predicted as for other releases.
+fn native(
+    windows: &mut versions::windows::Windows,
+    frame: PacketFrame,
+    encoder: &mut PacketEncoder,
+) -> Result<Vec<ReceivedPacket>> {
+    match frame.id {
+        CloseHandledScreenC2s::ID => {
+            windows.close(frame.decode::<CloseHandledScreenC2s>()?.window_id as u8);
+        }
+        ClickSlotC2s::ID => {
+            let click = frame.decode::<ClickSlotC2s>()?;
+            if click.window_id != 0 {
+                let click = windows.native_click(click, encoder)?;
+                return click.iter().map(received).collect();
+            }
+            windows.follow(&click);
+        }
+        _ => {}
+    }
+    Ok(vec![to_received(frame)])
 }
 
 pub struct Network {
@@ -450,12 +510,14 @@ async fn connect(
                 for packet in session.serverbound(received?, &mut encoder)? {
                     to_game.try_send(packet).map_err(|_| anyhow!("incoming packet queue is full or closed"))?;
                 }
+                session.flush(&mut encoder)?;
                 let reply = encoder.take();
                 timeout(HANDSHAKE_TIMEOUT, writer.write_all(&reply)).await??;
             }
             batch = from_game.recv() => {
                 let Some(batch) = batch else { break };
                 session.clientbound(batch, &mut internal, &mut encoder)?;
+                session.flush(&mut encoder)?;
                 let bytes = encoder.take();
                 timeout(HANDSHAKE_TIMEOUT, writer.write_all(&bytes)).await??;
             }

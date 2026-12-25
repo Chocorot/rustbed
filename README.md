@@ -34,13 +34,16 @@ and translates packets both ways:
 
 | Client | Handled by |
 | --- | --- |
-| 1.20–1.20.1 | No translation |
-| 1.8 | `src/net/legacy/`, also the best reference for legacy combat (use 1.8.9) |
+| 1.20–1.20.1 | No translation; only menus and chests are followed (`src/net/versions/windows.rs`) |
+| 1.8 | `src/net/legacy/`, also the best reference for legacy combat (use 1.8.9). It shares most packets with `versions` |
 | Everything else | `src/net/versions/` |
 
 In `src/net/versions`, packet, block, item, and entity numbers come from
 [generated tables](src/net/versions/data/README.md), and the code branches where
-a packet's layout changed. Login differs too: releases 1.19 to 1.19.2 sign it,
+a packet's layout changed. A packet or entity that neither adapter translates is
+dropped, so add both when the game starts sending something new. A window is a
+read-only menu unless its title is made with `net::chest_title`; the rules are
+at the top of `src/net/clicks.rs`. Login differs too: releases 1.19 to 1.19.2 sign it,
 and 26.4 replaced the older RSA encryption with a new key exchange
 (`secure.rs`).
 

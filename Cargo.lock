@@ -1558,6 +1558,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "cfb8",
+ "flate2",
  "num-bigint",
  "rand 0.8.8",
  "reqwest",
