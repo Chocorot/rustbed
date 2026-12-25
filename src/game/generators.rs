@@ -34,12 +34,12 @@ fn sources(game: &Match, gameplay: &Gameplay) -> Vec<Source> {
             (ItemKind::IronIngot, rates.iron_ticks, rates.iron_limit),
             (ItemKind::GoldIngot, rates.gold_ticks, rates.gold_limit),
         ] {
-            sources.push(Source {
-                pos: base.forge,
+            sources.extend(base.forges().map(|pos| Source {
+                pos,
                 item,
                 interval: ticks / speed,
                 limit,
-            });
+            }));
         }
     }
     sources.extend(game.map.generators.iter().map(|site| {

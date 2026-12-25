@@ -1,0 +1,245 @@
+//! Finding and loading maps: the folders in `maps/`, and the included maps
+//! that are packed in the program.
+
+use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{bail, ensure, Context, Result};
+
+use super::check::Findings;
+use super::files::{self, Files};
+use super::lobby::Lobby;
+use super::markers::Kind;
+use super::{build, lobby, markers, meta, schem, world};
+use crate::map::Map;
+
+/// The folder of the lobby that the server uses, if there are several.
+const LOBBY: &str = "lobby";
+/// The most maps looked at in one folder.
+const MAX_MAPS: usize = 128;
+
+macro_rules! included {
+    ($($name:literal),*) => {
+        &[$(($name, include_bytes!(concat!("included/", $name, ".bundle")))),*]
+    };
+}
+
+/// The maps that come with the server, made by `tools/make_maps.py`.
+pub const INCLUDED: &[(&str, &[u8])] = included!(
+    "lobby",
+    "amber_orchard",
+    "dune_ruins",
+    "frost_harbor",
+    "glowcap_hollow",
+    "sky_temple",
+    "neon_district"
+);
+
+/// What came of loading one map.
+pub struct Report {
+    pub name: String,
+    pub findings: Findings,
+    pub map: Option<Arc<Map>>,
+    pub lobby: Option<Lobby>,
+}
+
+impl Report {
+    fn broken(name: &str, why: String) -> Self {
+        let mut findings = Findings::default();
+        findings.error(why);
+        Self {
+            name: name.into(),
+            findings,
+            map: None,
+            lobby: None,
+        }
+    }
+
+    pub fn loaded(&self) -> bool {
+        self.map.is_some() || self.lobby.is_some()
+    }
+
+    /// The findings, a line each, under a line that sums them up.
+    pub fn lines(&self) -> Vec<String> {
+        let state = match (&self.map, &self.lobby) {
+            (Some(map), _) => {
+                let modes: Vec<_> = map.modes.iter().map(|mode| mode.name()).collect();
+                format!("{} bases, {}", map.bases.len(), modes.join(" and "))
+            }
+            (_, Some(_)) => "lobby".into(),
+            _ => "cannot be used".into(),
+        };
+        let count = self.findings.0.len();
+        let mut lines = vec![format!("{}: {state}, {count} findings", self.name)];
+        lines.extend(self.findings.0.iter().map(|finding| {
+            let level = if finding.error { "ERROR" } else { "warning" };
+            format!("  {level}: {}", finding.text)
+        }));
+        lines
+    }
+}
+
+/// Whether a folder's name is safe to show and to type in a command.
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 48
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+}
+
+/// Reads a map out of its files. `schematic` names the file if it is one.
+fn read(name: &str, files: &Files, schematic: Option<&str>) -> Result<Report> {
+    let meta = meta::read(files)?.unwrap_or_default();
+    let mut source = match schematic {
+        Some(file) => schem::read(&files.read(file)?.context("the file vanished")?)?,
+        None => world::read(files)?,
+    };
+    let mut findings = Findings::default();
+    for note in std::mem::take(&mut source.notes) {
+        findings.warn(note);
+    }
+    for ((block, stand_in), count) in std::mem::take(&mut source.replaced) {
+        findings.warn(format!(
+            "{count} of {block}, which this server does not know, became {stand_in}"
+        ));
+    }
+    let markers = markers::take(&mut source, &mut findings);
+    let is_lobby = markers.iter().any(|marker| marker.kind == Kind::Lobby);
+    let (map, lobby) = if is_lobby {
+        (None, lobby::build(source, &markers, &mut findings))
+    } else {
+        let map = build::build(name, source, &markers, &meta, &mut findings);
+        (map.map(Arc::new), None)
+    };
+    Ok(Report {
+        name: name.into(),
+        findings,
+        map,
+        lobby,
+    })
+}
+
+/// Loads a map, whatever is in it: a broken one is reported, never fatal.
+pub fn load(name: &str, files: &Files, schematic: Option<&str>) -> Report {
+    // The files come from strangers. A mistake in reading them must not stop
+    // the server.
+    let result = catch_unwind(AssertUnwindSafe(|| read(name, files, schematic)));
+    match result {
+        Ok(Ok(report)) => report,
+        Ok(Err(error)) => Report::broken(name, format!("{error:#}")),
+        Err(_) => Report::broken(name, "the files could not be read".into()),
+    }
+}
+
+/// The included map of a name, from the program itself.
+pub fn included(name: &str, bundle: &[u8]) -> Report {
+    match files::unbundle(bundle) {
+        Ok(files) => load(name, &Files::Memory(files), None),
+        Err(error) => Report::broken(name, format!("{error:#}")),
+    }
+}
+
+/// Puts the included maps that are not there yet into the folder, so that
+/// hosts can open and change them.
+pub fn unpack_included(folder: &Path) -> Result<()> {
+    fs::create_dir_all(folder)?;
+    for (name, bundle) in INCLUDED {
+        files::unpack(&files::unbundle(bundle)?, &folder.join(name))
+            .with_context(|| format!("cannot write the map {name}"))?;
+    }
+    Ok(())
+}
+
+/// Loads the map in one entry of the folder: a world, a folder with a
+/// schematic, or a schematic.
+pub fn load_entry(folder: &Path, entry: &str) -> Result<Report> {
+    let path = folder.join(entry);
+    let meta = fs::symlink_metadata(&path).context("there is no such map")?;
+    ensure!(!meta.is_symlink(), "it is a link, which is not followed");
+    let name = entry.strip_suffix(".schem").unwrap_or(entry);
+    ensure!(
+        valid_name(name),
+        "use only letters, digits, _ - and . in the name"
+    );
+    if meta.is_file() {
+        ensure!(entry.ends_with(".schem"), "not a world folder or a .schem");
+        let files = Files::Dir(folder.into());
+        return Ok(load(name, &files, Some(entry)));
+    }
+    let files = Files::Dir(path.clone());
+    let schematic = if world::is_world(&files)? {
+        None
+    } else {
+        let found = files.list("")?.into_iter().find(|f| f.ends_with(".schem"));
+        match found {
+            Some(file) => Some(file),
+            None => bail!("no world (level.dat, region) and no .schem in the folder"),
+        }
+    };
+    let report = load(name, &files, schematic.as_deref());
+    let modes = report.map.as_ref().map(|map| map.modes.as_slice());
+    if report.loaded() {
+        if let Err(error) = meta::create(&path, name, modes.unwrap_or(&[])) {
+            tracing::warn!("Could not write map.toml for {name}: {error:#}");
+        }
+    }
+    Ok(report)
+}
+
+/// The names of the entries of the folder that can be maps.
+fn entries(folder: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let file = entry.file_type()?.is_file();
+        let skip = name.starts_with('.')
+            || name.ends_with(".unpacking")
+            || (file && !name.ends_with(".schem"));
+        if !skip {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Loads every map in the folder.
+pub fn load_folder(folder: &Path) -> Result<Vec<Report>> {
+    let names = entries(folder)?;
+    if names.len() > MAX_MAPS {
+        tracing::warn!("Only the first {MAX_MAPS} maps are loaded");
+    }
+    Ok(names
+        .iter()
+        .take(MAX_MAPS)
+        .map(|entry| {
+            load_entry(folder, entry).unwrap_or_else(|error| {
+                let name = entry.chars().filter(|c| !c.is_control()).take(48);
+                Report::broken(&name.collect::<String>(), format!("{error:#}"))
+            })
+        })
+        .collect())
+}
+
+/// The lobby among the loaded maps: the one called `lobby`, or else the first.
+pub fn lobby_of(reports: &[Report]) -> Option<&Lobby> {
+    let named = reports.iter().find(|report| report.name == LOBBY);
+    named
+        .and_then(|report| report.lobby.as_ref())
+        .or_else(|| reports.iter().find_map(|report| report.lobby.as_ref()))
+}
+
+/// The entry of the folder that the map of this name is in.
+pub fn entry_of(folder: &Path, name: &str) -> Option<String> {
+    let entries = entries(folder).ok()?;
+    entries
+        .into_iter()
+        .find(|entry| entry.strip_suffix(".schem").unwrap_or(entry) == name)
+}

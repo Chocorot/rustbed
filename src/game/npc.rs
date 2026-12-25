@@ -1,15 +1,16 @@
 //! The guides in the lobby and the keepers at each base.
 
-use valence::entity::{entity, villager::VillagerEntityBundle};
+use valence::entity::{entity, villager::VillagerEntityBundle, HeadYaw};
 use valence::prelude::*;
 
+use super::map_menu::ChooseMap;
 use super::matches::Match;
 use super::player::Player;
-use super::queue::JoinQueue;
 use super::shop::OpenShop;
 use super::signals::MatchCreated;
 use super::{GameSet, Layers};
 use crate::arena::{self, Mode};
+use crate::maps::Lobby;
 
 #[derive(Clone, Copy, Component)]
 pub enum Npc {
@@ -17,10 +18,13 @@ pub enum Npc {
     Shop { team: usize, upgrades: bool },
 }
 
-fn spawn(commands: &mut Commands, layer: Entity, pos: BlockPos, name: &str, npc: Npc) {
+/// A guide or keeper, standing at `pos` and looking towards `yaw`.
+fn spawn(commands: &mut Commands, layer: Entity, pos: BlockPos, yaw: f32, name: &str, npc: Npc) {
     commands.spawn((
         VillagerEntityBundle {
             position: Position::new(arena::feet(pos)),
+            look: Look::new(yaw, 0.0),
+            head_yaw: HeadYaw(yaw),
             layer: EntityLayerId(layer),
             entity_custom_name: entity::CustomName(Some(name.to_owned().into_text())),
             entity_name_visible: entity::NameVisible(true),
@@ -31,12 +35,13 @@ fn spawn(commands: &mut Commands, layer: Entity, pos: BlockPos, name: &str, npc:
     ));
 }
 
-fn lobby(mut commands: Commands, layers: Res<Layers>) {
-    for mode in Mode::ALL {
+fn lobby(mut commands: Commands, layers: Res<Layers>, lobby: Res<Lobby>) {
+    for &(mode, pos, yaw) in &lobby.guides {
         spawn(
             &mut commands,
             layers.lobby,
-            BlockPos::new((mode.index() as i32 - 2) * 4, arena::FLOOR + 1, 0),
+            pos,
+            yaw,
             mode.name(),
             Npc::Queue(mode),
         );
@@ -49,11 +54,15 @@ fn keepers(mut commands: Commands, mut created: EventReader<MatchCreated>, match
             continue;
         };
         for base in &game.map.bases {
-            for (upgrades, name) in [(false, "Item Shop"), (true, "Team Upgrades")] {
+            for (upgrades, name, yaw) in [
+                (false, "Item Shop", base.shop_yaw),
+                (true, "Team Upgrades", base.upgrades_yaw),
+            ] {
                 spawn(
                     &mut commands,
                     event.id,
                     base.keeper(upgrades),
+                    yaw,
                     name,
                     Npc::Shop {
                         team: base.index,
@@ -70,7 +79,7 @@ fn interact(
     mut events: EventReader<InteractEntityEvent>,
     npcs: Query<(&Npc, &Position, &EntityLayerId), Without<Despawned>>,
     players: Query<(&Player, &Position, &EntityLayerId), Without<Despawned>>,
-    mut queue: EventWriter<JoinQueue>,
+    mut choose: EventWriter<ChooseMap>,
     mut shop: EventWriter<OpenShop>,
 ) {
     for event in events.read() {
@@ -88,10 +97,9 @@ fn interact(
         }
         match *npc {
             Npc::Queue(mode) => {
-                queue.send(JoinQueue {
+                choose.send(ChooseMap {
                     player: event.client,
                     mode,
-                    map: None,
                 });
             }
             Npc::Shop { team, upgrades } => {

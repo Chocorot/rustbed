@@ -12,6 +12,9 @@ use super::GameSet;
 use crate::arena::Mode;
 use crate::config::Settings;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct QueueSystems;
+
 /// A player asks to play. Without a map, any open match of the mode will do.
 #[derive(Event, Clone, Debug)]
 pub struct JoinQueue {
@@ -45,6 +48,8 @@ fn handle(
     mut replies: EventWriter<Reply>,
     mut joined: EventWriter<PlayerJoinedMatch>,
     mut created: EventWriter<MatchCreated>,
+    // How many matches of each mode were given a random map.
+    mut turns: Local<[usize; 5]>,
 ) {
     let mut wanted: Vec<_> = requests.queued.read().cloned().collect();
     for command in requests.invoked.read().filter(|c| c.name == "play") {
@@ -83,12 +88,13 @@ fn handle(
             reply("Use /lobby to leave your match first.");
             continue;
         }
+        // Who asks for a map joins only a match that will keep it.
         let fits = |game: &Match| {
             game.mode == request.mode
                 && request
                     .map
                     .as_ref()
-                    .is_none_or(|name| game.map.name == *name)
+                    .is_none_or(|name| game.locked && game.map.name == *name)
         };
         let current = entry.player.match_id;
         let here = current.is_some_and(|id| {
@@ -111,15 +117,28 @@ fn handle(
         let id = match existing {
             Some(id) => id,
             None => {
-                let map = worlds
-                    .maps
-                    .find(&worlds.settings, request.mode, request.map.as_deref());
+                let map = match &request.map {
+                    Some(name) => worlds.maps.find(&worlds.settings, request.mode, Some(name)),
+                    // Maps take turns.
+                    None => {
+                        let fitting: Vec<_> = worlds
+                            .maps
+                            .fitting(&worlds.settings, request.mode)
+                            .collect();
+                        let turn = &mut turns[request.mode.index()];
+                        let next = (!fitting.is_empty()).then(|| fitting[*turn % fitting.len()]);
+                        *turn = turn.wrapping_add(1);
+                        next.cloned()
+                    }
+                };
                 let Some(map) = map else {
                     reply("There is no such map for this mode.");
                     continue;
                 };
                 let id = commands.spawn_empty().id();
-                fresh.push((id, Match::new(request.mode, map)));
+                let mut game = Match::new(request.mode, map);
+                game.locked = request.map.is_some();
+                fresh.push((id, game));
                 created.send(MatchCreated {
                     id,
                     mode: request.mode,
@@ -172,7 +191,10 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             Update,
             // After `/lobby`, so that leaving and joining in one tick works.
-            handle.in_set(GameSet::Act).after(player::leave_command),
+            handle
+                .in_set(QueueSystems)
+                .in_set(GameSet::Act)
+                .after(player::leave_command),
         );
 }
 

@@ -13,7 +13,7 @@ use super::admin::{Host, HostPlugin};
 use super::console::Console;
 use super::folder::SETTINGS_NAME;
 use super::{config_file, logging, window, DataDir, Gate, Saver};
-use crate::{game, net};
+use crate::{game, maps, net};
 
 /// Runs a server with its data in `folder`, or next to the program.
 pub fn run(folder: Option<PathBuf>) -> ExitCode {
@@ -90,7 +90,9 @@ fn host(dir: DataDir) -> Result<(), String> {
         );
     }
     tracing::info!("Type help for the commands, stop to stop.");
+    let maps = maps::MapsDir(dir.maps());
     let exit = App::new()
+        .insert_resource(maps)
         .insert_resource(settings)
         .insert_resource(config.gameplay)
         .insert_resource(dir)
@@ -106,6 +108,7 @@ fn host(dir: DataDir) -> Result<(), String> {
         )
         .add_plugins(network)
         .add_plugins(game::GamePlugin { development })
+        .add_plugins(maps::HostedMaps)
         .add_plugins(HostPlugin)
         .run();
     saver.flush();

@@ -53,7 +53,7 @@ from a source you trust.
 | --- | --- |
 | `config.toml` | Server settings |
 | `gameplay.toml` | Match rules: damage, knockback, prices, timings |
-| `maps/` | Your maps |
+| `maps/` | The included maps and your own. See [Maps](maps.md) |
 | `data/players/` | Player profiles |
 | `data/matches/` | Records of matches |
 | `data/bans.json` | Bans |
@@ -129,7 +129,8 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `banlist` | List the bans |
 | `start` | Start every waiting match now (in chat: your own). Two players needed |
 | `start <mode or number>` | Start a mode (`bedwars_eight_one`) or one match (`12`) |
-| `reload` | Read both files, the bans and the admins again |
+| `reload` | Read both files, the maps, the bans and the admins again |
+| `map list`, `map check <name>`, `map reload` | The maps. See [Maps](maps.md) |
 | `stop` | Disconnect everyone, save and exit |
 | `op <player>`, `deop <player>` | Add or remove an admin. Console only |
 

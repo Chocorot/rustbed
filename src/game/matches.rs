@@ -3,7 +3,7 @@
 //! A match is one entity that holds its `Match` and its world, so the entity
 //! that a player's `EntityLayerId` names is the match the player is in.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use valence::inventory::OpenInventory;
@@ -22,7 +22,11 @@ pub type MatchId = Entity;
 
 /// Ticks between sending everyone away and removing the world, so that Valence
 /// has taken the clients out of it.
-const CLOSING_TICKS: i64 = 2;
+pub const CLOSING_TICKS: i64 = 2;
+
+/// The phases of matches.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MatchSystems;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -66,6 +70,12 @@ pub struct Match {
     pub time_up: bool,
     /// Started by a host, with however many are here.
     pub forced: bool,
+    /// A player asked for this map, so no vote changes it.
+    pub locked: bool,
+    /// The votes for a map, by player.
+    pub votes: HashMap<Entity, String>,
+    /// The votes have been counted for this countdown.
+    pub decided: bool,
 }
 
 impl Match {
@@ -79,6 +89,9 @@ impl Match {
             placed: HashSet::new(),
             time_up: false,
             forced: false,
+            locked: false,
+            votes: HashMap::new(),
+            decided: false,
         }
     }
 
@@ -120,12 +133,21 @@ pub struct MatchScoped(pub MatchId);
 pub struct Maps(pub Vec<Arc<Map>>);
 
 impl Maps {
-    /// The named map, or the first one, among those enabled for the mode.
-    pub fn find(&self, settings: &Settings, mode: Mode, name: Option<&str>) -> Option<Arc<Map>> {
+    /// The maps that are enabled for a mode.
+    pub fn fitting<'a>(
+        &'a self,
+        settings: &'a Settings,
+        mode: Mode,
+    ) -> impl Iterator<Item = &'a Arc<Map>> {
         self.0
             .iter()
-            .filter(|map| map.modes.contains(&mode))
+            .filter(move |map| map.modes.contains(&mode))
             .filter(|map| settings.maps.is_empty() || settings.maps.contains(&map.name))
+    }
+
+    /// The named map, or the first one, among those enabled for the mode.
+    pub fn find(&self, settings: &Settings, mode: Mode, name: Option<&str>) -> Option<Arc<Map>> {
+        self.fitting(settings, mode)
             .find(|map| name.is_none_or(|name| map.name == name))
             .cloned()
     }
@@ -411,6 +433,7 @@ pub(super) fn plugin(app: &mut App) {
         Update,
         (mark_time_up, prune, countdown, judge, finish, remove)
             .chain()
+            .in_set(MatchSystems)
             .in_set(GameSet::Lifecycle)
             // Players arrive and respawn before a match is judged.
             .after(player::LifeSystems),

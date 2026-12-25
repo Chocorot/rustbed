@@ -292,6 +292,36 @@ impl<'a> Body<'a> {
     }
 }
 
+/// The words of a component in NBT: a string, or a compound with `text`, style
+/// and more components in `extra`.
+fn flat(value: &Value) -> Result<String> {
+    let component = match value {
+        Value::String(text) => return Ok(text.clone()),
+        Value::Compound(component) => component,
+        other => bail!("text is {other:?}"),
+    };
+    let mut out = String::new();
+    for (key, value) in component.iter() {
+        match (key.as_str(), value) {
+            ("text", Value::String(text)) => out.insert_str(0, text),
+            ("color", Value::String(_)) => {}
+            ("bold" | "italic" | "underlined" | "strikethrough" | "obfuscated", Value::Byte(_)) => {
+            }
+            ("extra", Value::List(List::Compound(more))) => {
+                for part in more {
+                    out += &flat(&Value::Compound(part.clone()))?;
+                }
+            }
+            other => bail!("text has {other:?}"),
+        }
+    }
+    ensure!(
+        component.contains_key("text"),
+        "text without words: {component:?}"
+    );
+    Ok(out)
+}
+
 /// The text of a JSON component.
 fn plain(json: &str) -> Result<String> {
     let value: Json = serde_json::from_str(json).with_context(|| format!("not JSON: {json}"))?;
@@ -1039,10 +1069,7 @@ impl Peer {
         if self.protocol < V1_20_3 {
             return plain(&body.string()?);
         }
-        match body.nbt()? {
-            Value::String(text) => Ok(text),
-            other => bail!("text is {other:?}"),
-        }
+        flat(&body.nbt()?)
     }
 
     fn position(&self, body: &mut Body) -> Result<[i64; 3]> {

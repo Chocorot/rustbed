@@ -2,6 +2,7 @@ mod arena;
 mod config;
 mod game;
 mod map;
+mod maps;
 mod net;
 mod server;
 

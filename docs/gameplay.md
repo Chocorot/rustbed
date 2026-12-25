@@ -2,7 +2,14 @@
 
 Pick a mode from the lobby guides or use a [queue command](../README.md#play).
 You join the open match of that mode, or a new one, and wait on a platform above
-its arena. You cannot fall from it for good: you are put back. `/lobby` leaves.
+its arena. You cannot fall from it for good: you are put back. `/lobby` or the
+bed item leaves.
+
+Maps of a mode take turns. A lobby guide lets you pick a random map or a certain
+one, and shows how many wait on each. In the waiting area the paper item opens a
+vote when there are several maps: five seconds before the start the most voted
+one wins, and everyone is moved to it. A tie keeps the map. A chosen map is not
+voted on. See [maps](maps.md) for the maps and how to make your own.
 
 Once the match has enough players, a 10-second countdown begins. Leaving before
 the start cancels it if too few remain. At the start the platform disappears and
@@ -10,8 +17,9 @@ everyone in the match is sent to their base. Several matches of a mode can run a
 once. A match that is full or has started takes no one else; the next player
 starts a new one.
 
-Solo and Doubles use eight-base arenas. 3s and 4s use four-base arenas. 4v4 has
-two opposing bases. All arenas have a central island and diamond side islands.
+Solo and Doubles use eight-base maps: Amber Orchard and Dune Ruins. 3s and 4s
+use four-base maps: Frost Harbor and Glowcap Hollow. 4v4 uses Sky Temple and
+Neon District. All have a central island and diamond side islands.
 
 ## Resources and shops
 

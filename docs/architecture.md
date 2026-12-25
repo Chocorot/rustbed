@@ -8,7 +8,9 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `src/server/` | Hosting: data folder, config files, console, admin commands, saving, logs, stop |
 | `src/config.rs` | `Settings`, `Gameplay` and their commented default files |
 | `src/map.rs` | `Map`, `Base`, `Region`, `Blocks`: a map as plain data |
-| `src/arena.rs` | `Mode`, `TeamColor`, the generated maps and the lobby |
+| `src/arena.rs` | `Mode`, `TeamColor`, the plain maps and lobby for tests |
+| `src/maps/` | Reading, checking and listing [maps](maps.md) |
+| `tools/make_maps.py` | Builds the included maps |
 | `src/game.rs` | `GamePlugin`, `GameSet`, the list of feature plugins |
 | `src/game/` | One module for each feature, listed below |
 | `src/net*` | The network and the protocol translators |
@@ -32,6 +34,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `signals` | The typed events of what happened |
 | `ui`, `chat`, `sounds` | Sidebar and action bar; chat lines; sounds |
 | `npc` | Lobby guides and shop keepers |
+| `map_menu` | Map chooser, map vote, leave item |
 | `commands` | The command registry |
 | `stats` | `Profile`, kept per player |
 | `timer` | `Timer`, a deadline in ticks |
@@ -100,21 +103,33 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 
 ## Maps
 
-A `Map` has its name, modes, bases (spawn and yaw, bed, shop, upgrades, forge,
-team chest, ender chest), diamond and emerald sites, waiting spawn and area,
-spectator spawn, build box, void height, protected places and blocks. A team's
-number is its place in `bases`. Read all positions from the map.
+A `Map` has its name and title, modes, bases (spawn and yaw, bed, shop,
+upgrades, forges, team chest, ender chest), diamond and emerald sites, waiting
+spawn and area, spectator spawn, build box, void height, protected places,
+blocks and block entities. A team's number is its place in `bases`. Read all
+positions from the map. `Lobby` is the same idea for the lobby.
 
-- `Map::layer` builds a match's world. It adds one empty chunk around the build
-  box, every block and every spawn. Clients draw a chunk and the players in it
-  only if all eight neighbors exist, so keep that rule.
+- `GamePlugin` alone plays the plain maps of `arena.rs`, which the tests use.
+  `maps::HostedMaps`, added after it, replaces them with those in
+  `maps::MapsDir` (`maps` by default), after writing the included ones there.
+- Send `maps::ReloadMaps` to read the folder again. Running matches keep their
+  `Arc<Map>`; the lobby changes only at a restart.
+- A file from a stranger must never stop the server: every size is limited,
+  links are not followed, and a broken map is skipped with its reason.
+- `maps/world.rs` reads both palette forms: `Name` and `Properties`, and the
+  26.x one with bare names or `id` and `properties`. There a missing property
+  means the newest release's default, which for standing signs and banners is
+  rotation 8, not 0.
+- `Chunks::layer` builds a world with one empty chunk around everything.
+  Clients draw a chunk and the players in it only if all eight neighbors exist,
+  so keep that rule. A map's chunks are prepared once and copied per match.
 - Blocks in `waiting_area` are removed at the start.
-- `arena::maps()` returns the built-in maps: `eight`, `four`, `two`. Another
-  source replaces what `matches::plugin` puts into `Maps`.
-- `arena::MAX_VIEW` is the view distance limit that the adapters use. It fits
-  the built-in maps.
+- `arena::MAX_VIEW` is the view distance limit that the adapters use.
 - New blocks and items also need an entry in the protocol tables (see
   [Add a Minecraft release](../README.md#add-a-minecraft-release)).
+- A match is made with its map. When a vote changes it, `map_menu` makes a new
+  match and moves the players with `player::enter_match`, so `MatchCreated` is
+  sent again, and `PlayerJoinedMatch` is not.
 
 ## Configuration
 

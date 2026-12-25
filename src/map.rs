@@ -1,8 +1,10 @@
 //! A map as plain data: what a match needs to know, and its blocks.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
 use valence::layer::chunk::Chunk;
+use valence::nbt::Compound;
 use valence::prelude::*;
 
 use crate::arena::{Mode, TeamColor};
@@ -57,6 +59,123 @@ impl Blocks {
             .get(&section)
             .map_or(BlockState::AIR, |blocks| blocks[index])
     }
+
+    /// Every block that is not air.
+    pub fn iter(&self) -> impl Iterator<Item = (BlockPos, BlockState)> + '_ {
+        self.sections.iter().flat_map(|(&[x, y, z], blocks)| {
+            let cells = blocks.iter().enumerate();
+            cells
+                .filter(|(_, state)| !state.is_air())
+                .map(move |(index, &state)| {
+                    let index = index as i32;
+                    let pos = BlockPos::new(
+                        x * 16 + (index & 15),
+                        y * 16 + (index >> 8),
+                        z * 16 + (index >> 4 & 15),
+                    );
+                    (pos, state)
+                })
+        })
+    }
+}
+
+/// The data that some blocks carry, such as the face of a head.
+pub type BlockEntities = HashMap<BlockPos, Compound>;
+
+/// A chunk and where it is.
+type Placed = ([i32; 2], UnloadedChunk);
+
+/// The chunks of a world, made ready once and then copied for each one.
+#[derive(Clone, Default)]
+pub struct Chunks(OnceLock<Arc<Vec<Placed>>>);
+
+impl Chunks {
+    /// A new world with these blocks in it. It has one empty chunk around
+    /// everything that is in `blocks` or in `include`. Clients draw a chunk only
+    /// once they have all eight chunks around it, and from 1.18 on they do not
+    /// draw players in other chunks either.
+    pub fn layer(
+        &self,
+        blocks: &Blocks,
+        entities: &BlockEntities,
+        include: impl Iterator<Item = [i32; 2]>,
+        dimensions: &DimensionTypeRegistry,
+        biomes: &BiomeRegistry,
+        server: &Server,
+    ) -> LayerBundle {
+        let mut layer = LayerBundle::new(ident!("overworld"), dimensions, biomes, server);
+        let (min_y, height) = (layer.chunk.min_y(), layer.chunk.height());
+        let prepared = self.0.get_or_init(|| {
+            let (min, max) = blocks.chunk_bounds(include);
+            let mut chunks = Vec::new();
+            for cx in min[0]..=max[0] {
+                for cz in min[1]..=max[1] {
+                    let chunk = blocks.chunk([cx, cz], min_y, height, entities);
+                    chunks.push(([cx, cz], chunk));
+                }
+            }
+            Arc::new(chunks)
+        });
+        for (pos, chunk) in prepared.iter() {
+            layer.chunk.insert_chunk(*pos, chunk.clone());
+        }
+        layer
+    }
+}
+
+impl Blocks {
+    /// The first and last chunk of a world with these blocks and places, with
+    /// the empty chunk around them.
+    pub fn chunk_bounds(&self, include: impl Iterator<Item = [i32; 2]>) -> ([i32; 2], [i32; 2]) {
+        let mut min = [i32::MAX; 2];
+        let mut max = [i32::MIN; 2];
+        for [x, z] in self.sections.keys().map(|&[x, _, z]| [x, z]).chain(include) {
+            min = [min[0].min(x), min[1].min(z)];
+            max = [max[0].max(x), max[1].max(z)];
+        }
+        if min[0] > max[0] {
+            (min, max) = ([0; 2], [0; 2]);
+        }
+        ([min[0] - 1, min[1] - 1], [max[0] + 1, max[1] + 1])
+    }
+
+    fn chunk(
+        &self,
+        [cx, cz]: [i32; 2],
+        min_y: i32,
+        height: u32,
+        entities: &BlockEntities,
+    ) -> UnloadedChunk {
+        let mut chunk = UnloadedChunk::with_height(height);
+        for y in (min_y >> 4)..(min_y + height as i32) >> 4 {
+            let Some(blocks) = self.sections.get(&[cx, y, cz]) else {
+                continue;
+            };
+            let base = y * 16 - min_y;
+            for (index, &state) in blocks.iter().enumerate() {
+                if state == BlockState::AIR {
+                    continue;
+                }
+                let index = index as i32;
+                let (x, up, z) = (index & 15, index >> 8, index >> 4 & 15);
+                let (x, z, level) = (x as u32, z as u32, (base + up) as u32);
+                // This adds the block entity that beds need.
+                chunk.set_block(x, level, z, state);
+                if state.block_entity_kind().is_some() {
+                    let pos = BlockPos::new(cx * 16 + x as i32, y * 16 + up, cz * 16 + z as i32);
+                    if let Some(data) = entities.get(&pos) {
+                        chunk.set_block_entity(x, level, z, Some(data.clone()));
+                    }
+                }
+            }
+        }
+        chunk
+    }
+}
+
+/// The chunk that a position is in.
+pub fn chunk_of([x, _, z]: [f64; 3]) -> [i32; 2] {
+    [(x.floor() as i32) >> 4, (z.floor() as i32) >> 4]
 }
 
 /// Where a team's bed stands.
@@ -77,7 +196,13 @@ pub struct Base {
     pub bed: Bed,
     pub shop: BlockPos,
     pub upgrades: BlockPos,
+    /// Where the team's iron and gold appear.
     pub forge: BlockPos,
+    /// Forges beyond the first.
+    pub extra_forges: Vec<BlockPos>,
+    /// Where the keepers look.
+    pub shop_yaw: f32,
+    pub upgrades_yaw: f32,
     /// Shared by the team.
     #[allow(dead_code)] // For the chests.
     pub team_chest: BlockPos,
@@ -92,6 +217,10 @@ impl Base {
 
     pub fn wool(&self) -> (ItemKind, BlockState) {
         self.color.wool()
+    }
+
+    pub fn forges(&self) -> impl Iterator<Item = BlockPos> + '_ {
+        std::iter::once(self.forge).chain(self.extra_forges.iter().copied())
     }
 
     pub fn bed_blocks(&self) -> [BlockPos; 2] {
@@ -117,7 +246,10 @@ pub struct GeneratorSite {
 
 #[derive(Clone)]
 pub struct Map {
+    /// The name of its folder, which settings and commands use.
     pub name: String,
+    /// The name that players see.
+    pub title: String,
     pub modes: Vec<Mode>,
     pub bases: Vec<Base>,
     pub generators: Vec<GeneratorSite>,
@@ -133,28 +265,24 @@ pub struct Map {
     /// Places where no block may be put.
     pub protected: HashSet<BlockPos>,
     pub blocks: Blocks,
+    pub block_entities: BlockEntities,
+    pub chunks: Chunks,
 }
 
 impl Map {
-    /// The first and last chunk that a match needs. Clients draw a chunk only
-    /// once they have all eight chunks around it, and from 1.18 on they do not
-    /// draw players in other chunks either. So there is an empty chunk around
-    /// everything that players can reach and see.
-    pub fn chunk_bounds(&self) -> ([i32; 2], [i32; 2]) {
-        let mut min = [self.build.min.x >> 4, self.build.min.z >> 4];
-        let mut max = [self.build.max.x >> 4, self.build.max.z >> 4];
-        let mut include = |x: i32, z: i32| {
-            min = [min[0].min(x), min[1].min(z)];
-            max = [max[0].max(x), max[1].max(z)];
-        };
-        for &[x, _, z] in self.blocks.sections.keys() {
-            include(x, z);
-        }
+    /// The chunks that a match needs besides those with blocks: the build box
+    /// and every place where players are put.
+    fn reached(&self) -> impl Iterator<Item = [i32; 2]> + '_ {
+        let low = [self.build.min.x >> 4, self.build.min.z >> 4];
+        let high = [self.build.max.x >> 4, self.build.max.z >> 4];
         let spawns = self.bases.iter().map(|base| base.spawn);
-        for [x, _, z] in spawns.chain([self.waiting_spawn, self.spectator_spawn]) {
-            include((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
-        }
-        ([min[0] - 1, min[1] - 1], [max[0] + 1, max[1] + 1])
+        let places = spawns.chain([self.waiting_spawn, self.spectator_spawn]);
+        [low, high].into_iter().chain(places.map(chunk_of))
+    }
+
+    /// The first and last chunk of a match's world.
+    pub fn chunk_bounds(&self) -> ([i32; 2], [i32; 2]) {
+        self.blocks.chunk_bounds(self.reached())
     }
 
     /// A new world with this map in it.
@@ -164,29 +292,8 @@ impl Map {
         biomes: &BiomeRegistry,
         server: &Server,
     ) -> LayerBundle {
-        let mut layer = LayerBundle::new(ident!("overworld"), dimensions, biomes, server);
-        let (min_y, height) = (layer.chunk.min_y(), layer.chunk.height());
-        let (min, max) = self.chunk_bounds();
-        for cx in min[0]..=max[0] {
-            for cz in min[1]..=max[1] {
-                let mut chunk = UnloadedChunk::with_height(height);
-                for y in (min_y >> 4)..(min_y + height as i32) >> 4 {
-                    let Some(blocks) = self.blocks.sections.get(&[cx, y, cz]) else {
-                        continue;
-                    };
-                    let base = (y * 16 - min_y) as u32;
-                    for (index, &state) in blocks.iter().enumerate() {
-                        if state != BlockState::AIR {
-                            let index = index as u32;
-                            let (x, y, z) = (index & 15, base + (index >> 8), index >> 4 & 15);
-                            // This adds the block entity that beds need.
-                            chunk.set_block(x, y, z, state);
-                        }
-                    }
-                }
-                layer.chunk.insert_chunk([cx, cz], chunk);
-            }
-        }
-        layer
+        let (entities, reached) = (&self.block_entities, self.reached());
+        self.chunks
+            .layer(&self.blocks, entities, reached, dimensions, biomes, server)
     }
 }
