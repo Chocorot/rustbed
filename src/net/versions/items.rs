@@ -14,6 +14,7 @@ use super::tables::{Out, ITEMS};
 
 const SHOP_SLOTS: usize = 9;
 const HOTBAR_END: usize = 45;
+const OUTSIDE: i16 = -999;
 
 fn id(table: &Table, kind: ItemKind) -> Option<i32> {
     let index = ITEMS.iter().position(|name| *name == kind.to_str())?;
@@ -293,6 +294,23 @@ impl Windows {
     }
 
     fn predicted(&mut self, index: i16, button: i8) -> Option<ClickSlotC2s<'static>> {
+        if index == OUTSIDE {
+            // Valence drops the whole stack for either button, so a right click,
+            // which should drop one item, is refused instead.
+            if button != 0 || self.cursor.is_empty() {
+                return None;
+            }
+            self.cursor = ItemStack::EMPTY;
+            return Some(ClickSlotC2s {
+                window_id: self.id,
+                state_id: self.revision,
+                slot_idx: index,
+                button,
+                mode: ClickMode::Click,
+                slot_changes: Cow::Borrowed(&[]),
+                carried_item: ItemStack::EMPTY,
+            });
+        }
         let shop_slot = self.id != 0 && (0..SHOP_SLOTS as i16).contains(&index);
         let storage = if shop_slot {
             &mut self.shop
@@ -317,5 +335,41 @@ impl Windows {
             }]),
             carried_item: cursor,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clicking_outside_the_window_drops_the_carried_stack() {
+        for table in Table::all() {
+            for (button, drops) in [(0i8, true), (1, false)] {
+                let mut encoder = PacketEncoder::new();
+                let mut windows = Windows::new(table);
+                windows.player = vec![ItemStack::EMPTY; 46];
+                windows.cursor = ItemStack::new(ItemKind::RedWool, 16, None);
+
+                let mut click = vec![0]; // Window 0 is the same byte in both encodings.
+                if table.protocol >= V1_17_1 {
+                    VarInt(0).encode(&mut click).unwrap();
+                }
+                OUTSIDE.encode(&mut click).unwrap();
+                button.encode(&mut click).unwrap();
+                if table.protocol < V1_17 {
+                    1i16.encode(&mut click).unwrap();
+                }
+                VarInt(0).encode(&mut click).unwrap();
+
+                let translated = windows.click(&mut click.as_slice(), &mut encoder).unwrap();
+                assert_eq!(translated.is_some(), drops, "protocol {}", table.protocol);
+                assert_eq!(windows.cursor.is_empty(), drops);
+                if let Some(packet) = translated {
+                    assert_eq!(packet.slot_idx, OUTSIDE);
+                    assert!(packet.slot_changes.is_empty() && packet.carried_item.is_empty());
+                }
+            }
+        }
     }
 }
