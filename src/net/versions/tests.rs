@@ -331,6 +331,8 @@ struct Peer {
     encoder: PacketEncoder,
     protocol: i32,
     table: &'static Table,
+    /// The number of the client's own player.
+    own: i32,
     seen: Seen,
     /// Every teleport so far, which a client has to confirm in turn.
     teleports: Vec<i32>,
@@ -347,6 +349,7 @@ impl Peer {
             encoder: PacketEncoder::new(),
             protocol: table.protocol,
             table,
+            own: 0,
             seen: Seen::default(),
             teleports: Vec::new(),
         };
@@ -1069,6 +1072,10 @@ impl Peer {
     fn join(&mut self, body: &mut Body) -> Result<String> {
         let protocol = self.protocol;
         let id = body.i32()?;
+        // The official client crashes on it: "Tried to access entity ID before ID
+        // assignment".
+        ensure!(protocol < V26_2 || id != 0, "the player has entity ID 0");
+        self.own = id;
         let mode;
         if protocol < V1_16 {
             mode = body.u8()?;
@@ -2470,6 +2477,38 @@ fn entities(
     peer.flush(server, player)
         .and_then(|said| check(&said, &expected))
         .context("movement and effects")?;
+
+    // Valence calls every client's own player 0.
+    server.send(
+        player,
+        &EntityStatusS2c {
+            entity_id: 0,
+            entity_status: 3,
+        },
+    )?;
+    server.send(
+        player,
+        &EntityVelocityUpdateS2c {
+            entity_id: VarInt(0),
+            velocity: Velocity([4000, -8000, 0]),
+        },
+    )?;
+    server.send(
+        player,
+        &EntityTrackerUpdateS2c {
+            entity_id: VarInt(0),
+            tracked_values: RawBytes(&[0, 0, 2, 255]),
+        },
+    )?;
+    let own = peer.own;
+    let expected = vec![
+        format!("status {own} 3"),
+        format!("velocity {own} 4000 -8000 0"),
+        format!("meta {own} [flags=2]"),
+    ];
+    peer.flush(server, player)
+        .and_then(|said| check(&said, &expected))
+        .context("the client's own player")?;
 
     let listed = Uuid::from_u128(2);
     let entry = player_list_s2c::PlayerListEntry {

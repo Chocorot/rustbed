@@ -293,7 +293,7 @@ impl Play {
         match frame.id {
             GameJoinS2c::ID => {
                 let p = frame.decode::<GameJoinS2c<'_>>()?;
-                self.entities.join(p.entity_id);
+                self.entities.join();
                 table.write(encoder, Out::Login, |out| join(table, &p, self.online, out))?;
                 if (V1_13..V1_20_2).contains(&protocol) {
                     table.write(encoder, Out::Tags, |out| config::tags(table, out))?;
@@ -458,7 +458,7 @@ fn join(table: &Table, p: &GameJoinS2c<'_>, online: bool, out: &mut Vec<u8>) -> 
     let protocol = table.protocol;
     let mode = p.game_mode as u8;
     let hardcore = u8::from(p.is_hardcore) << 3;
-    p.entity_id.encode(&mut *out)?;
+    entities::own(table).encode(&mut *out)?;
     if protocol < V1_16 {
         (mode | hardcore).encode(&mut *out)?;
         if protocol < V1_9_1 {

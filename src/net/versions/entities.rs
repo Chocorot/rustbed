@@ -19,6 +19,36 @@ const ITEM: usize = 2;
 const OLD_VILLAGER: i32 = 120;
 const OLD_ITEM: u8 = 2;
 
+/// The number of the client's own player. Valence calls it 0, which clients from
+/// 26.2 on take for an entity without a number yet, and crash. Valence counts the
+/// other entities up from 1, so they stay clear of this one.
+pub(super) fn own(table: &Table) -> i32 {
+    if table.protocol < V26_2 {
+        0
+    } else {
+        i32::MAX
+    }
+}
+
+/// Puts that number into a packet about one entity, which starts with its ID.
+fn renumber(table: &Table, frame: &mut PacketFrame) -> Result<()> {
+    let mut rest = &frame.body[..];
+    let mut body = Vec::new();
+    match frame.id {
+        EntitiesDestroyS2c::ID | PlayerListS2c::ID | PlayerRemoveS2c::ID => return Ok(()),
+        EntityStatusS2c::ID if i32::decode(&mut rest)? == 0 => own(table).encode(&mut body)?,
+        EntityStatusS2c::ID => return Ok(()),
+        // Packets that Skyforge leaves out also come by, and may be empty.
+        _ if VarInt::decode(&mut rest).is_ok_and(|id| id.0 == 0) => {
+            VarInt(own(table)).encode(&mut body)?
+        }
+        _ => return Ok(()),
+    }
+    body.extend_from_slice(rest);
+    frame.body = body.as_slice().into();
+    Ok(())
+}
+
 /// The kinds of the entities this client can see. Metadata fields only have a
 /// meaning together with the kind of entity they belong to.
 pub(super) struct Entities {
@@ -34,12 +64,15 @@ impl Entities {
         }
     }
 
-    pub fn join(&mut self, own: i32) {
-        self.kinds.insert(own, EntityKind::PLAYER);
+    pub fn join(&mut self) {
+        self.kinds.insert(own(self.table), EntityKind::PLAYER);
     }
 
-    pub fn packet(&mut self, frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
+    pub fn packet(&mut self, mut frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
         let table = self.table;
+        if own(table) != 0 {
+            renumber(table, &mut frame)?;
+        }
         match frame.id {
             PlayerSpawnS2c::ID => {
                 let p = frame.decode::<PlayerSpawnS2c>()?;
