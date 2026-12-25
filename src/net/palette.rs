@@ -45,13 +45,18 @@ impl Palette {
         })
     }
 
+    /// The stored number: a palette index, or the value itself without a palette.
+    pub(super) fn raw(&self, index: usize) -> u64 {
+        let per_word = 64 / usize::from(self.bits);
+        let offset = index % per_word * usize::from(self.bits);
+        (self.words[index / per_word] >> offset) & ((1 << self.bits) - 1)
+    }
+
     pub(super) fn at(&self, index: usize) -> Result<u64> {
         if self.bits == 0 {
             return Ok(self.values[0]);
         }
-        let per_word = 64 / usize::from(self.bits);
-        let offset = index % per_word * usize::from(self.bits);
-        let raw = (self.words[index / per_word] >> offset) & ((1 << self.bits) - 1);
+        let raw = self.raw(index);
         if self.values.is_empty() {
             Ok(raw)
         } else {

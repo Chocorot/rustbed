@@ -10,14 +10,14 @@ const LIGHT_BYTES: usize = 2048;
 const LEGACY_SECTIONS: usize = 16;
 const MODERN_OVERWORLD_MIN_SECTION: i32 = -4;
 
-pub(super) fn block_position(pos: BlockPos, out: &mut Vec<u8>) -> Result<()> {
+pub(in crate::net) fn block_position(pos: BlockPos, out: &mut Vec<u8>) -> Result<()> {
     let x = u64::from(pos.x as u32 & 0x3ff_ffff);
     let y = u64::from(pos.y as u32 & 0xfff);
     let z = u64::from(pos.z as u32 & 0x3ff_ffff);
     (x << 38 | y << 26 | z).encode(out)
 }
 
-pub(super) fn read_position(body: &mut &[u8]) -> Result<BlockPos> {
+pub(in crate::net) fn read_position(body: &mut &[u8]) -> Result<BlockPos> {
     let pos = i64::decode(body)?;
     Ok(BlockPos::new(
         (pos >> 38) as i32,
@@ -26,7 +26,7 @@ pub(super) fn read_position(body: &mut &[u8]) -> Result<BlockPos> {
     ))
 }
 
-pub(super) fn state(block: BlockState) -> u16 {
+pub(in crate::net) fn state(block: BlockState) -> u16 {
     let (id, data) = match block {
         BlockState::AIR | BlockState::CAVE_AIR | BlockState::VOID_AIR => (0, 0),
         BlockState::SMOOTH_STONE => (1, 0),

@@ -23,7 +23,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let network = match net::Network::bind(address) {
+    let network = match net::Network::bind(address, development) {
         Ok(network) => network,
         Err(error) => {
             eprintln!("Could not start Skyforge on {address}: {error:#}");
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         }
     };
 
-    println!("Skyforge | Minecraft Java 1.8.x, 1.20–1.20.1, and 26.4.1 | {address}");
+    println!("Skyforge | Minecraft Java {} | {address}", net::releases());
     App::new()
         .add_plugins(
             DefaultPlugins

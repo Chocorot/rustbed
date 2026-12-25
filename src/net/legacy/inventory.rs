@@ -12,6 +12,11 @@ use super::super::write;
 const SHOP_SLOTS: usize = 9;
 
 pub(super) fn slot(stack: &ItemStack, out: &mut Vec<u8>) -> Result<()> {
+    numbered(stack, false, out)
+}
+
+/// Writes an item with the numeric IDs used until 1.12.2. Shields need 1.9.
+pub(in crate::net) fn numbered(stack: &ItemStack, shields: bool, out: &mut Vec<u8>) -> Result<()> {
     let (id, damage): (i16, i16) = match stack.item {
         ItemKind::RedWool => (35, 14),
         ItemKind::BlueWool => (35, 11),
@@ -35,6 +40,7 @@ pub(super) fn slot(stack: &ItemStack, out: &mut Vec<u8>) -> Result<()> {
         ItemKind::Shears => (359, 0),
         ItemKind::Emerald => (388, 0),
         ItemKind::Terracotta => (172, 0),
+        ItemKind::Shield if shields => (442, 0),
         _ => return (-1i16).encode(out),
     };
     if stack.is_empty() {

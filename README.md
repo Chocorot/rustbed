@@ -19,23 +19,25 @@ From the repository root, start a local two-player test server.
 SKYFORGE_DEV=1 cargo run --locked
 ```
 
-Direct-connect to `127.0.0.1:25565` from **Minecraft Java 1.8.x, 1.20, 1.20.1,
-or 26.4.1**. Both players must pick the same mode. Without `SKYFORGE_DEV=1`,
+Direct-connect to `127.0.0.1:25565` from **Minecraft Java 1.8.x, 1.12.2,
+1.16.4–1.16.5, 1.18.2–1.19, 1.20–1.20.2, 1.21.11, or 26.4.1**. Both players must pick the same mode. Without `SKYFORGE_DEV=1`,
 each queue waits for a full roster.
 
 ## Native multi-version play
 
-Skyforge's Rust listener accepts protocol 47 (Java 1.8.x), protocol 763
-(Java 1.20 and 1.20.1), and protocol 779 (Java 26.4.1) on the same address.
+Skyforge's Rust listener accepts all of these releases on the same address.
+The startup line and the server list show the current set. With
+`SKYFORGE_DEV=1` it also lets in the releases between 1.9 and 26.4.1 that have
+not passed a full test match yet.
 Players on these releases share the same lobby, queues, arenas, and 1.8-style combat rules. The server runs
 from the Rust executable and uses one listener for status, login, and play.
 
 Use 1.8.9 as the reference client for legacy combat. On the server side,
 the 1.8 adapter translates the packets Skyforge uses for Bed Wars, including
-terrain, entities, commands, inventories, and scoreboards. The 26.4.1 adapter in
-`src/net/latest` does the same for the newest release, including its encrypted
-login. Other releases require additional protocol adapters, because packet
-numbers and formats change between them.
+terrain, entities, commands, inventories, and scoreboards. The adapter in
+`src/net/versions` does the same for every release from 1.9 on. Packet, block,
+item, and entity numbers come from tables made by `tools/protocol_tables.py`,
+and the code branches where a packet's layout changed.
 
 To host for friends, run `SKYFORGE_ADDR=0.0.0.0:25565 cargo run --locked`
 with `SKYFORGE_DEV` unset. Skyforge verifies Minecraft accounts with Mojang's

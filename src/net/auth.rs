@@ -3,18 +3,18 @@ use std::time::Duration;
 use anyhow::{ensure, Context, Result};
 use num_bigint::BigInt;
 use rand::rngs::OsRng;
-use rsa::{pkcs8::EncodePublicKey, Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey};
+use rsa::pkcs8::{DecodePublicKey, EncodePublicKey};
+use rsa::{Pkcs1v15Encrypt, Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
 use serde::Deserialize;
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use valence::prelude::Uuid;
-use valence::protocol::packets::login::{LoginHelloS2c, LoginKeyC2s};
 use valence::protocol::profile::Property;
-use valence::protocol::PacketEncoder;
+use valence::protocol::{Decode, Encode, PacketEncoder};
 
-use super::{read_packet, PacketDecoder};
+use super::{read_packet, send, PacketDecoder};
 
 #[derive(Deserialize)]
 pub(super) struct Profile {
@@ -34,6 +34,25 @@ impl Profile {
             properties: Vec::new(),
         }
     }
+}
+
+/// The key an account signs with, used by clients from 1.19 to 1.19.2.
+pub(super) struct PlayerKey(RsaPublicKey);
+
+impl PlayerKey {
+    pub fn new(der: &[u8]) -> Result<Self> {
+        Ok(Self(RsaPublicKey::from_public_key_der(der)?))
+    }
+}
+
+/// How the encryption request and its answer look in one release.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Challenge<'a> {
+    /// The request says whether to contact the session server.
+    pub asks_to_authenticate: bool,
+    /// The answer may carry a signature instead of the encrypted token.
+    pub may_be_signed: bool,
+    pub key: Option<&'a PlayerKey>,
 }
 
 #[derive(Clone)]
@@ -60,30 +79,68 @@ impl Online {
     pub async fn verify(
         &self,
         username: &str,
+        challenge: Challenge<'_>,
         reader: &mut (impl AsyncRead + Unpin),
         writer: &mut (impl AsyncWrite + Unpin),
         decoder: &mut PacketDecoder,
         encoder: &mut PacketEncoder,
     ) -> Result<Profile> {
+        let server_id = self
+            .exchange(challenge, reader, writer, decoder, encoder)
+            .await?;
+        self.authenticate(username, &server_id).await
+    }
+
+    /// Agrees on a session key, turns on encryption, and returns the ID under
+    /// which the client told Mojang about this session.
+    async fn exchange(
+        &self,
+        challenge: Challenge<'_>,
+        reader: &mut (impl AsyncRead + Unpin),
+        writer: &mut (impl AsyncWrite + Unpin),
+        decoder: &mut PacketDecoder,
+        encoder: &mut PacketEncoder,
+    ) -> Result<String> {
         let verify_token: [u8; 16] = rand::random();
-        encoder.append_packet(&LoginHelloS2c {
-            server_id: "".into(),
-            public_key: &self.public_key,
-            verify_token: &verify_token,
-        })?;
-        writer.write_all(&encoder.take()).await?;
-        let frame = read_packet(reader, decoder).await?;
-        let response = frame.decode::<LoginKeyC2s<'_>>()?;
+        send(writer, encoder, 1, |out| {
+            "".encode(&mut *out)?; // Server ID, unused since 1.7.
+            self.public_key.as_slice().encode(&mut *out)?;
+            verify_token.as_slice().encode(&mut *out)?;
+            if challenge.asks_to_authenticate {
+                true.encode(out)?;
+            }
+            Ok(())
+        })
+        .await?;
+        let response = read_packet(reader, decoder).await?;
+        ensure!(response.id == 1, "expected an encryption response");
+        let mut body = response.body.as_ref();
         let secret =
             self.key
-                .decrypt_blinded(&mut OsRng, Pkcs1v15Encrypt, response.shared_secret)?;
-        let token = self
-            .key
-            .decrypt_blinded(&mut OsRng, Pkcs1v15Encrypt, response.verify_token)?;
-        ensure!(
-            bool::from(token.as_slice().ct_eq(&verify_token)),
-            "invalid login response"
-        );
+                .decrypt_blinded(&mut OsRng, Pkcs1v15Encrypt, <&[u8]>::decode(&mut body)?)?;
+        if challenge.may_be_signed && !bool::decode(&mut body)? {
+            let salt = i64::decode(&mut body)?;
+            let signature = <&[u8]>::decode(&mut body)?;
+            let key = challenge.key.context("signed login without a key")?;
+            let digest = Sha256::new()
+                .chain_update(verify_token)
+                .chain_update(salt.to_be_bytes())
+                .finalize();
+            key.0
+                .verify(Pkcs1v15Sign::new::<Sha256>(), &digest, signature)
+                .context("invalid login signature")?;
+        } else {
+            let token = self.key.decrypt_blinded(
+                &mut OsRng,
+                Pkcs1v15Encrypt,
+                <&[u8]>::decode(&mut body)?,
+            )?;
+            ensure!(
+                bool::from(token.as_slice().ct_eq(&verify_token)),
+                "invalid login response"
+            );
+        }
+        ensure!(body.is_empty(), "unexpected login data");
         let secret: [u8; 16] = secret
             .try_into()
             .map_err(|_| anyhow::anyhow!("invalid session key"))?;
@@ -94,8 +151,7 @@ impl Online {
             .chain_update(secret)
             .chain_update(&self.public_key)
             .finalize();
-        let server_id = BigInt::from_signed_bytes_be(&digest).to_str_radix(16);
-        self.authenticate(username, &server_id).await
+        Ok(BigInt::from_signed_bytes_be(&digest).to_str_radix(16))
     }
 
     pub async fn authenticate(&self, username: &str, server_id: &str) -> Result<Profile> {
@@ -121,29 +177,100 @@ impl Online {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn online_login_requires_an_encryption_response() {
+    /// Answers the challenge like a client would. The session server is never
+    /// reached: a correct answer ends in encryption and then a closed socket.
+    async fn answer(
+        challenge: Challenge<'_>,
+        signer: Option<&RsaPrivateKey>,
+        honest: bool,
+    ) -> bool {
         let auth = Online::new().unwrap();
         let (server, mut client) = tokio::io::duplex(1024);
         let (mut reader, mut writer) = tokio::io::split(server);
         let mut inbound = PacketDecoder::new();
         let mut outbound = PacketEncoder::new();
-        let verify = auth.verify(
-            "Tester",
-            &mut reader,
-            &mut writer,
-            &mut inbound,
-            &mut outbound,
-        );
-        let inspect = async move {
+        let server = async {
+            let respond = auth.exchange(
+                challenge,
+                &mut reader,
+                &mut writer,
+                &mut inbound,
+                &mut outbound,
+            );
+            respond.await.is_ok()
+        };
+        let client = async move {
             let mut decoder = PacketDecoder::new();
             let frame = read_packet(&mut client, &mut decoder).await.unwrap();
-            let challenge = frame.decode::<LoginHelloS2c<'_>>().unwrap();
-            assert!(challenge.server_id.0.is_empty());
-            assert!(!challenge.public_key.is_empty());
-            assert_eq!(challenge.verify_token.len(), 16);
+            assert_eq!(frame.id, 1);
+            let mut body = frame.body.as_ref();
+            assert_eq!(<&str>::decode(&mut body).unwrap(), "");
+            let key = <&[u8]>::decode(&mut body).unwrap();
+            let key = RsaPublicKey::from_public_key_der(key).unwrap();
+            let mut token = <&[u8]>::decode(&mut body).unwrap().to_vec();
+            assert_eq!(token.len(), 16);
+            assert_eq!(
+                body,
+                if challenge.asks_to_authenticate {
+                    &[1][..]
+                } else {
+                    &[]
+                }
+            );
+            if !honest {
+                token[0] ^= 1;
+            }
+            let encrypt = |data: &[u8]| key.encrypt(&mut OsRng, Pkcs1v15Encrypt, data).unwrap();
+            send(&mut client, &mut PacketEncoder::new(), 1, |out| {
+                encrypt(&[7; 16]).as_slice().encode(&mut *out)?;
+                if challenge.may_be_signed {
+                    signer.is_none().encode(&mut *out)?;
+                }
+                let Some(signer) = signer else {
+                    return encrypt(&token).as_slice().encode(out);
+                };
+                5i64.encode(&mut *out)?;
+                let digest = Sha256::new()
+                    .chain_update(&token)
+                    .chain_update(5i64.to_be_bytes())
+                    .finalize();
+                let signature = signer.sign(Pkcs1v15Sign::new::<Sha256>(), &digest)?;
+                signature.as_slice().encode(out)
+            })
+            .await
+            .unwrap();
         };
-        let (result, ()) = tokio::join!(verify, inspect);
-        assert!(result.is_err());
+        tokio::join!(server, client).0
+    }
+
+    #[tokio::test]
+    async fn online_login_checks_the_encrypted_token() {
+        for asks_to_authenticate in [false, true] {
+            let challenge = Challenge {
+                asks_to_authenticate,
+                ..Challenge::default()
+            };
+            assert!(answer(challenge, None, true).await);
+            assert!(!answer(challenge, None, false).await);
+        }
+    }
+
+    #[tokio::test]
+    async fn online_login_checks_the_signed_token() {
+        let signer = RsaPrivateKey::new(&mut OsRng, 1024).unwrap();
+        let key = PlayerKey(RsaPublicKey::from(&signer));
+        let challenge = Challenge {
+            may_be_signed: true,
+            key: Some(&key),
+            ..Challenge::default()
+        };
+        assert!(answer(challenge, Some(&signer), true).await);
+        assert!(!answer(challenge, Some(&signer), false).await);
+        assert!(answer(challenge, None, true).await);
+        let unknown = Challenge {
+            key: None,
+            ..challenge
+        };
+        assert!(!answer(unknown, Some(&signer), true).await);
     }
 }

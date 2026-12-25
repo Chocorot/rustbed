@@ -14,7 +14,7 @@ use super::super::{
     auth::{Online, Profile},
     read_packet, send,
 };
-use super::ids::{login_in, login_out};
+use super::table::Table;
 
 const SERVER_NAME: &str = "server";
 const SPKI_PREFIX: [u8; 12] = [
@@ -113,7 +113,9 @@ fn encrypt(cipher: &mut Encryptor<Aes128>, bytes: &mut [u8]) {
     }
 }
 
-pub(in crate::net) async fn login(
+/// The key exchange that replaced the RSA login in 26.4.
+pub(super) async fn login(
+    table: &Table,
     online: &Online,
     username: &str,
     reader: &mut Reader<impl AsyncRead + Unpin>,
@@ -130,7 +132,7 @@ pub(in crate::net) async fn login(
     let mut server_key = SPKI_PREFIX.to_vec();
     server_key.extend_from_slice(public.as_ref());
     let salt: i64 = rand::random();
-    send(writer, encoder, login_out::KEY, |out| {
+    send(writer, encoder, 1, |out| {
         salt.encode(&mut *out)?;
         SERVER_NAME.encode(&mut *out)?;
         server_key.as_slice().encode(&mut *out)?;
@@ -139,10 +141,7 @@ pub(in crate::net) async fn login(
     .await?;
 
     let response = read_packet(reader, decoder).await?;
-    ensure!(
-        response.id == login_in::KEY,
-        "expected Minecraft key exchange"
-    );
+    ensure!(response.id == 1, "expected Minecraft key exchange");
     let mut body = response.body.as_ref();
     let client_key = <&[u8]>::decode(&mut body)?;
     let signature = <[u8; 32]>::decode(&mut body)?;
@@ -153,18 +152,23 @@ pub(in crate::net) async fn login(
         .ok_or_else(|| anyhow!("invalid Minecraft public key"))?;
     let peer = agreement::UnparsedPublicKey::new(&agreement::X25519, peer);
     let keys = agreement::agree_ephemeral(private, &peer, |secret| {
-        session_keys(secret, salt, username, &server_key, client_key, &signature)
+        session_keys(
+            table.protocol,
+            secret,
+            salt,
+            username,
+            &server_key,
+            client_key,
+            &signature,
+        )
     })
     .map_err(|_| anyhow!("invalid Minecraft public key"))??;
 
     let profile = online.authenticate(username, &keys.session_id).await?;
-    send(writer, encoder, login_out::APPLY_OPTIONS, |out| {
-        1u8.encode(out)
-    })
-    .await?;
+    send(writer, encoder, 6, |out| 1u8.encode(out)).await?;
     let ack = read_packet(reader, decoder).await?;
     ensure!(
-        ack.id == login_in::OPTIONS_APPLIED && ack.body.is_empty(),
+        ack.id == 5 && ack.body.is_empty(),
         "expected encryption acknowledgement"
     );
 
@@ -196,6 +200,7 @@ impl hkdf::KeyType for Length {
 }
 
 fn session_keys(
+    protocol: i32,
     secret: &[u8],
     salt: i64,
     name: &str,
@@ -203,7 +208,6 @@ fn session_keys(
     client: &[u8],
     proof: &[u8; 32],
 ) -> Result<Session> {
-    let protocol = super::PROTOCOL;
     let salt_bytes = salt.to_be_bytes();
     let material: Vec<_> = [salt, SESSION_SALT[0], SESSION_SALT[1], SESSION_SALT[2]]
         .into_iter()
@@ -309,7 +313,7 @@ mod tests {
         let proof: [u8; 32] =
             hex("051fbb9f6016882d4de1f0113a102ae89d1b8c22094e886e3b8fb85173646fd3");
         let salt = 0x0123_4567_89ab_cdef;
-        let keys = session_keys(&secret, salt, "Alpha", &server, &client, &proof).unwrap();
+        let keys = session_keys(779, &secret, salt, "Alpha", &server, &client, &proof).unwrap();
         assert_eq!(keys.session_id, "LQV5FT6SU20TR1RFVPR5AK683VOEL8C29CORBNKO");
         assert_eq!(keys.outbound_key, hex("cfb5fd8719eb06916c4390806bbc542d"));
         assert_eq!(keys.inbound_key, hex("2a91b25ef1cd5c387ca82ba771a6a484"));
@@ -318,8 +322,8 @@ mod tests {
 
         let mut forged = proof;
         forged[0] ^= 1;
-        assert!(session_keys(&secret, salt, "Alpha", &server, &client, &forged).is_err());
-        assert!(session_keys(&secret, salt, "Mallory", &server, &client, &proof).is_err());
+        assert!(session_keys(779, &secret, salt, "Alpha", &server, &client, &forged).is_err());
+        assert!(session_keys(779, &secret, salt, "Mallory", &server, &client, &proof).is_err());
     }
 
     #[tokio::test]

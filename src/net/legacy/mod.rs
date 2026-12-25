@@ -15,7 +15,7 @@ use valence::protocol::{Bounded, Decode, Encode, FixedBitSet, Packet, PacketEnco
 
 pub(super) mod entities;
 pub(super) mod inventory;
-mod world;
+pub(super) mod world;
 
 use super::{received, write};
 
@@ -207,7 +207,7 @@ impl Play {
                     emit!(packet);
                 }
             }
-            0x14 => tab_complete(<&str>::decode(&mut body)?, encoder)?,
+            0x14 => tab_complete(<&str>::decode(&mut body)?, 0x3a, encoder)?,
             0x15 => {
                 let locale = <Bounded<&str, 16>>::decode(&mut body)?.0;
                 let view_distance = i8::decode(&mut body)?.clamp(2, 8) as u8;
@@ -423,7 +423,7 @@ fn copy(encoder: &mut PacketEncoder, id: i32, frame: &PacketFrame) -> Result<()>
     })
 }
 
-fn tab_complete(text: &str, encoder: &mut PacketEncoder) -> Result<()> {
+pub(super) fn tab_complete(text: &str, id: i32, encoder: &mut PacketEncoder) -> Result<()> {
     let matching: Vec<_> = if let Some(mode) = text.strip_prefix("/play ") {
         crate::arena::Mode::ALL
             .into_iter()
@@ -436,7 +436,7 @@ fn tab_complete(text: &str, encoder: &mut PacketEncoder) -> Result<()> {
             .filter(|name| name.starts_with(text))
             .collect()
     };
-    write(encoder, 0x3a, |out| {
+    write(encoder, id, |out| {
         VarInt(matching.len() as i32).encode(&mut *out)?;
         for name in matching {
             name.encode(&mut *out)?;

@@ -49,7 +49,9 @@ impl Entity {
 impl Entities {
     pub fn clientbound(&mut self, frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
         match frame.id {
-            PlayerListS2c::ID => player_list(frame.decode::<PlayerListS2c<'_>>()?, encoder)?,
+            PlayerListS2c::ID => {
+                player_list(frame.decode::<PlayerListS2c<'_>>()?, 0x38, false, encoder)?
+            }
             PlayerRemoveS2c::ID => {
                 let packet = frame.decode::<PlayerRemoveS2c<'_>>()?;
                 write(encoder, 0x38, |out| {
@@ -323,7 +325,14 @@ pub(in crate::net) fn skip(kind: i32, source: &mut &[u8]) -> Result<bool> {
     Ok(true)
 }
 
-fn player_list(packet: PlayerListS2c<'_>, encoder: &mut PacketEncoder) -> Result<()> {
+/// Writes the player list as it was until 1.19.2. The last two of those
+/// releases also expect a chat key, which Skyforge never sends.
+pub(in crate::net) fn player_list(
+    packet: PlayerListS2c<'_>,
+    id: i32,
+    chat_key: bool,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
     let actions = packet.actions;
     for (enabled, action) in [
         (actions.add_player(), 0),
@@ -334,7 +343,7 @@ fn player_list(packet: PlayerListS2c<'_>, encoder: &mut PacketEncoder) -> Result
         if !enabled {
             continue;
         }
-        write(encoder, 0x38, |out| {
+        write(encoder, id, |out| {
             VarInt(action).encode(&mut *out)?;
             VarInt(packet.entries.len() as i32).encode(&mut *out)?;
             for entry in packet.entries.iter() {
@@ -346,6 +355,9 @@ fn player_list(packet: PlayerListS2c<'_>, encoder: &mut PacketEncoder) -> Result
                         VarInt(entry.game_mode as i32).encode(&mut *out)?;
                         VarInt(entry.ping).encode(&mut *out)?;
                         entry.display_name.encode(&mut *out)?;
+                        if chat_key {
+                            false.encode(&mut *out)?;
+                        }
                     }
                     1 => VarInt(entry.game_mode as i32).encode(&mut *out)?,
                     2 => VarInt(entry.ping).encode(&mut *out)?,

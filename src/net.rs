@@ -25,29 +25,114 @@ use valence::protocol::{
 use valence::{CompressionThreshold, PROTOCOL_VERSION};
 
 mod auth;
-mod latest;
 mod legacy;
 mod palette;
+mod versions;
 
 const LEGACY_PROTOCOL: i32 = 47;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
 const PACKET_QUEUE: usize = 128;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// How to talk to a client. The game itself speaks 1.20.1.
+#[derive(Clone, Copy)]
 enum Version {
     Legacy,
     Modern,
-    Latest,
+    Translated(&'static versions::Table),
 }
 
 impl Version {
-    fn from_protocol(protocol: i32) -> Option<Self> {
+    /// Development servers also accept releases that are still being tested.
+    fn from_protocol(protocol: i32, development: bool) -> Option<Self> {
         match protocol {
             LEGACY_PROTOCOL => Some(Self::Legacy),
             PROTOCOL_VERSION => Some(Self::Modern),
-            latest::PROTOCOL => Some(Self::Latest),
-            _ => None,
+            _ => versions::Table::find(protocol)
+                .filter(|table| development || table.verified())
+                .map(Self::Translated),
         }
+    }
+}
+
+/// The supported releases, as shown to players, with neighbors joined into ranges.
+pub fn releases() -> String {
+    let mut known = vec![
+        (LEGACY_PROTOCOL, "1.8", "1.8.9", true),
+        (PROTOCOL_VERSION, "1.20", "1.20.1", true),
+    ];
+    known.extend(versions::Table::all().iter().map(|table| {
+        let [first, .., last] = table.releases else {
+            return (
+                table.protocol,
+                table.releases[0],
+                table.releases[0],
+                table.verified(),
+            );
+        };
+        (table.protocol, *first, *last, table.verified())
+    }));
+    known.sort_unstable_by_key(|entry| entry.0);
+    let ranges = known.split(|(.., supported)| !supported);
+    let names: Vec<_> = ranges
+        .filter_map(|range| {
+            let (first, last) = (range.first()?.1, range.last()?.2);
+            Some(if first == last {
+                first.to_owned()
+            } else {
+                format!("{first}–{last}")
+            })
+        })
+        .collect();
+    names.join(", ")
+}
+
+/// Both sides of a client connection.
+enum Session {
+    Legacy(legacy::Play),
+    Modern,
+    Translated(versions::Play),
+}
+
+impl Session {
+    fn new(version: Version, online: bool) -> Self {
+        match version {
+            Version::Legacy => Self::Legacy(legacy::Play::default()),
+            Version::Modern => Self::Modern,
+            Version::Translated(table) => Self::Translated(versions::Play::new(table, online)),
+        }
+    }
+
+    fn serverbound(
+        &mut self,
+        packet: PacketFrame,
+        encoder: &mut PacketEncoder,
+    ) -> Result<Vec<ReceivedPacket>> {
+        match self {
+            Self::Legacy(play) => play.serverbound(packet, encoder),
+            Self::Modern => Ok(vec![to_received(packet)]),
+            Self::Translated(play) => play.serverbound(packet, encoder),
+        }
+    }
+
+    fn clientbound(
+        &mut self,
+        batch: BytesMut,
+        internal: &mut PacketDecoder,
+        encoder: &mut PacketEncoder,
+    ) -> Result<()> {
+        if let Self::Modern = self {
+            encoder.append_bytes(&batch);
+            return Ok(());
+        }
+        internal.queue_bytes(batch);
+        while let Some(packet) = internal.try_next_packet()? {
+            match self {
+                Self::Legacy(play) => play.clientbound(packet, encoder)?,
+                Self::Translated(play) => play.clientbound(packet, encoder)?,
+                Self::Modern => {}
+            }
+        }
+        Ok(())
     }
 }
 
@@ -55,10 +140,11 @@ pub struct Network {
     address: SocketAddr,
     listener: Mutex<Option<std::net::TcpListener>>,
     auth: Option<auth::Online>,
+    development: bool,
 }
 
 impl Network {
-    pub fn bind(address: SocketAddr) -> Result<Self> {
+    pub fn bind(address: SocketAddr, development: bool) -> Result<Self> {
         let listener = std::net::TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
         let auth = (!address.ip().is_loopback())
@@ -68,6 +154,7 @@ impl Network {
             address,
             listener: Mutex::new(Some(listener)),
             auth,
+            development,
         })
     }
 }
@@ -95,6 +182,7 @@ impl Plugin for Network {
             active: Mutex::new(HashSet::new()),
             auth: self.auth.clone(),
             compression: app.world().resource::<Server>().compression_threshold(),
+            development: self.development,
         });
         let address = self.address;
         runtime.spawn(async move {
@@ -128,6 +216,7 @@ struct Listener {
     active: Mutex<HashSet<Uuid>>,
     auth: Option<auth::Online>,
     compression: CompressionThreshold,
+    development: bool,
 }
 
 struct ActivePlayer {
@@ -165,8 +254,8 @@ async fn connect(
 ) -> Result<()> {
     stream.set_nodelay(true)?;
     let (reader, writer) = stream.into_split();
-    let mut reader = latest::secure::Reader::new(reader);
-    let mut writer = latest::secure::Writer::new(writer);
+    let mut reader = versions::secure::Reader::new(reader);
+    let mut writer = versions::secure::Writer::new(writer);
     let mut decoder = PacketDecoder::new();
     let mut encoder = PacketEncoder::new();
     let session = timeout(HANDSHAKE_TIMEOUT, async {
@@ -190,32 +279,30 @@ async fn connect(
             .await?;
             return Ok(None);
         }
-        let Some(version) = Version::from_protocol(protocol) else {
+        let Some(version) = Version::from_protocol(protocol, server.development) else {
             disconnect(
                 &mut writer,
                 &mut encoder,
-                "Supported Java versions: 1.8.x, 1.20–1.20.1, and 26.4.1.",
+                &format!("Skyforge supports Minecraft Java {}.", releases()),
             )
             .await?;
             return Ok(None);
         };
         let frame = read_packet(&mut reader, &mut decoder).await?;
-        let name = if version == Version::Legacy {
-            ensure!(frame.id == 0, "expected login start");
-            let mut body = frame.body.as_ref();
-            let name = <Bounded<&str, 16>>::decode(&mut body)?.0;
-            ensure!(body.is_empty(), "unexpected legacy login data");
-            name
-        } else if version == Version::Latest {
-            ensure!(frame.id == 0, "expected login start");
-            let mut body = frame.body.as_ref();
-            let name = <Bounded<&str, 16>>::decode(&mut body)?.0;
-            Uuid::decode(&mut body)?;
-            ensure!(body.is_empty(), "unexpected login data");
-            name
-        } else {
-            frame.decode::<LoginHelloC2s<'_>>()?.username.0
+        ensure!(frame.id == 0, "expected login start");
+        let start = match version {
+            Version::Legacy => {
+                let mut body = frame.body.as_ref();
+                let name = <Bounded<&str, 16>>::decode(&mut body)?.0;
+                ensure!(body.is_empty(), "unexpected legacy login data");
+                versions::login::Start::named(name)
+            }
+            Version::Modern => {
+                versions::login::Start::named(frame.decode::<LoginHelloC2s<'_>>()?.username.0)
+            }
+            Version::Translated(table) => versions::login::start(table, &frame.body)?,
         };
+        let name = start.name;
         if name.is_empty()
             || !name
                 .bytes()
@@ -228,11 +315,13 @@ async fn connect(
             disconnect(&mut writer, &mut encoder, "Skyforge is full.").await?;
             return Ok(None);
         };
-        let profile = match &server.auth {
-            Some(auth) if version == Version::Latest => {
-                latest::secure::login(
+        let profile = match (&server.auth, version) {
+            (None, _) => auth::Profile::offline(name),
+            (Some(auth), Version::Translated(table)) => {
+                versions::login::verify(
+                    table,
                     auth,
-                    name,
+                    &start,
                     &mut reader,
                     &mut writer,
                     &mut decoder,
@@ -240,11 +329,17 @@ async fn connect(
                 )
                 .await?
             }
-            Some(auth) => {
-                auth.verify(name, &mut reader, &mut writer, &mut decoder, &mut encoder)
-                    .await?
+            (Some(auth), _) => {
+                auth.verify(
+                    name,
+                    auth::Challenge::default(),
+                    &mut reader,
+                    &mut writer,
+                    &mut decoder,
+                    &mut encoder,
+                )
+                .await?
             }
-            None => auth::Profile::offline(name),
         };
         let fresh = server.active.lock().unwrap().insert(profile.id);
         if !fresh {
@@ -262,7 +357,11 @@ async fn connect(
             _permit: permit,
         };
 
-        if version != Version::Latest && server.compression.0 >= 0 {
+        let compresses = match version {
+            Version::Translated(table) => versions::login::compresses(table),
+            _ => true,
+        };
+        if compresses && server.compression.0 >= 0 {
             send(&mut writer, &mut encoder, 3, |out| {
                 VarInt(server.compression.0).encode(out)
             })
@@ -270,17 +369,20 @@ async fn connect(
             encoder.set_compression(server.compression);
             decoder.set_compression(server.compression);
         }
-        if version == Version::Latest {
-            latest::config::finish_login(
+        let mut settings = None;
+        if let Version::Translated(table) = version {
+            settings = versions::login::finish(
+                table,
                 &profile,
                 &mut reader,
                 &mut writer,
                 &mut decoder,
                 &mut encoder,
             )
-            .await?;
-            latest::config::configure(&mut reader, &mut writer, &mut decoder, &mut encoder).await?;
-        } else if version == Version::Legacy {
+            .await?
+            .map(|body| versions::settings(table, &body))
+            .transpose()?;
+        } else if let Version::Legacy = version {
             send(&mut writer, &mut encoder, 2, |mut out| {
                 profile.id.to_string().encode(&mut out)?;
                 name.encode(out)
@@ -304,13 +406,13 @@ async fn connect(
             })?;
             writer.write_all(&encoder.take()).await?;
         }
-        Ok::<_, anyhow::Error>(Some((version, profile, active)))
+        Ok::<_, anyhow::Error>(Some((version, profile, settings, active)))
     })
     .await
     .context("login timed out")??;
 
     drop(pending);
-    let Some((version, profile, _active)) = session else {
+    let Some((version, profile, settings, _active)) = session else {
         return Ok(());
     };
     let (to_game, from_socket) = mpsc::channel(PACKET_QUEUE);
@@ -333,20 +435,18 @@ async fn connect(
         .await
         .map_err(|_| anyhow!("game stopped"))?;
 
-    let mut legacy = legacy::Play::default();
-    let mut latest = latest::Play::new(server.auth.is_some());
+    if let Some(settings) = settings {
+        to_game
+            .try_send(settings)
+            .map_err(|_| anyhow!("game stopped"))?;
+    }
+    let mut session = Session::new(version, server.auth.is_some());
     let mut internal = PacketDecoder::new();
     internal.set_compression(server.compression);
     loop {
         tokio::select! {
             received = read_packet(&mut reader, &mut decoder) => {
-                let packet = received?;
-                let packets = match version {
-                    Version::Legacy => legacy.serverbound(packet, &mut encoder)?,
-                    Version::Latest => latest.serverbound(packet, &mut encoder)?,
-                    Version::Modern => vec![to_received(packet)],
-                };
-                for packet in packets {
+                for packet in session.serverbound(received?, &mut encoder)? {
                     to_game.try_send(packet).map_err(|_| anyhow!("incoming packet queue is full or closed"))?;
                 }
                 let reply = encoder.take();
@@ -354,20 +454,8 @@ async fn connect(
             }
             batch = from_game.recv() => {
                 let Some(batch) = batch else { break };
-                let bytes = if version != Version::Modern {
-                    internal.queue_bytes(batch);
-                    while let Some(packet) = internal.try_next_packet()? {
-                        match version {
-                            Version::Legacy => legacy.clientbound(packet, &mut encoder)?,
-                            Version::Latest => latest.clientbound(packet, &mut encoder)?,
-                            Version::Modern => unreachable!(),
-                        }
-                    }
-                    encoder.take()
-                } else {
-                    encoder.append_bytes(&batch);
-                    encoder.take()
-                };
+                session.clientbound(batch, &mut internal, &mut encoder)?;
+                let bytes = encoder.take();
                 timeout(HANDSHAKE_TIMEOUT, writer.write_all(&bytes)).await??;
             }
             else => break,
@@ -450,14 +538,14 @@ async fn status(
         request.id == 0 && request.body.is_empty(),
         "expected status request"
     );
-    let protocol = if Version::from_protocol(protocol).is_some() {
+    let protocol = if Version::from_protocol(protocol, server.development).is_some() {
         protocol
     } else {
-        latest::PROTOCOL
+        versions::Table::newest().protocol
     };
     let online = server.active.lock().unwrap().len();
     let response = json!({
-        "version": { "name": "Skyforge 1.8.x / 1.20.1 / 26.4.1", "protocol": protocol },
+        "version": { "name": format!("Skyforge {}", releases()), "protocol": protocol },
         "players": { "max": crate::game::MAX_PLAYERS, "online": online, "sample": [] },
         "description": { "text": "Skyforge | Island Bed Wars" }
     })
