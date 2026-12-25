@@ -76,7 +76,10 @@ For releases newer than the ones above.
    full match on the new release with the real client. A script that only speaks
    the protocol does not replace it: it does not forget its position and items
    at a respawn, predict the result of a click or a placed block, draw anything,
-   or play sounds, and bugs in all of these have passed one.
+   or play sounds, and bugs in all of these have passed one. For example, clients
+   draw a chunk only when all eight chunks around it are loaded, and since 1.18
+   they hide the players in it too. The packets were right, yet 1.8 players saw
+   others whom newer clients did not.
 6. Add its protocol number to `VERIFIED` in `src/net/versions/table.rs`, and
    update the release range in this file. A server without `RUSTBED_DEV=1` only
    accepts releases from the tables once they are in that list. `RUSTBED_DEV=1`

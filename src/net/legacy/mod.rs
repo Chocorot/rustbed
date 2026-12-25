@@ -217,7 +217,7 @@ impl Play {
             0x14 => tab_complete(<&str>::decode(&mut body)?, 0x3a, encoder)?,
             0x15 => {
                 let locale = <Bounded<&str, 16>>::decode(&mut body)?.0;
-                let view_distance = i8::decode(&mut body)?.clamp(2, 8) as u8;
+                let view_distance = i8::decode(&mut body)?.clamp(2, crate::arena::MAX_VIEW) as u8;
                 let chat_mode = match u8::decode(&mut body)? {
                     0 => ChatMode::Enabled,
                     1 => ChatMode::CommandsOnly,

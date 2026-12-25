@@ -782,7 +782,7 @@ pub(super) fn settings(table: &Table, mut body: &[u8]) -> Result<ReceivedPacket>
     let body = &mut body;
     received(&ClientSettingsC2s {
         locale: <Bounded<&str, 16>>::decode(body)?.0,
-        view_distance: i8::decode(body)?.clamp(2, 8) as u8,
+        view_distance: i8::decode(body)?.clamp(2, crate::arena::MAX_VIEW) as u8,
         chat_mode: ChatMode::decode(body)?,
         chat_colors: bool::decode(body)?,
         displayed_skin_parts: DisplayedSkinParts::decode(body)?,

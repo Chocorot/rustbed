@@ -889,3 +889,24 @@ fn a_match_starts_and_ends_with_a_sound() {
     assert_eq!(heard(&mut first), ["entity.player.levelup"]);
     assert_eq!(heard(&mut second), [""; 0]);
 }
+
+#[test]
+fn every_chunk_that_players_reach_is_surrounded_by_chunks() {
+    let mut app = setup(true);
+    tick(&mut app, 1);
+    for mode in Mode::ALL {
+        let layer = arena_layer(&app, mode);
+        for x in (-80..=80).step_by(8) {
+            for z in (-80..=80).step_by(8) {
+                if !arena::buildable(BlockPos::new(x, 65, z)) {
+                    continue;
+                }
+                let middle = ChunkPos::from(BlockPos::new(x, 65, z));
+                for (dx, dz) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (dx, dz))) {
+                    let near = ChunkPos::new(middle.x + dx, middle.z + dz);
+                    assert!(layer.chunk(near).is_some(), "{mode:?}: no {near:?}");
+                }
+            }
+        }
+    }
+}

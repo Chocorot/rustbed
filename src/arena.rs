@@ -4,6 +4,14 @@ use valence::prelude::*;
 pub const FLOOR: i32 = 64;
 pub const VOID_HEIGHT: f64 = 45.0;
 pub const LOBBY: [f64; 3] = [0.5, 65.0, 4.5];
+/// How far from the middle players can build.
+const REACH: i32 = 73;
+/// Clients draw a chunk only once they have all eight chunks around it, and from
+/// 1.18 on they do not draw players in other chunks either. So there is an empty
+/// chunk around everything that players can reach.
+const ARENA_CHUNKS: i32 = REACH / 16 + 2;
+/// The view distance that shows an arena from one end to the other.
+pub const MAX_VIEW: i8 = 2 * ARENA_CHUNKS as i8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -193,7 +201,7 @@ pub fn setup(
         );
     }
     let arenas = Mode::ALL.map(|mode| {
-        let mut layer = new_layer(5);
+        let mut layer = new_layer(ARENA_CHUNKS);
         island(&mut layer.chunk, 0, 0, 13, BlockState::STONE_BRICKS);
         for (pos, item, _, _) in neutral_generators(mode) {
             let (radius, surface) = if item == ItemKind::Diamond {
@@ -306,5 +314,5 @@ pub fn feet(pos: BlockPos) -> DVec3 {
 }
 
 pub fn buildable(pos: BlockPos) -> bool {
-    (-73..=73).contains(&pos.x) && (-73..=73).contains(&pos.z) && (58..=82).contains(&pos.y)
+    pos.x.abs() <= REACH && pos.z.abs() <= REACH && (58..=82).contains(&pos.y)
 }
