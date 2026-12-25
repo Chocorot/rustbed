@@ -3,7 +3,11 @@ use valence::prelude::*;
 use valence::protocol::packets::play::{ChunkDataS2c, ChunkDeltaUpdateS2c};
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt};
 
-use super::super::{palette::Palette, versions::OLDEST, write};
+use super::super::{
+    palette::Palette,
+    versions::{block_entities, OLDEST, V1_8},
+    write,
+};
 
 const SECTION_BLOCKS: usize = 4096;
 const LIGHT_BYTES: usize = 2048;
@@ -43,6 +47,7 @@ pub(super) fn chunk(packet: ChunkDataS2c<'_>, encoder: &mut PacketEncoder) -> Re
     let mut buffer = Vec::new();
     let mut mask = 0u16;
     let mut section = MODERN_OVERWORLD_MIN_SECTION;
+    let mut palettes = Vec::new();
     while !body.is_empty() {
         let count = u16::decode(&mut body)?;
         let blocks = Palette::read(&mut body, 8, SECTION_BLOCKS)?;
@@ -61,6 +66,7 @@ pub(super) fn chunk(packet: ChunkDataS2c<'_>, encoder: &mut PacketEncoder) -> Re
             }
         }
         section += 1;
+        palettes.push(blocks);
     }
 
     // A zero section mask with ground-up set is treated as a chunk unload in 1.8.
@@ -78,7 +84,14 @@ pub(super) fn chunk(packet: ChunkDataS2c<'_>, encoder: &mut PacketEncoder) -> Re
         true.encode(&mut *out)?;
         mask.encode(&mut *out)?;
         buffer.as_slice().encode(out)
-    })
+    })?;
+    let states: Vec<_> = palettes.iter().collect();
+    for found in block_entities::find(&packet, &states)? {
+        if (0..256).contains(&found.position.y) {
+            block_entities::send_old(V1_8, &found, encoder)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn unload(x: i32, z: i32, encoder: &mut PacketEncoder) -> Result<()> {

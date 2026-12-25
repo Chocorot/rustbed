@@ -478,8 +478,8 @@ nether_gold_ore nether_quartz_ore; ancient_debris netherrack; netherite_block co
 coal_block black_wool; crying_obsidian obsidian; respawn_anchor obsidian
 lodestone chiseled_stone_bricks; target hay_block; hay_block yellow_wool
 bone_block quartz_pillar; quartz_pillar quartz_block; dried_kelp_block green_wool
-amethyst_block purpur_block; budding_amethyst amethyst_block; calibrated_sculk_sensor cyan_wool
-sculk black_wool; sculk_catalyst black_wool; sculk_shrieker black_wool; sculk_sensor cyan_wool
+amethyst_block purpur_block; budding_amethyst amethyst_block; calibrated_sculk_sensor sculk_sensor stone_brick_slab
+sculk black_wool; sculk_catalyst black_wool; sculk_shrieker nether_brick_slab black_wool; sculk_sensor stone_brick_slab cyan_wool
 sculk_vein air; copper_ore iron_ore; raw_iron_block iron_block; raw_gold_block gold_block
 raw_copper_block orange_terracotta; copper_block orange_terracotta
 exposed_copper light_gray_terracotta; weathered_copper cyan_terracotta
@@ -493,7 +493,7 @@ cartography_table crafting_table; fletching_table crafting_table
 smithing_table crafting_table; loom crafting_table; composter cauldron; lectern bookshelf
 chiseled_bookshelf bookshelf; decorated_pot flower_pot; suspicious_sand sand
 suspicious_gravel gravel; grindstone stone_slab; stonecutter stone_slab; bell gold_block
-conduit sea_lantern; campfire netherrack; soul_campfire campfire; soul_fire fire
+conduit sea_lantern; campfire nether_brick_slab netherrack; soul_campfire campfire; soul_fire fire
 soul_torch torch; soul_wall_torch wall_torch; soul_lantern lantern; lantern torch
 chain iron_bars; scaffolding ladder; observer dispenser; chain_command_block command_block
 repeating_command_block command_block; jigsaw command_block; end_gateway end_portal
@@ -598,6 +598,9 @@ def candidates(name, empty):
             found.append(other if other.startswith("glass") else f"{color}_{other}")
         if kind == "bed":
             found += ["red_bed"]
+        if kind in ("banner", "wall_banner"):
+            # One block until 1.13, whose color is in the block entity.
+            found.append(f"white_{kind}")
     if name == "shulker_box":
         found.append("purple_wool")
     if name == "candle_cake" or kind == "candle_cake":

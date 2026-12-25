@@ -11,6 +11,7 @@ use valence::protocol::{Bounded, Decode, Encode, Packet, PacketEncoder, VarInt};
 
 use super::{legacy, received};
 
+pub(super) mod block_entities;
 mod config;
 pub(super) mod entities;
 mod fx;
@@ -28,7 +29,7 @@ pub(super) mod windows;
 mod world;
 
 use table::*;
-pub(super) use table::{Table, OLDEST};
+pub(super) use table::{Table, OLDEST, V1_8};
 use tables::{In, Out};
 
 /// Translates between the game, which speaks 1.20.1, and one client.
@@ -205,7 +206,7 @@ impl Play {
                 let entity_id = VarInt::decode(&mut body)?;
                 let mut action = VarInt::decode(&mut body)?.0;
                 if protocol >= V1_21_6 {
-                    action += 2; // Sneaking left this list.
+                    action = action.saturating_add(2); // Sneaking left this list.
                 }
                 let action = match action {
                     0 | 1 => {
@@ -621,6 +622,10 @@ pub(super) fn settings(table: &Table, mut body: &[u8]) -> Result<ReceivedPacket>
     })
 }
 
+/// The numbers of `brigadier:string`'s other two kinds since 26.4.
+const QUOTED_STRING: i32 = 42;
+const GREEDY_STRING: i32 = 20;
+
 /// Writes the command tree, with every argument as a string: Rustbed's commands
 /// take words, and the other parsers are numbered differently by each release.
 fn commands(table: &Table, packet: CommandTreeS2c, out: &mut Vec<u8>) -> Result<()> {
@@ -649,20 +654,36 @@ fn commands(table: &Table, packet: CommandTreeS2c, out: &mut Vec<u8>) -> Result<
             NodeData::Literal { name } => name.encode(&mut *out)?,
             NodeData::Argument { name, parser, .. } => {
                 name.encode(&mut *out)?;
+                let words = match parser {
+                    Parser::String(StringArg::QuotablePhrase) => 1,
+                    Parser::String(StringArg::GreedyPhrase) => 2,
+                    _ => 0, // A single word.
+                };
                 if table.protocol < V1_19 {
                     "brigadier:string".encode(&mut *out)?;
+                } else if table.protocol >= V26_4 && words != 0 {
+                    // 26.4 split the string argument into one type for each kind.
+                    VarInt(if words == 1 {
+                        QUOTED_STRING
+                    } else {
+                        GREEDY_STRING
+                    })
+                    .encode(&mut *out)?;
                 } else {
                     VarInt(table.string_parser).encode(&mut *out)?;
                 }
                 if table.protocol < V26_4 {
-                    let words = match parser {
-                        Parser::String(StringArg::QuotablePhrase) => 1,
-                        Parser::String(StringArg::GreedyPhrase) => 2,
-                        _ => 0, // A single word.
-                    };
                     VarInt(words).encode(&mut *out)?;
                 }
-                if let Some(suggestion) = suggestion {
+                if let Some(suggestion) = suggestion.filter(|_| table.protocol >= V26_4) {
+                    // 26.4 numbers them, and lost the recipe and biome lists.
+                    VarInt(match suggestion {
+                        Suggestion::AvailableSounds => 1,
+                        Suggestion::SummonableEntities => 2,
+                        _ => 0, // Ask the server.
+                    })
+                    .encode(&mut *out)?;
+                } else if let Some(suggestion) = suggestion {
                     match suggestion {
                         Suggestion::AskServer => "minecraft:ask_server",
                         Suggestion::AllRecipes => "minecraft:all_recipes",

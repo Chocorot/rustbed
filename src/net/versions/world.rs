@@ -3,11 +3,11 @@ use std::borrow::Cow;
 use anyhow::{ensure, Result};
 use valence::nbt::{Compound, Value};
 use valence::prelude::*;
-use valence::protocol::packets::play::chunk_data_s2c::ChunkDataBlockEntity;
 use valence::protocol::packets::play::{ChunkDataS2c, ChunkDeltaUpdateS2c};
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt, VarLong};
 
 use super::super::palette::Palette;
+use super::block_entities;
 use super::config::encode_nbt;
 use super::table::*;
 use super::tables::Out;
@@ -138,7 +138,7 @@ pub(super) fn chunk(
     for (count, states) in &sections {
         count.encode(&mut data)?;
         if table.protocol >= V26_1 {
-            0i16.encode(&mut data)?; // Rustbed's arenas have no fluid blocks.
+            fluids(states)?.encode(&mut data)?;
         }
         blocks(table, states, &mut data)?;
         0u8.encode(&mut data)?;
@@ -152,18 +152,17 @@ pub(super) fn chunk(
         packet.pos.z.encode(&mut *out)?;
         heightmaps(table, &packet.heightmaps, out)?;
         data.as_slice().encode(&mut *out)?;
-        // Beds are the only blocks here that some releases draw as entities.
-        let beds = if table.bed_entity < 0 {
-            Vec::new()
-        } else {
-            beds_in(&packet, &sections)?
-        };
-        VarInt(beds.len() as i32).encode(&mut *out)?;
-        for (bed, _) in beds {
-            bed.packed_xz.encode(&mut *out)?;
-            bed.y.encode(&mut *out)?;
-            VarInt(table.bed_entity).encode(&mut *out)?;
-            nbt(table, &bed.data, out)?;
+        let states: Vec<_> = sections.iter().map(|(_, states)| states).collect();
+        let found: Vec<_> = block_entities::find(&packet, &states)?
+            .into_iter()
+            .filter_map(|found| Some((block_entities::type_id(table, found.kind)?, found)))
+            .collect();
+        VarInt(found.len() as i32).encode(&mut *out)?;
+        for (id, found) in found {
+            found.packed_xz.encode(&mut *out)?;
+            (found.position.y as i16).encode(&mut *out)?;
+            VarInt(id).encode(&mut *out)?;
+            nbt(table, &block_entities::data(table.protocol, &found), out)?;
         }
         if table.protocol < V1_20 {
             true.encode(&mut *out)?; // Trust the light at the edges.
@@ -299,88 +298,69 @@ fn old_chunk(
         }
         data.as_slice().encode(&mut *out)?;
         if table.protocol >= V1_9_3 {
-            beds(table, packet, sections, out)?;
+            old_entities(table, packet, sections, out)?;
         }
         Ok(())
-    })
-}
-
-/// The block entities that belong to beds, each with its block. A world may hold
-/// others, such as chests and signs, which clients draw without their data.
-fn beds_in<'a>(
-    packet: &'a ChunkDataS2c<'_>,
-    sections: &[(i16, Palette)],
-) -> Result<Vec<(&'a ChunkDataBlockEntity<'a>, BlockKind)>> {
-    let mut beds = Vec::new();
-    for entity in packet.block_entities.iter() {
-        let height = usize::try_from(i32::from(entity.y) + 64).unwrap_or(usize::MAX);
-        let Some((_, states)) = sections.get(height / 16) else {
-            continue;
-        };
-        let (x, z) = (entity.packed_xz as u8 >> 4, entity.packed_xz as u8 & 15);
-        let index = (height % 16) * 256 + usize::from(z) * 16 + usize::from(x);
-        let state = u16::try_from(states.at(index)?).ok();
-        let kind = state
-            .and_then(BlockState::from_raw)
-            .map(BlockState::to_kind);
-        if let Some(kind) = kind.filter(|kind| kind.to_str().ends_with("_bed")) {
-            beds.push((entity, kind));
+    })?;
+    if table.protocol < V1_9_3 {
+        let states: Vec<_> = sections.iter().map(|(_, states)| states).collect();
+        for found in block_entities::find(packet, &states)? {
+            if visible(table, found.position.y) {
+                block_entities::send_old(table.protocol, &found, encoder)?;
+            }
         }
     }
-    Ok(beds)
+    Ok(())
 }
 
-/// Colored beds became block entities in 1.12, and clients only draw the ones
-/// that come with the chunk.
-fn beds(
+/// How many blocks of a section hold water or lava, which 26.x counts.
+fn fluids(states: &Palette) -> Result<i16> {
+    let holds = |value: u64| {
+        let state = u16::try_from(value).ok().and_then(BlockState::from_raw);
+        state.is_some_and(|state| {
+            matches!(
+                state.to_kind(),
+                BlockKind::Water
+                    | BlockKind::Lava
+                    | BlockKind::BubbleColumn
+                    | BlockKind::Kelp
+                    | BlockKind::KelpPlant
+                    | BlockKind::Seagrass
+                    | BlockKind::TallSeagrass
+            ) || state.get(PropName::Waterlogged) == Some(PropValue::True)
+        })
+    };
+    // Most sections have no fluid in their palette at all.
+    if !states.values.is_empty() && !states.values.iter().any(|value| holds(*value)) {
+        return Ok(0);
+    }
+    let mut count = 0;
+    for index in 0..SECTION_BLOCKS {
+        count += i16::from(holds(states.at(index)?));
+    }
+    Ok(count)
+}
+
+/// The block entities inside the chunk, then those releases before 1.9.3 get in
+/// packets of their own.
+fn old_entities(
     table: &Table,
     packet: &ChunkDataS2c<'_>,
     sections: &[(i16, Palette)],
     out: &mut Vec<u8>,
 ) -> Result<()> {
-    let beds = if table.protocol < V1_12 {
-        Vec::new()
-    } else {
-        beds_in(packet, sections)?
-    };
-    VarInt(beds.len() as i32).encode(&mut *out)?;
-    for (bed, kind) in beds {
-        let mut data = Compound::<String>::new();
-        data.insert("id", "minecraft:bed");
-        data.insert("x", packet.pos.x * 16 + i32::from(bed.packed_xz as u8 >> 4));
-        data.insert("y", i32::from(bed.y));
-        data.insert("z", packet.pos.z * 16 + i32::from(bed.packed_xz as u8 & 15));
-        if table.protocol < V1_13 {
-            data.insert("color", color(kind));
-        }
+    let states: Vec<_> = sections.iter().map(|(_, states)| states).collect();
+    let found = block_entities::find(packet, &states)?;
+    let found: Vec<_> = found
+        .iter()
+        .filter(|found| visible(table, found.position.y))
+        .filter_map(|found| block_entities::old_data(table.protocol, found))
+        .collect();
+    VarInt(found.len() as i32).encode(&mut *out)?;
+    for data in found {
         data.encode(&mut *out)?;
     }
     Ok(())
-}
-
-/// The number of a bed's color before 1.13.
-fn color(bed: BlockKind) -> i32 {
-    const COLORS: [&str; 16] = [
-        "white",
-        "orange",
-        "magenta",
-        "light_blue",
-        "yellow",
-        "lime",
-        "pink",
-        "gray",
-        "light_gray",
-        "cyan",
-        "purple",
-        "blue",
-        "brown",
-        "green",
-        "red",
-        "black",
-    ];
-    let name = bed.to_str().trim_end_matches("_bed");
-    let color = COLORS.iter().position(|color| *color == name);
-    color.map_or(14, |color| color as i32)
 }
 
 /// Positions outside the world cannot be sent to releases before 1.18.

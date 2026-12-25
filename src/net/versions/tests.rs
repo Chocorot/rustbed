@@ -49,6 +49,7 @@ use super::{items, world};
 use crate::arena::{Mode, LOBBY};
 use crate::game::GamePlugin;
 
+mod checked;
 mod extra;
 mod pairs;
 
@@ -1574,15 +1575,21 @@ impl Peer {
             let packed = body.u8()?;
             body.i16()?; // Height.
             let kind = body.var()?;
-            ensure!(kind == since(known::BED, protocol), "block entity {kind}");
+            // Chests and ender chests, which have had these numbers all along.
+            let chest = kind == 1 || kind == 3;
+            ensure!(
+                chest || kind == since(known::BED, protocol),
+                "block entity {kind}"
+            );
             if protocol >= V1_20_2 {
                 body.nbt()?;
             } else {
                 body.named_nbt()?;
             }
-            self.seen
-                .beds
-                .push(((packed >> 4).into(), (packed & 15).into()));
+            if !chest {
+                let place = ((packed >> 4).into(), (packed & 15).into());
+                self.seen.beds.push(place);
+            }
         }
         if protocol < V1_20 {
             body.bool()?; // Trust edges.
@@ -1864,14 +1871,10 @@ impl Peer {
                         ensure!(body.string()? == "brigadier:string", "parser");
                     } else {
                         let parser = body.var()?;
-                        // `brigadier:string` is 5 until 26.4 renamed the
-                        // parsers, which the table check covers.
-                        let expected = if protocol < V26_4 {
-                            5
-                        } else {
-                            self.table.string_parser
-                        };
-                        ensure!(parser == expected, "parser {parser}, not {expected}");
+                        // `brigadier:string` is 5 until 26.4 split it into a
+                        // word and all the rest of the line, by the server jar.
+                        let known: &[i32] = if protocol < V26_4 { &[5] } else { &[62, 20] };
+                        ensure!(known.contains(&parser), "parser {parser}, not {known:?}");
                     }
                     // Only `brigadier:string` says which kind of string it is.
                     if protocol < V26_4 {
