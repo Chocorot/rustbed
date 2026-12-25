@@ -22,6 +22,8 @@ pub(super) mod login;
 pub(super) mod secure;
 mod table;
 mod tables;
+#[cfg(test)]
+mod tests;
 mod world;
 
 pub(super) use table::Table;
