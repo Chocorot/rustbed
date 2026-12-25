@@ -1,12 +1,13 @@
 //! Hitting, blocking and damage. Everything that hurts sends a `Hurt`.
 
-use valence::entity::{EntityAnimation, EntityAnimations};
 use valence::event_loop::PacketEvent;
 use valence::keepalive::Ping;
+use valence::layer::Layer;
 use valence::prelude::*;
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 use valence::protocol::packets::play::{
-    DamageTiltS2c, EntityDamageS2c, PlayerActionC2s, PlayerInteractItemC2s, UpdateSelectedSlotC2s,
+    DamageTiltS2c, EntityAnimationS2c, EntityDamageS2c, PlayerActionC2s, PlayerInteractItemC2s,
+    UpdateSelectedSlotC2s,
 };
 use valence::protocol::status_effects::StatusEffect;
 use valence::protocol::{VarInt, WritePacket};
@@ -18,6 +19,9 @@ use super::player::{self, Player, PlayerQuery, PlayerQueryItem};
 use super::signals::{PlayerDied, PlayerHurt};
 use super::{items, physics, GameSet};
 use crate::config::{Combat, Gameplay};
+
+/// The animation that shows the sparks of a critical hit.
+const CRITICAL: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
@@ -163,7 +167,7 @@ struct Melee<'w, 's> {
     trails: Query<'w, 's, &'static Trail>,
     pings: Query<'w, 's, &'static Ping>,
     effects: Query<'w, 's, &'static Effects>,
-    animations: Query<'w, 's, &'static mut EntityAnimations>,
+    layers: Query<'w, 's, &'static mut EntityLayer>,
     hurts: EventWriter<'w, Hurt>,
 }
 
@@ -242,8 +246,13 @@ fn melee(
         if critical {
             damage *= rules.critical_multiplier;
             if tick >= victim.player.hurt_until {
-                if let Ok(mut animations) = world.animations.get_mut(event.entity) {
-                    animations.trigger(EntityAnimation::Crit);
+                // Valence sends every animation as a swing of the arm.
+                if let Ok(mut layer) = world.layers.get_mut(attacking.id) {
+                    let mut near = layer.view_writer(victim.position.0);
+                    near.write_packet(&EntityAnimationS2c {
+                        entity_id: VarInt(victim.entity_id.get()),
+                        animation: CRITICAL,
+                    });
                 }
             }
         }

@@ -138,6 +138,7 @@ CLIENTBOUND = [
     ("Swing", "play", "", "swing_animation"),
     ("Status", "play", "entity_status", "entity_event"),
     ("Damage", "play", "damage_event", "damage_event"),
+    ("HurtAnimation", "play", "hurt_animation", "hurt_animation"),
     ("Destroy", "play", "entity_destroy destroy_entity", "remove_entities"),
     ("PlayerInfo", "play", "player_info", "player_info_update"),
     ("PlayerRemove", "play", "player_remove", "player_info_remove"),
@@ -223,7 +224,7 @@ COMPONENTS = [
     "potion_contents", "unbreakable", "hide_additional_tooltip", "tooltip_display",
     "attribute_modifiers", "profile",
 ]
-ATTRIBUTES = ["attack_speed", "movement_speed", "max_health"]
+ATTRIBUTES = ["attack_speed", "movement_speed", "max_health", "armor", "mining_efficiency"]
 
 # Particles of 1.20.1 that older releases lack, and the nearest ones they have.
 PARTICLE_FALLBACKS = {
@@ -380,6 +381,19 @@ def mapping(node, wanted):
             if found is not None:
                 return found
     return None
+
+
+def enumeration(node, wanted):
+    """All of the enum in the protocol description that has this name."""
+    if isinstance(node, dict):
+        if isinstance(node.get("mappings"), dict) and wanted in node["mappings"].values():
+            return {value: int(key, 0) for key, value in node["mappings"].items()}
+        node = list(node.values())
+    if isinstance(node, list):
+        for entry in node:
+            if found := enumeration(entry, wanted):
+                return found
+    return {}
 
 
 def packets(sources, version, table, side):
@@ -836,13 +850,16 @@ def attribute_ids(sources, version):
         return [-1] * len(ATTRIBUTES)
     found = entries(sources, version, "attribute", None)
     if not found:
-        description = sources.community(community, "protocol")
-        found = {}
-        for name in ATTRIBUTES:
-            number = mapping(description, [name, f"generic.{name}"])
-            found[name] = number
-    ids = [found.get(name, found.get(f"generic.{name}")) for name in ATTRIBUTES]
-    assert None not in ids, (protocol, "attribute", ids)
+        # Other lists have an "armor" too.
+        found = enumeration(sources.community(community, "protocol"), "generic.armor")
+    ids = []
+    for name in ATTRIBUTES:
+        # Until 1.21.1 the names said whose attribute it is.
+        numbers = [found.get(prefix + name) for prefix in ("", "generic.", "player.")]
+        number = next((number for number in numbers if number is not None), None)
+        # 1.21 brought the one for Efficiency.
+        ids.append(-1 if number is None and protocol < 767 else number)
+    assert None not in ids and -1 not in ids[:4], (protocol, "attribute", ids)
     return ids
 
 

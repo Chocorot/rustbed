@@ -13,11 +13,13 @@ use valence::protocol::packets::play::{
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt};
 
 use super::super::clicks::{is_chest, Clicks, Outcome, Window, MAIN, OFFHAND};
-use super::items::stack;
+use super::entities;
+use super::items::{digging, stack};
 use super::table::*;
 use super::tables::Out;
 
 const PLAYER_SLOTS: usize = 46;
+const HOTBAR: usize = 36;
 
 pub(in crate::net) struct Windows {
     /// None for 1.20.1, whose packets reach the client as the game wrote them.
@@ -31,6 +33,12 @@ pub(in crate::net) struct Windows {
     container: Vec<ItemStack>,
     cursor: ItemStack,
     clicks: Clicks,
+    /// The container that the client closed last, and its size.
+    closed: Option<(u8, usize)>,
+    /// The selected place in the hotbar.
+    held: usize,
+    /// The bonus for digging that the client was last told of.
+    digging: f64,
 }
 
 impl Windows {
@@ -45,7 +53,27 @@ impl Windows {
             container: Vec::new(),
             cursor: ItemStack::EMPTY,
             clicks: Clicks::default(),
+            closed: None,
+            held: 0,
+            digging: 0.0,
         }
+    }
+
+    pub fn select(&mut self, slot: u16) {
+        if slot < 9 {
+            self.held = slot.into();
+        }
+    }
+
+    /// Tells the client when the item in its hand digs at another speed. Call
+    /// this after everything that may change the item.
+    pub fn dig(&mut self, encoder: &mut PacketEncoder) -> Result<()> {
+        let bonus = digging(&self.player[HOTBAR + self.held]);
+        let Some(table) = self.table.filter(|_| bonus != self.digging) else {
+            return Ok(());
+        };
+        self.digging = bonus;
+        entities::mining(table, bonus, encoder)
     }
 
     pub fn open(&mut self, p: OpenScreenS2c<'_>, encoder: &mut PacketEncoder) -> Result<()> {
@@ -87,6 +115,17 @@ impl Windows {
             self.chest = false;
             self.container.clear();
         }
+    }
+
+    /// The client closed a container. What the server sent for its slots since
+    /// then went unseen, so the player's own window comes anew.
+    pub fn left(&mut self, id: u8, encoder: &mut PacketEncoder) -> Result<()> {
+        if id == 0 || id != self.id {
+            return Ok(());
+        }
+        self.closed = Some((id, self.size));
+        self.close(id);
+        self.send(0, encoder)
     }
 
     pub fn contents(&mut self, p: InventoryS2c<'_>, encoder: &mut PacketEncoder) -> Result<()> {
@@ -196,11 +235,41 @@ impl Windows {
         self.player.get_mut(index).filter(|_| index < OFFHAND)
     }
 
+    /// The place in the player's own window of a slot that the client cannot
+    /// find: Valence counts the offhand as one of an open container, and still
+    /// uses the numbers of a container that the client has just closed.
+    fn misplaced(&self, id: i8, slot: i16) -> Option<usize> {
+        let id = u8::try_from(id).ok().filter(|id| *id != 0)?;
+        let index = usize::try_from(slot).ok()?;
+        let own = |size: usize| Some(index.checked_sub(size)? + MAIN);
+        if id == self.id {
+            return own(self.size).filter(|own| *own >= OFFHAND);
+        }
+        let (_, size) = self.closed.filter(|(closed, _)| *closed == id)?;
+        own(size)
+    }
+
+    /// Whether a client would fail over this slot, which its window lacks.
+    pub fn lacks(&self, p: &ScreenHandlerSlotUpdateS2c<'_>) -> bool {
+        p.window_id > 0
+            && p.window_id as u8 == self.id
+            && self.misplaced(p.window_id, p.slot_idx).is_some()
+    }
+
     pub fn slot(
         &mut self,
-        p: ScreenHandlerSlotUpdateS2c<'_>,
+        mut p: ScreenHandlerSlotUpdateS2c<'_>,
         encoder: &mut PacketEncoder,
     ) -> Result<()> {
+        if let Some(index) = self.misplaced(p.window_id, p.slot_idx) {
+            if index >= PLAYER_SLOTS {
+                return Ok(());
+            }
+            (p.window_id, p.slot_idx) = (0, index as i16);
+            if self.table.is_none() {
+                encoder.append_packet(&p)?;
+            }
+        }
         self.revision = p.state_id;
         let item = p.slot_data.into_owned();
         if p.window_id == -1 {

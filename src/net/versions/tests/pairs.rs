@@ -1,10 +1,22 @@
 //! Two clients of different releases in one match. Each keeps what a real
 //! client would know about the other, and has to agree with the game.
 
-use valence::entity::EntityId;
+use valence::entity::egg::EggEntityBundle;
+use valence::entity::ender_dragon::EnderDragonEntityBundle;
+use valence::entity::entity::Flags;
+use valence::entity::firework_rocket::FireworkRocketEntityBundle;
+use valence::entity::iron_golem::IronGolemEntityBundle;
+use valence::entity::lightning::LightningEntityBundle;
+use valence::entity::silverfish::SilverfishEntityBundle;
+use valence::entity::tnt::TntEntityBundle;
+use valence::entity::{EntityId, EntityLayerId};
+use valence::equipment::Equipment;
+use valence::protocol::status_effects::StatusEffect;
 
+use crate::game::effects::ApplyEffect;
 use crate::game::matches::Match;
 use crate::game::player::Player;
+use crate::game::projectiles::Flight;
 
 use super::*;
 
@@ -26,6 +38,16 @@ struct Peep {
     teams: HashMap<String, BTreeSet<String>>,
     /// The players this client draws, by number.
     bodies: HashMap<i32, [f64; 3]>,
+    /// Every entity this client has, by number.
+    shown: BTreeSet<i32>,
+    /// What those wear or hold: whether each slot is in use.
+    worn: HashMap<(i32, i32), bool>,
+    /// Whether those burn, sneak or are invisible.
+    flags: HashMap<i32, u8>,
+    /// The game modes in the tab list.
+    modes: HashMap<Uuid, i32>,
+    /// The open container and its slots, with those of the player.
+    window: Option<(i32, i32)>,
     /// Everything about players, for the message of a failure.
     log: Vec<String>,
 }
@@ -128,6 +150,54 @@ impl Old {
                 let [x, y, z] = fixed(body)?;
                 vec![format!("spawn {id} player {x} {y} {z}")]
             }
+            0x04 => {
+                let (id, slot) = (body.var()?, body.i16()?);
+                // The game counts the offhand, which 1.8 lacks.
+                let slot = if slot == 0 { 0 } else { slot + 1 };
+                vec![format!("equip {id} {slot}={}", stack(body)?)]
+            }
+            0x0e | 0x0f => {
+                let (id, kind) = (body.var()?, body.u8()?);
+                let [x, y, z] = fixed(body)?;
+                vec![format!("spawn {id} #{kind} {x} {y} {z}")]
+            }
+            0x2d => {
+                let id = body.u8()?;
+                body.string()?;
+                body.string()?;
+                vec![format!("open {id} title x{}", body.u8()?)]
+            }
+            0x2f => {
+                let (window, slot) = (body.i8()?, body.i16()?);
+                vec![format!("slot {window}/{slot} {}", stack(body)?)]
+            }
+            0x2c => vec![format!("bolt {}", body.var()?)],
+            0x1c => {
+                let id = body.var()?;
+                let mut flags = None;
+                loop {
+                    let head = body.u8()?;
+                    if head == 127 {
+                        break;
+                    }
+                    match head >> 5 {
+                        0 => {
+                            let value = body.u8()?;
+                            flags = if head == 0 { Some(value) } else { flags };
+                        }
+                        2 => drop(body.i32()?),
+                        3 => drop(body.f32()?),
+                        4 => drop(body.string()?),
+                        5 => drop(stack(body)?),
+                        kind => bail!("metadata type {kind}"),
+                    }
+                }
+                body.done()?;
+                match flags {
+                    Some(flags) => vec![format!("meta {id} [flags={flags}]")],
+                    None => Vec::new(),
+                }
+            }
             0x18 => {
                 let id = body.var()?;
                 let [x, y, z] = fixed(body)?;
@@ -161,6 +231,17 @@ impl Old {
             _ => Vec::new(),
         })
     }
+}
+
+/// A stack of 1.8, in the words of `Peer::slot`.
+fn stack(body: &mut Body) -> Result<String> {
+    let id = body.i16()?;
+    if id == -1 {
+        return Ok("empty".into());
+    }
+    body.take(3)?; // Count and damage.
+    body.named_nbt()?;
+    Ok(format!("{id}"))
 }
 
 fn numbers<T: std::str::FromStr>(line: &str) -> Vec<T> {
@@ -203,6 +284,11 @@ impl Peep {
             tab: HashMap::new(),
             teams: HashMap::new(),
             bodies: HashMap::new(),
+            shown: BTreeSet::new(),
+            worn: HashMap::new(),
+            flags: HashMap::new(),
+            modes: HashMap::new(),
+            window: None,
             log: Vec::new(),
         })
     }
@@ -238,8 +324,68 @@ impl Peep {
         peer.send(peer.table.serverbound[In::PositionLook as usize], write)
     }
 
+    fn send(
+        &mut self,
+        old: i32,
+        new: In,
+        body: impl FnOnce(i32, &mut Vec<u8>) -> Result<()>,
+    ) -> Result<()> {
+        let protocol = self.protocol;
+        if let Some(client) = &mut self.old {
+            return client.send(old, |out| body(protocol, out));
+        }
+        let peer = self.new.as_mut().unwrap();
+        peer.send(peer.table.serverbound[new as usize], |out| {
+            body(protocol, out)
+        })
+    }
+
+    fn hold(&mut self, slot: i16) -> Result<()> {
+        self.send(0x09, In::HeldSlot, |_, out| slot.encode(out))
+    }
+
+    /// Uses what is in the main hand, with nothing in reach.
+    fn use_item(&mut self) -> Result<()> {
+        self.send(0x08, In::UseItem, |protocol, out| {
+            if protocol == OLD {
+                (-1i64).encode(&mut *out)?;
+                255u8.encode(&mut *out)?;
+                (-1i16).encode(&mut *out)?;
+                return [0u8; 3].encode(out);
+            }
+            VarInt(0).encode(&mut *out)?;
+            if protocol >= V1_19 {
+                VarInt(1).encode(&mut *out)?;
+            }
+            if protocol >= V1_21 {
+                [0f32, 0.0].encode(out)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Lets go of a bow, or drops one of what is held.
+    fn act(&mut self, action: i32) -> Result<()> {
+        self.send(0x07, In::Dig, |protocol, out| {
+            // 26.3 added an action at 1, and 26.4 another at 7.
+            let action = action + i32::from(protocol >= V26_3);
+            VarInt(action).encode(&mut *out)?;
+            0i64.encode(&mut *out)?;
+            0u8.encode(&mut *out)?;
+            if protocol >= V1_19 {
+                VarInt(2).encode(out)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn close(&mut self, window: u8) -> Result<()> {
+        self.send(0x0d, In::CloseWindow, |_, out| window.encode(out))
+    }
+
     fn see(&mut self, line: &str) -> Result<()> {
         let rest = line.split_once(' ').map_or("", |(_, rest)| rest);
+        self.keep(line, rest)?;
         match line.split(' ').next().unwrap_or_default() {
             "respawn" => {
                 // A new body at the origin, until the next teleport.
@@ -296,6 +442,101 @@ impl Peep {
         Ok(())
     }
 
+    /// Keeps the entities as a client does, and is stricter than one: nothing
+    /// comes twice, or goes that was not there.
+    fn keep(&mut self, line: &str, rest: &str) -> Result<()> {
+        let id = || rest.split(' ').next().unwrap_or_default().parse::<i32>();
+        match line.split(' ').next().unwrap_or_default() {
+            "spawn" | "bolt" => {
+                let id = id()?;
+                // The lines that only one player sees count down from -1000.
+                ensure!(self.shown.insert(id) || id < 0, "spawned twice: {line}");
+                self.worn.retain(|(known, _), _| *known != id);
+                self.flags.remove(&id);
+            }
+            "destroy" => {
+                for id in numbers::<i32>(rest) {
+                    ensure!(self.shown.remove(&id), "never spawned: {line}");
+                }
+            }
+            "open" => {
+                let size = rest.rsplit('x').next().unwrap_or_default();
+                self.window = Some((id()?, size.parse::<i32>()? + 36));
+            }
+            "slot" => {
+                let place = rest.split(' ').next().unwrap_or_default();
+                let (window, slot) = place.split_once('/').context("a slot")?;
+                let (window, slot): (i32, i32) = (window.parse()?, slot.parse()?);
+                let size = match self.window {
+                    Some((open, size)) if window == open => size,
+                    _ if window == 0 => 46 - i32::from(self.protocol == OLD),
+                    _ => 0,
+                };
+                // A client throws an error over it, and is gone.
+                ensure!(slot < size, "a slot its window lacks: {line}");
+            }
+            "equip" => {
+                let id = id()?;
+                for part in rest.split(' ').skip(1) {
+                    let Some((slot, item)) = part.split_once('=') else {
+                        continue;
+                    };
+                    if let Ok(slot) = slot.parse() {
+                        self.worn.insert((id, slot), !item.starts_with("empty"));
+                    }
+                }
+            }
+            "meta" => {
+                if let Some((_, flags)) = rest.split_once("flags=") {
+                    let flags = flags.split([',', ']']).next().unwrap_or_default();
+                    self.flags.insert(id()?, flags.parse()?);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Compares the entities this client has with those of the game.
+    fn agrees(&self, server: &mut Server) -> Result<()> {
+        let world = server.app.world_mut();
+        let layers = world
+            .get::<VisibleEntityLayers>(self.entity)
+            .context("gone")?
+            .0
+            .clone();
+        let here = world.get::<Position>(self.entity).context("gone")?.0;
+        let mut entities = world.query_filtered::<(
+            Entity,
+            &EntityId,
+            &EntityLayerId,
+            &Position,
+            &EntityKind,
+        ), Without<Despawned>>();
+        let mut real = HashMap::new();
+        for (entity, id, layer, position, kind) in entities.iter(world) {
+            if entity == self.entity || !layers.contains(&layer.0) {
+                continue;
+            }
+            real.insert(id.get(), entity);
+            ensure!(
+                self.shown.contains(&id.get()) || position.0.distance(here) > 24.0,
+                "{} lacks {kind:?} {} at {}",
+                self.protocol,
+                id.get(),
+                position.0
+            );
+        }
+        for id in self.shown.iter().filter(|id| **id >= 0) {
+            ensure!(
+                real.contains_key(id),
+                "{} still has {id}, which is gone",
+                self.protocol
+            );
+        }
+        Ok(())
+    }
+
     /// Keeps the teams as a client does, and fails where one would.
     fn team(&mut self, line: &str) -> Result<()> {
         let mut words = line.split(' ').skip(1);
@@ -338,7 +579,7 @@ impl Peep {
                     0 => {
                         let name = body.string()?;
                         ensure!(body.count()? == 0, "offline players have no skin");
-                        body.var()?;
+                        self.modes.insert(uuid, body.var()?);
                         body.var()?;
                         let mut shown = String::new();
                         if body.bool()? {
@@ -349,7 +590,10 @@ impl Peep {
                         }
                         self.tab.insert(uuid, (name, true, shown));
                     }
-                    1 | 2 => {
+                    1 => {
+                        self.modes.insert(uuid, body.var()?);
+                    }
+                    2 => {
                         body.var()?;
                     }
                     3 => {
@@ -380,7 +624,7 @@ impl Peep {
                 body.bool()?;
             }
             if actions & 4 != 0 {
-                body.var()?;
+                self.modes.insert(uuid, body.var()?);
             }
             if actions & 8 != 0 {
                 entry.1 = body.bool()?;
@@ -468,6 +712,18 @@ fn check(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> 
         run(server, pair, 3, delay)?;
         std::thread::sleep(Duration::from_millis(1));
     }
+    // The last tick may still be on its way to them.
+    for attempt in 0.. {
+        for peep in pair.iter_mut() {
+            peep.update().with_context(|| peep.name.clone())?;
+        }
+        let agreed = pair.iter().try_for_each(|peep| peep.agrees(server));
+        if agreed.is_ok() || attempt == 200 {
+            agreed?;
+            break;
+        }
+        std::thread::sleep(Duration::from_micros(500));
+    }
     for index in 0..2 {
         let (viewer, other) = (&pair[index], &pair[1 - index]);
         let world = server.app.world();
@@ -498,6 +754,13 @@ fn check(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> 
             shown.contains(&other.name),
             problem(format!("listed as {shown}"))
         );
+        let uuid = viewer.tab.iter().find(|(_, entry)| entry.0 == other.name);
+        let mode = uuid.and_then(|(uuid, _)| viewer.modes.get(uuid));
+        let real_mode = *world.get::<GameMode>(other.entity).context("gone")? as i32;
+        ensure!(
+            mode == Some(&real_mode),
+            problem(format!("listed in mode {mode:?}, not {real_mode}"))
+        );
         let player = world.get::<Player>(other.entity).context("gone")?;
         let color = player.match_id.and_then(|id| {
             let game = world.get::<Match>(id)?;
@@ -509,16 +772,40 @@ fn check(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> 
             .find(|(_, members)| members.contains(&other.name))
             .map(|(team, _)| team.as_str());
         let right = match (team, color) {
-            (Some(team), Some(color)) => team.ends_with(color),
+            // The team of the invisible has a "~", and hides their names.
+            (Some(team), Some(color)) => team.trim_end_matches('~').ends_with(color),
             (team, color) => team.is_none() && color.is_none(),
         };
         ensure!(
             right,
             problem(format!("in team {team:?}, not of color {color:?}"))
         );
+        // The dead are on a layer that the living do not see.
+        let layer = world.get::<EntityLayerId>(other.entity).context("gone")?.0;
+        let layers = world.get::<VisibleEntityLayers>(viewer.entity);
+        if !layers.context("gone")?.0.contains(&layer) {
+            let hidden = !viewer.bodies.contains_key(&id);
+            ensure!(hidden, problem("a ghost is seen".into()));
+            continue;
+        }
         let Some(body) = viewer.bodies.get(&id) else {
             return Err(problem("no body".into()));
         };
+        let equipment = world.get::<Equipment>(other.entity).context("gone")?;
+        for slot in [0, 2, 3, 4, 5] {
+            let worn = viewer.worn.get(&(id, slot)).copied().unwrap_or(false);
+            let real = !equipment.slot(slot as u8).is_empty();
+            ensure!(
+                worn == real,
+                problem(format!("slot {slot} in use {worn}, not {real}"))
+            );
+        }
+        let flags = viewer.flags.get(&id).copied().unwrap_or(0) & 0x21;
+        let game = world.get::<Flags>(other.entity).context("gone")?.0 as u8 & 0x21;
+        ensure!(
+            flags == game,
+            problem(format!("with flags {flags:#x}, not {game:#x}"))
+        );
         let body = DVec3::from_array(*body);
         ensure!(
             body.distance(real) < 0.1,
@@ -539,6 +826,197 @@ fn walk(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> {
     check(server, pair, delay)
 }
 
+fn give(server: &mut Server, player: Entity, slot: u16, item: ItemStack) -> Result<()> {
+    let mut inventory = server
+        .app
+        .world_mut()
+        .get_mut::<Inventory>(player)
+        .context("gone")?;
+    inventory.set_slot(slot, item);
+    Ok(())
+}
+
+fn dyed(item: ItemKind) -> ItemStack {
+    let mut display = Compound::new();
+    display.insert("color", 0x00b0_2e26);
+    let mut entry = Compound::new();
+    entry.insert("id", "minecraft:protection");
+    entry.insert("lvl", 2i16);
+    let mut nbt = Compound::new();
+    nbt.insert("display", display);
+    nbt.insert("Enchantments", List::Compound(vec![entry]));
+    ItemStack::new(item, 1, Some(nbt))
+}
+
+/// Runs until everything thrown has landed.
+fn land(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> {
+    for _ in 0..40 {
+        run(server, pair, 6, delay)?;
+        let world = server.app.world_mut();
+        let mut flights = world.query_filtered::<&Flight, Without<Despawned>>();
+        if flights.iter(world).all(|flight| flight.stuck.is_some()) {
+            return Ok(());
+        }
+    }
+    bail!("something flies on")
+}
+
+/// What a match offers beyond walking: gear, a shop window, things to throw,
+/// a bow, effects and creatures.
+fn use_everything(
+    server: &mut Server,
+    pair: &mut [Peep; 2],
+    who: usize,
+    delay: usize,
+) -> Result<()> {
+    let entity = pair[who].entity;
+    for (slot, item) in [
+        (5, ItemKind::LeatherHelmet),
+        (6, ItemKind::LeatherChestplate),
+        (7, ItemKind::DiamondLeggings),
+        (8, ItemKind::DiamondBoots),
+    ] {
+        give(server, entity, slot, dyed(item))?;
+    }
+    run(server, pair, 3, delay)?;
+    check(server, pair, delay).context("in armor")?;
+
+    // Every use of an item counts once, whatever way a release asks for it.
+    pair[who].hold(2)?;
+    for item in [
+        ItemKind::Egg,
+        ItemKind::Snowball,
+        ItemKind::EnderPearl,
+        ItemKind::FireCharge,
+    ] {
+        give(server, entity, 38, ItemStack::new(item, 3, None))?;
+        run(server, pair, 3, delay)?;
+        pair[who].use_item()?;
+        run(server, pair, 6, delay)?;
+        let world = server.app.world_mut();
+        let left = world
+            .get::<Inventory>(entity)
+            .context("gone")?
+            .slot(38)
+            .count;
+        ensure!(left == 2, "{item:?}: {left} of 3 are left");
+        land(server, pair, delay).with_context(|| format!("{item:?}"))?;
+        world_of(server, entity)?.health = 20.0;
+        check(server, pair, delay).with_context(|| format!("after {item:?}"))?;
+    }
+
+    give(server, entity, 38, ItemStack::new(ItemKind::Bow, 1, None))?;
+    give(server, entity, 20, ItemStack::new(ItemKind::Arrow, 5, None))?;
+    run(server, pair, 3, delay)?;
+    pair[who].use_item()?;
+    run(server, pair, 25, delay)?;
+    pair[who].act(5)?;
+    run(server, pair, 4, delay)?;
+    let left = server
+        .app
+        .world()
+        .get::<Inventory>(entity)
+        .context("gone")?
+        .slot(20)
+        .count;
+    ensure!(left == 4, "{left} of 5 arrows are left");
+    land(server, pair, delay).context("arrow")?;
+    check(server, pair, delay).context("after a shot")?;
+
+    // One of three is dropped, and picked up again or not.
+    give(
+        server,
+        entity,
+        38,
+        ItemStack::new(ItemKind::GoldIngot, 3, None),
+    )?;
+    run(server, pair, 3, delay)?;
+    pair[who].act(4)?;
+    run(server, pair, 8, delay)?;
+    check(server, pair, delay).context("after a drop")?;
+
+    // The shield comes and goes while a window is open.
+    let world = server.app.world_mut();
+    let window = world.spawn(Inventory::new(InventoryKind::Generic9x3)).id();
+    world.entity_mut(entity).insert(OpenInventory::new(window));
+    run(server, pair, 3, delay)?;
+    let (id, _) = pair[who].window.context("no window")?;
+    for item in [ItemKind::Shield, ItemKind::Air] {
+        give(server, entity, 45, ItemStack::new(item, 1, None))?;
+        run(server, pair, 3, delay)?;
+    }
+    pair[who].close(id as u8)?;
+    run(server, pair, 3, delay)?;
+    let world = server.app.world_mut();
+    ensure!(world.get::<OpenInventory>(entity).is_none(), "still open");
+    world.despawn(window);
+    check(server, pair, delay).context("after a window")?;
+
+    for effect in [StatusEffect::Invisibility, StatusEffect::Absorption] {
+        server.app.world_mut().send_event(ApplyEffect {
+            player: entity,
+            effect,
+            level: 1,
+            ticks: 30,
+        });
+    }
+    run(server, pair, 5, delay)?;
+    let flags = server.app.world().get::<Flags>(entity).context("gone")?;
+    ensure!(flags.invisible(), "the potion does nothing");
+    check(server, pair, delay).context("invisible")?;
+    run(server, pair, 40, delay)?;
+    check(server, pair, delay).context("visible again")?;
+
+    // Everything else that the game may put into a world, and take away.
+    let world = server.app.world_mut();
+    let layer = *world.get::<EntityLayerId>(entity).context("gone")?;
+    let position = Position(world.get::<Position>(entity).context("gone")?.0 + DVec3::Y * 9.0);
+    let mut extras = Vec::new();
+    macro_rules! put {
+        ($($bundle:ident)*) => {$(
+            extras.push(world.spawn($bundle { layer, position, ..Default::default() }).id());
+        )*};
+    }
+    put!(
+        EggEntityBundle EnderDragonEntityBundle FireworkRocketEntityBundle IronGolemEntityBundle
+        LightningEntityBundle SilverfishEntityBundle TntEntityBundle
+    );
+    run(server, pair, 3, delay)?;
+    check(server, pair, delay).context("among creatures")?;
+    for extra in extras {
+        server.app.world_mut().entity_mut(extra).insert(Despawned);
+    }
+    run(server, pair, 3, delay)?;
+    check(server, pair, delay).context("without creatures")
+}
+
+fn world_of(server: &mut Server, entity: Entity) -> Result<Mut<'_, Player>> {
+    let world = server.app.world_mut();
+    world.get_mut::<Player>(entity).context("gone")
+}
+
+/// Loses the connection and joins again, into the match.
+fn come_back(server: &mut Server, pair: &mut [Peep; 2], who: usize, delay: usize) -> Result<()> {
+    let (protocol, name) = (pair[who].protocol, pair[who].name.clone());
+    pair[who].old = None;
+    pair[who].new = None;
+    let started = Instant::now();
+    while server.player(&name).is_some() {
+        ensure!(started.elapsed() < PATIENCE, "{name} stays in the game");
+        server.tick();
+        pair[1 - who].update()?;
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    pair[who] = Peep::join(server, protocol, &name)?;
+    run(server, pair, 12, delay)?;
+    let world = server.app.world();
+    let player = world.get::<Player>(pair[who].entity).context("gone")?;
+    ensure!(player.team.is_some(), "not back in the match");
+    check(server, pair, delay).context("watching after coming back")?;
+    run(server, pair, 120, delay)?;
+    check(server, pair, delay).context("alive after coming back")
+}
+
 fn play_match(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> {
     for peep in pair.iter_mut() {
         peep.command("play bedwars_eight_one")?;
@@ -546,6 +1024,20 @@ fn play_match(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result
     run(server, pair, 230, delay)?;
     check(server, pair, delay).context("at the start")?;
     walk(server, pair, delay).context("walking in the match")?;
+    // 1.8 is in every pair, so it does not have to take its turn in each.
+    let newer = usize::from(pair[0].protocol == OLD);
+    let turn = pair[newer].protocol % 5 == 0;
+    let actors = if turn {
+        vec![newer, 1 - newer]
+    } else {
+        vec![newer]
+    };
+    for &who in &actors {
+        use_everything(server, pair, who, delay).with_context(|| pair[who].name.clone())?;
+    }
+    for who in actors {
+        come_back(server, pair, who, delay).context("reconnecting")?;
+    }
     for victim in 0..2 {
         pair[victim].position[1] = 30.0;
         run(server, pair, 130, delay)?;
@@ -565,7 +1057,35 @@ fn play_match(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result
     }
     run(server, pair, 100, delay)?;
     check(server, pair, delay).context("back in the lobby")?;
-    walk(server, pair, delay).context("walking in the lobby again")
+    walk(server, pair, delay).context("walking in the lobby again")?;
+    if turn {
+        play_again(server, pair, delay).context("the second match")?;
+    }
+    Ok(())
+}
+
+/// Another match, which ends when one player has lost their bed and dies.
+fn play_again(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> {
+    for peep in pair.iter_mut() {
+        peep.command("play bedwars_eight_one")?;
+    }
+    run(server, pair, 230, delay)?;
+    check(server, pair, delay).context("at the start")?;
+    let seat = world_of(server, pair[0].entity)?.seat().context("a seat")?;
+    let mut game = server.app.world_mut().get_mut::<Match>(seat.id);
+    game.as_mut().context("no match")?.teams[seat.team].bed = false;
+    pair[0].position[1] = 30.0;
+    run(server, pair, 20, delay)?;
+    check(server, pair, delay).context("at the results")?;
+    ensure!(
+        world_of(server, pair[0].entity)?.alive().is_none(),
+        "still alive"
+    );
+    for peep in pair.iter_mut() {
+        peep.command("lobby")?;
+    }
+    run(server, pair, 40, delay)?;
+    check(server, pair, delay).context("in the lobby")
 }
 
 fn meet(server: &mut Server, protocols: [i32; 2], delay: usize, fight: bool) -> Result<()> {

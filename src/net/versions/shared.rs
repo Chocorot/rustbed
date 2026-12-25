@@ -40,11 +40,12 @@ impl Shared {
         }
     }
 
-    pub fn clientbound(
-        &mut self,
-        mut frame: PacketFrame,
-        encoder: &mut PacketEncoder,
-    ) -> Result<()> {
+    pub fn clientbound(&mut self, frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
+        self.translate(frame, encoder)?;
+        self.windows.dig(encoder)
+    }
+
+    fn translate(&mut self, mut frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
         let table = self.table;
         entities::renumber(table, &mut frame)?;
         match frame.id {
@@ -95,7 +96,11 @@ impl Shared {
             GameStateChangeS2c::ID => copy(table, encoder, Out::GameEvent, &frame)?,
             PlayerAbilitiesS2c::ID => copy(table, encoder, Out::Abilities, &frame)?,
             // A slot is below 128, so the byte is a valid VarInt too.
-            UpdateSelectedSlotS2c::ID => copy(table, encoder, Out::HeldSlot, &frame)?,
+            UpdateSelectedSlotS2c::ID => {
+                let p = frame.decode::<UpdateSelectedSlotS2c>()?;
+                self.windows.select(p.slot.into());
+                copy(table, encoder, Out::HeldSlot, &frame)?;
+            }
             CommandTreeS2c::ID if table.protocol < V1_13 => {
                 self.commands = Some(frame.decode::<CommandTreeS2c>()?);
             }

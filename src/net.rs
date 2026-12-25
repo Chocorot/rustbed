@@ -133,16 +133,15 @@ impl Session {
         internal: &mut PacketDecoder,
         encoder: &mut PacketEncoder,
     ) -> Result<()> {
-        // A 1.20.1 client gets the game's packets as they are.
-        if let Self::Modern(_) = self {
-            encoder.append_bytes(&batch);
+        if let Self::Modern(windows) = self {
+            return relay(windows, batch, internal, encoder);
         }
         internal.queue_bytes(batch);
         while let Some(packet) = internal.try_next_packet()? {
             match self {
                 Self::Legacy(play) => play.clientbound(packet, encoder)?,
                 Self::Translated(play) => play.clientbound(packet, encoder)?,
-                Self::Modern(windows) => follow(windows, packet, encoder)?,
+                Self::Modern(_) => {} // Relayed above.
             }
         }
         Ok(())
@@ -156,6 +155,33 @@ impl Session {
             Self::Modern(_) => Ok(()),
         }
     }
+}
+
+/// Passes the game's packets on to a 1.20.1 client as they are, but for a slot
+/// that would crash it.
+fn relay(
+    windows: &mut versions::windows::Windows,
+    mut batch: BytesMut,
+    internal: &mut PacketDecoder,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
+    while !batch.is_empty() {
+        let mut rest = &batch[..];
+        let length = usize::try_from(VarInt::decode(&mut rest)?.0)?;
+        let end = batch.len() - rest.len() + length;
+        ensure!(end <= batch.len(), "the game sent part of a packet");
+        let raw = batch.split_to(end);
+        internal.queue_slice(&raw);
+        let Some(packet) = internal.try_next_packet()? else {
+            continue;
+        };
+        let bad = packet.id == ScreenHandlerSlotUpdateS2c::ID && windows.lacks(&packet.decode()?);
+        if !bad {
+            encoder.append_bytes(&raw);
+        }
+        follow(windows, packet, encoder)?;
+    }
+    Ok(())
 }
 
 /// Keeps track of the windows a 1.20.1 client has.
@@ -185,7 +211,8 @@ fn native(
 ) -> Result<Vec<ReceivedPacket>> {
     match frame.id {
         CloseHandledScreenC2s::ID => {
-            windows.close(frame.decode::<CloseHandledScreenC2s>()?.window_id as u8);
+            let id = frame.decode::<CloseHandledScreenC2s>()?.window_id as u8;
+            windows.left(id, encoder)?;
         }
         ClickSlotC2s::ID => {
             let click = frame.decode::<ClickSlotC2s>()?;

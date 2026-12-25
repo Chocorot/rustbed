@@ -125,8 +125,8 @@ protection). `player::die` is the only way to die.
   does not replace a higher one that still shows.
 - `hologram::spawn(commands, layer, bottom, lines)` returns an entity; change
   its `Hologram::lines`, or `hologram::remove` it. One in a match goes with the
-  match. `hologram::personal::{show, rename}` is for one client only and
-  must be sent again after a world change.
+  match. `hologram::personal::{show, rename, hide}` is for one client
+  only; hide it before a world change, as some clients keep it.
 - Generator signs read tier and countdown from `generators::Sites`.
 - Send packets only when something changed. The release tests compare what
   arrives exactly.

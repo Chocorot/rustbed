@@ -133,8 +133,10 @@ fn own(
     };
     for (mut client, player, profile, mut board) in &mut players {
         if player.life != Life::Lobby {
-            // A change of world makes a client forget entities.
-            board.0 = None;
+            // Not every client forgets entities when it changes world.
+            for index in 0..board.0.take().map_or(0, |lines| lines.len()) {
+                personal::hide(&mut client, personal::FIRST_ID - index as i32);
+            }
             continue;
         }
         let lines = own_lines(profile);
@@ -163,4 +165,37 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (add_own, update, own).chain().in_set(super::LookSet::Build),
         );
+}
+
+#[cfg(test)]
+mod tests {
+    use valence::protocol::packets::play::EntitiesDestroyS2c;
+
+    use super::personal;
+    use crate::game::support::*;
+
+    #[test]
+    fn a_players_own_lines_go_when_they_leave_the_lobby() {
+        let mut app = setup(true);
+        app.update();
+        let spot = BlockPos::new(2, 65, 2);
+        app.world_mut()
+            .resource_mut::<crate::maps::Lobby>()
+            .stats
+            .push(spot);
+        let (_, mut client) = connect(&mut app, "First");
+        tick(&mut app, 3);
+        hush([&mut client]);
+        queue(&mut client, Mode::Solo);
+        tick(&mut app, 3);
+        let mut gone: Vec<i32> = Vec::new();
+        for frame in client.collect_received().0 {
+            if let Ok(packet) = frame.decode::<EntitiesDestroyS2c>() {
+                gone.extend(packet.entity_ids.iter().map(|id| id.0));
+            }
+        }
+        for line in 0..5 {
+            assert!(gone.contains(&(personal::FIRST_ID - line)), "{gone:?}");
+        }
+    }
 }

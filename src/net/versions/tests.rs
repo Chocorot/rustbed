@@ -51,6 +51,7 @@ use crate::game::GamePlugin;
 
 mod checked;
 mod extra;
+mod feel;
 mod pairs;
 
 /// A number by the first protocol that uses it.
@@ -111,6 +112,8 @@ mod known {
     pub const PEARL_ITEM: Since = &[(393, 619), (401, 624), (477, 682), (735, 744), (755, 858), (759, 897), (761, 925), (762, 948), (764, 952), (765, 990), (766, 993), (768, 1033), (769, 1042), (770, 1053), (771, 1070), (773, 1115), (775, 1116), (776, 1144), (777, 1265), (778, 1289)];
     pub const SPEED: Since = &[(766, 17), (767, 21), (771, 22), (776, 26)];
     pub const HEALTH: Since = &[(766, 16), (767, 18), (771, 19), (776, 23)];
+    pub const ARMOR: Since = &[(766, 0), (776, 1)];
+    pub const MINING: Since = &[(767, 19), (771, 20), (776, 24)];
     pub const BED: Since = &[(757, 23), (761, 24), (768, 25), (776, -1)];
 }
 
@@ -1033,6 +1036,7 @@ impl Peer {
                 ensure!(cause == direct, "indirect damage");
                 format!("status {id} 2")
             }
+            Out::HurtAnimation => format!("tilt {} {}", body.var()?, body.f32()?),
             Out::Destroy if protocol == V1_17 => format!("destroy [{}]", body.var()?),
             Out::Destroy => {
                 let ids = (0..body.count()?)
@@ -1613,6 +1617,8 @@ impl Peer {
                     ("attack_speed", known::HASTE),
                     ("movement_speed", known::SPEED),
                     ("max_health", known::HEALTH),
+                    ("armor", known::ARMOR),
+                    ("mining_efficiency", known::MINING),
                 ]
                 .into_iter()
                 .find(|(_, ids)| since(ids, protocol) == kind)
@@ -2010,7 +2016,7 @@ const ALL_OUT: &[Out] = &[
     Out::Score, Out::ResetScore, Out::SpawnEntity, Out::SpawnMob, Out::SpawnPlayer,
     Out::Metadata, Out::Equipment, Out::Move, Out::MoveLook, Out::Look, Out::Teleport,
     Out::PositionSync, Out::HeadYaw, Out::Velocity, Out::Animation, Out::Swing, Out::Status,
-    Out::Damage, Out::Destroy, Out::PlayerInfo, Out::PlayerRemove, Out::Commands,
+    Out::Damage, Out::HurtAnimation, Out::Destroy, Out::PlayerInfo, Out::PlayerRemove, Out::Commands,
     Out::Suggestions, Out::ViewPosition, Out::ViewDistance, Out::SimulationDistance, Out::Tags,
     Out::Sound, Out::Collect, Out::WorldEvent, Out::OldTitle, Out::Title, Out::Subtitle,
     Out::TitleTimes, Out::ClearTitles, Out::ListHeader, Out::Team, Out::BossBar, Out::BlockEvent,
@@ -2427,11 +2433,17 @@ fn translations(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<
     let mut expected = Vec::new();
     let keep = if before(V1_19_3) { 1 } else { 3 };
     for keep in [0, keep] {
-        expected.push(if before(V1_16) {
-            "respawn mode 1".to_owned()
+        if before(V1_16) {
+            // The new player of those clients has no attributes of the old one.
+            expected.push("respawn mode 1".to_owned());
+            expected.push(format!(
+                "attributes 0 [\"armor=0\", \"attack_speed=1024\", \"max_health=20\", \
+                 \"movement_speed={}\"]",
+                f64::from(0.1f32)
+            ));
         } else {
-            format!("respawn mode 1 keep {keep}")
-        });
+            expected.push(format!("respawn mode 1 keep {keep}"));
+        }
         if !before(V1_20_3) {
             expected.push("event 13 0".into());
         }
@@ -2561,6 +2573,10 @@ fn entities(
     )?;
     expected.push(format!("spawn {MOB} villager 1 65 2"));
     expected.push(format!("spawn {DROP} item 1 65 2"));
+    if (V1_14..V1_21_9).contains(&protocol) {
+        // Or the client pushes it in a random direction.
+        expected.push(format!("velocity {DROP} 0 0 0"));
+    }
     expected.push(format!("spawn {HUMAN} player 1 65 2"));
     peer.flush(server, player)
         .and_then(|said| check(&said, &expected))
@@ -3083,11 +3099,18 @@ fn serverbound(server: &mut Server, peer: &mut Peer, player: Entity, joined: &[i
             used.encode(&mut *out)?;
         }
         if protocol >= V1_21 {
-            0f32.encode(&mut *out)?;
-            0f32.encode(out)?;
+            [-70f32, 12.0].encode(out)?;
         }
         Ok(())
     })?;
+    if protocol >= V1_21 {
+        // The aim came in a packet of its own before.
+        expected.push(said(&LookAndOnGroundC2s {
+            yaw: -70.0,
+            pitch: 12.0,
+            on_ground: true,
+        }));
+    }
     expected.push(said(&PlayerInteractItemC2s {
         hand: Hand::Off,
         sequence: used,
@@ -3445,7 +3468,7 @@ fn has_clientbound(packet: Out, protocol: i32) -> bool {
         Out::SpawnMob => protocol < V1_19,
         Out::SpawnPlayer => protocol < V1_20_2,
         Out::Swing => protocol >= V26_3,
-        Out::Damage => protocol >= V1_19_4,
+        Out::Damage | Out::HurtAnimation => protocol >= V1_19_4,
         Out::PlayerRemove => protocol >= V1_19_3,
         // 1.13 introduced the command tree and tags.
         Out::Commands | Out::Tags => protocol >= V1_13,

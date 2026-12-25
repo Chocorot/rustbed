@@ -19,8 +19,9 @@ use super::versions::{shared, OLDEST};
 use super::{received, write};
 
 pub(super) struct Play {
-    /// Teleports that the client has not answered yet, oldest first.
-    teleports: VecDeque<(VarInt, DVec3)>,
+    /// Teleports that the client has not answered yet, oldest first. One that
+    /// only turned the head has no position to answer with.
+    teleports: VecDeque<(VarInt, Option<DVec3>)>,
     position: DVec3,
     sneaking: bool,
     sequence: i32,
@@ -86,7 +87,7 @@ impl Play {
             0x04 => {
                 let position = DVec3::decode(&mut body)?;
                 let on_ground = bool::decode(&mut body)?;
-                self.moving(position, &mut packets)?;
+                self.moving(position, false, &mut packets)?;
                 emit!(PositionAndOnGroundC2s {
                     position,
                     on_ground
@@ -102,7 +103,7 @@ impl Play {
                 let yaw = f32::decode(&mut body)?;
                 let pitch = f32::decode(&mut body)?;
                 let on_ground = bool::decode(&mut body)?;
-                self.moving(position, &mut packets)?;
+                self.moving(position, true, &mut packets)?;
                 emit!(FullC2s {
                     position,
                     yaw,
@@ -199,7 +200,7 @@ impl Play {
             }
             0x0d => {
                 let window_id = i8::decode(&mut body)?;
-                self.shared.windows.close(window_id as u8);
+                self.shared.windows.left(window_id as u8, encoder)?;
                 emit!(CloseHandledScreenC2s { window_id });
             }
             0x0e => {
@@ -243,14 +244,21 @@ impl Play {
         VarInt(self.sequence)
     }
 
-    fn moving(&mut self, position: DVec3, packets: &mut Vec<ReceivedPacket>) -> Result<()> {
+    fn moving(
+        &mut self,
+        position: DVec3,
+        looking: bool,
+        packets: &mut Vec<ReceivedPacket>,
+    ) -> Result<()> {
         ensure!(position.is_finite(), "invalid player position");
         // The client answers a teleport with its new position. Valence wants all
         // confirmations in order, so an answer also counts for the ones before.
-        let answered = self
-            .teleports
-            .iter()
-            .position(|(_, expected)| expected.distance_squared(position) <= 0.0625);
+        // The answer always has a look too.
+        let answered = self.teleports.iter().position(|(_, expected)| {
+            expected.map_or(looking, |expected| {
+                expected.distance_squared(position) <= 0.0625
+            })
+        });
         for (teleport_id, _) in self
             .teleports
             .drain(..answered.map_or(0, |index| index + 1))
@@ -287,20 +295,13 @@ impl Play {
                     (packet.game_mode as u8).encode(&mut *out)?;
                     "flat".encode(out)
                 })?;
+                self.shared.entities.respawned(encoder)?;
             }
             PlayerPositionLookS2c::ID => {
                 let packet = frame.decode::<PlayerPositionLookS2c>()?;
-                let mut expected = packet.position;
-                let from = self.teleports.back().map_or(self.position, |last| last.1);
-                if packet.flags.x() {
-                    expected.x += from.x;
-                }
-                if packet.flags.y() {
-                    expected.y += from.y;
-                }
-                if packet.flags.z() {
-                    expected.z += from.z;
-                }
+                // Valence moves a player along all axes or none.
+                let turned = packet.flags.x() && packet.flags.y() && packet.flags.z();
+                let expected = (!turned).then_some(packet.position);
                 self.teleports.push_back((packet.teleport_id, expected));
                 write(encoder, 0x08, |out| {
                     packet.position.encode(&mut *out)?;
@@ -390,7 +391,11 @@ mod tests {
         let mut encoder = PacketEncoder::new();
         let position = DVec3::new(-3.5, 65.0, 4.5);
         // A respawn follows the first one, and the client may skip its answer.
-        play.teleports = [(VarInt(11), position + DVec3::Y), (VarInt(12), position)].into();
+        play.teleports = [
+            (VarInt(11), Some(position + DVec3::Y)),
+            (VarInt(12), Some(position)),
+        ]
+        .into();
         let mut body = Vec::new();
         position.encode(&mut body).unwrap();
         true.encode(&mut body).unwrap();

@@ -107,15 +107,20 @@ pub(super) fn describe(protocol: i32, packet: Out, body: &mut Body) -> Result<St
                 body.i8()?.into()
             };
             let duration = body.var()?;
-            if protocol < V1_9 {
-                ensure!(!body.bool()?, "hidden particles");
+            let hidden = if protocol < V1_9 {
+                body.bool()?
             } else {
-                ensure!(body.u8()? == 6, "effect flags");
-            }
+                match body.u8()? {
+                    6 => false,
+                    4 => true, // The icon alone.
+                    flags => bail!("effect flags {flags}"),
+                }
+            };
+            let hidden = if hidden { " hidden" } else { "" };
             if (V1_19..V1_20_5).contains(&protocol) {
                 ensure!(!body.bool()?, "effect factor");
             }
-            format!("effect {entity} {effect} {amplifier} {duration}")
+            format!("effect {entity} {effect} {amplifier} {duration}{hidden}")
         }
         Out::RemoveEffect => {
             let entity = body.var()?;

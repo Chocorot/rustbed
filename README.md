@@ -48,7 +48,7 @@ and translates packets both ways:
 
 | Client | Handled by |
 | --- | --- |
-| 1.20–1.20.1 | No translation; only menus and chests are followed (`src/net/versions/windows.rs`) |
+| 1.20–1.20.1 | No translation; only menus and chests are followed, and a slot that an open window lacks goes to the player's own window (`src/net/versions/windows.rs`) |
 | 1.8 | `src/net/legacy/`, also the best reference for legacy combat (use 1.8.9). It shares most packets with `versions` |
 | Everything else | `src/net/versions/` |
 
@@ -63,8 +63,12 @@ and 26.4 replaced the older RSA encryption with a new key exchange
 
 Signs, heads, banners and beds carry data that each release reads differently
 (`block_entities.rs`). From 1.21, enchanted items show their enchantments as
-lore with a glint: true enchantments need a registry that Rustbed does not send,
-so those clients do not foresee the speed of an Efficiency tool.
+lore with a glint: true enchantments need a registry that Rustbed does not send.
+Those clients read the speed of an Efficiency tool from the `mining_efficiency`
+attribute instead, which the adapter sends whenever the item in the hand changes.
+
+A respawn packet gives every client a new player. Clients until 1.15 lose their
+attributes with the old one, so the adapter repeats them.
 
 By default the server listens on `127.0.0.1`, which only this computer can
 reach, and lets players in by name without checking accounts. On any other

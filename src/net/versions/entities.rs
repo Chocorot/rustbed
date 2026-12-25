@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use valence::prelude::*;
 use valence::protocol::decode::PacketFrame;
+use valence::protocol::packets::play::entity_attributes_s2c::AttributeProperty;
 use valence::protocol::packets::play::*;
 use valence::protocol::{ByteAngle, Decode, Encode, Packet, PacketEncoder, VarInt, Velocity};
 
@@ -73,6 +74,7 @@ pub(super) fn renumber(table: &Table, frame: &mut PacketFrame) -> Result<()> {
         | EntityPositionS2c::ID
         | EntityAnimationS2c::ID
         | EntityDamageS2c::ID
+        | DamageTiltS2c::ID
         | EntityAttributesS2c::ID
         | EntityStatusEffectS2c::ID
         | RemoveEntityStatusEffectS2c::ID
@@ -118,6 +120,8 @@ pub(in crate::net) struct Entities {
     /// Entries to take off the list again, and when.
     hiding: Vec<(Instant, Uuid)>,
     pub(super) skin_time: Duration,
+    /// The attributes of the client's own player.
+    own: Vec<AttributeProperty<'static>>,
 }
 
 impl Entities {
@@ -128,7 +132,38 @@ impl Entities {
             listings: HashMap::new(),
             hiding: Vec::new(),
             skin_time: SKIN_TIME,
+            own: Vec::new(),
         }
+    }
+
+    /// Clients until 1.15 forget their attributes at a respawn, and the game
+    /// sends them only when they change.
+    pub fn respawned(&mut self, encoder: &mut PacketEncoder) -> Result<()> {
+        if self.table.protocol >= V1_16 {
+            return Ok(());
+        }
+        let packet = EntityAttributesS2c {
+            entity_id: VarInt(own(self.table)),
+            properties: self.own.clone(),
+        };
+        attributes(self.table, &packet, encoder)
+    }
+
+    /// Keeps the attributes of the own player. The new player after a respawn
+    /// neither sprints nor has effects, so modifiers are not kept.
+    fn remember(&mut self, p: &EntityAttributesS2c<'_>) {
+        if p.entity_id.0 != own(self.table) || self.table.protocol >= V1_16 {
+            return;
+        }
+        for property in &p.properties {
+            self.own.retain(|known| known.key != property.key);
+            self.own.push(AttributeProperty {
+                key: property.key.to_string_ident().into(),
+                value: property.value,
+                modifiers: Vec::new(),
+            });
+        }
+        self.own.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
     }
 
     pub fn join(&mut self) {
@@ -282,8 +317,14 @@ impl Entities {
                     p.source_pos.encode(out)
                 })?;
             }
+            // Says from where the own player was hit, to tilt the view.
+            DamageTiltS2c::ID if table.protocol >= V1_19_4 => {
+                copy(table, encoder, Out::HurtAnimation, frame)?
+            }
             EntityAttributesS2c::ID => {
-                attributes(table, frame.decode::<EntityAttributesS2c<'_>>()?, encoder)?
+                let p = frame.decode::<EntityAttributesS2c<'_>>()?;
+                self.remember(&p);
+                attributes(table, &p, encoder)?
             }
             PlayerListS2c::ID => self.list(frame.decode::<PlayerListS2c<'_>>()?, encoder)?,
             PlayerRemoveS2c::ID => {
@@ -580,6 +621,7 @@ fn spawn_object(
 ) -> Result<()> {
     let protocol = table.protocol;
     let moving = p.velocity.0 != [0; 3];
+    let item = KINDS[index].0 == EntityKind::ITEM;
     table.write(encoder, Out::SpawnEntity, |out| {
         p.entity_id.encode(&mut *out)?;
         if protocol >= V1_9 {
@@ -601,11 +643,9 @@ fn spawn_object(
             p.data.encode(&mut *out)?;
         } else {
             // Objects before 1.19 carry their velocity when this is not zero.
-            let data = if p.data.0 == 0 && (moving || protocol >= V1_9) {
-                1
-            } else {
-                p.data.0
-            };
+            // An item that is told none hops off in a random direction.
+            let told = moving || protocol >= V1_9 || item;
+            let data = if p.data.0 == 0 && told { 1 } else { p.data.0 };
             data.encode(&mut *out)?;
             if protocol == V1_8 && data == 0 {
                 return Ok(());
@@ -615,7 +655,16 @@ fn spawn_object(
             p.velocity.encode(out)?;
         }
         Ok(())
-    })
+    })?;
+    // From 1.14 on clients leave the velocity above unread for some kinds, so
+    // the vanilla server repeats it.
+    if (V1_14..V1_21_9).contains(&protocol) && (item || moving) {
+        table.write(encoder, Out::Velocity, |out| {
+            p.entity_id.encode(&mut *out)?;
+            p.velocity.encode(out)
+        })?;
+    }
+    Ok(())
 }
 
 fn equipment(
@@ -657,15 +706,34 @@ fn equipment(
 
 /// The attributes Rustbed changes, with their names until 1.15 and in the order
 /// of `Table::attributes`.
-const ATTRIBUTES: [(&str, &str); 3] = [
+const ATTRIBUTES: [(&str, &str); 5] = [
     ("attack_speed", "attackSpeed"),
     ("movement_speed", "movementSpeed"),
     ("max_health", "maxHealth"),
+    ("armor", "armor"),
+    ("mining_efficiency", ""), // Since 1.21.
 ];
+
+/// Tells a client from 1.21 on how much faster its tool digs. Before that,
+/// clients work it out from the item.
+pub(super) fn mining(table: &Table, value: f64, encoder: &mut PacketEncoder) -> Result<()> {
+    if table.protocol < V1_21 {
+        return Ok(());
+    }
+    let packet = EntityAttributesS2c {
+        entity_id: VarInt(own(table)),
+        properties: vec![AttributeProperty {
+            key: ident!("mining_efficiency").into(),
+            value,
+            modifiers: Vec::new(),
+        }],
+    };
+    attributes(table, &packet, encoder)
+}
 
 fn attributes(
     table: &Table,
-    p: EntityAttributesS2c<'_>,
+    p: &EntityAttributesS2c<'_>,
     encoder: &mut PacketEncoder,
 ) -> Result<()> {
     let protocol = table.protocol;
@@ -675,8 +743,9 @@ fn attributes(
         .filter_map(|property| {
             let name = property.key.as_str().rsplit(['.', ':']).next()?;
             let index = ATTRIBUTES.iter().position(|(known, _)| *known == name)?;
-            // 1.8 has no attack speed.
-            (protocol >= V1_9 || index > 0).then_some((index, property))
+            // 1.8 has no attack speed, and adds up its armor by itself.
+            let fits = protocol >= V1_9 || matches!(name, "movement_speed" | "max_health");
+            fits.then_some((index, property))
         })
         .collect();
     if known.is_empty() {
@@ -791,6 +860,7 @@ struct Fields {
     /// Index of the first field after those of a living entity.
     after_living: u8,
     skin: u8,
+    absorption: u8,
     arm: u8,
     arm_type: i32,
     float: i32,
@@ -826,6 +896,7 @@ impl Fields {
             base,
             after_living,
             skin,
+            absorption: if protocol < V1_21_9 { after_living } else { 17 },
             arm: if protocol < V1_21_9 { skin + 1 } else { 15 },
             arm_type: match protocol {
                 ..V1_21_11 => 0,
@@ -992,7 +1063,11 @@ fn field(
         }
         3 => {
             f32::decode(source)?.encode(&mut value)?;
-            (index == 9 && living).then_some((fields.base + 1, fields.float))
+            match index {
+                9 if living => Some((fields.base + 1, fields.float)),
+                15 if player => Some((fields.absorption, fields.float)),
+                _ => None,
+            }
         }
         6 => {
             let content = Option::<Text>::decode(source)?;
@@ -1065,7 +1140,11 @@ fn old_field(entity: EntityKind, index: u8, kind: i32, source: &mut &[u8]) -> Re
         }
         3 => {
             f32::decode(source)?.encode(&mut value)?;
-            (index == 9 && living).then_some((6, 3))
+            match index {
+                9 if living => Some((6, 3)),
+                15 if entity == EntityKind::PLAYER => Some((17, 3)),
+                _ => None,
+            }
         }
         6 => {
             let name = Option::<Text>::decode(source)?;
@@ -1257,11 +1336,11 @@ mod tests {
 
     #[test]
     fn player_metadata_moves_to_its_new_fields() {
-        // Skin parts, absorption (dropped), main hand and the sneaking pose.
+        // Skin parts, absorption, main hand and the sneaking pose.
         let old = [17, 0, 0x7f, 15, 3, 0, 0, 0, 0, 18, 0, 1, 6, 20, 5, 255];
         assert_eq!(
             translated(EntityKind::PLAYER, &old).unwrap(),
-            [7, 16, 0, 0x7f, 15, 42, 1, 6, 20, 5, 255]
+            [7, 16, 0, 0x7f, 17, 3, 0, 0, 0, 0, 15, 42, 1, 6, 20, 5, 255]
         );
     }
 

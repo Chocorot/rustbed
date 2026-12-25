@@ -286,6 +286,21 @@ fn enchantments(nbt: &Compound) -> Vec<(usize, i16)> {
         .collect()
 }
 
+/// What clients from 1.21 on add to the speed of a tool, which older ones work
+/// out from its Efficiency.
+pub(super) fn digging(item: &ItemStack) -> f64 {
+    let listed = item.nbt.as_ref().map(enchantments).unwrap_or_default();
+    let level = listed
+        .into_iter()
+        .find(|(index, _)| ENCHANTMENTS[*index] == "efficiency")
+        .map_or(0, |(_, level)| level);
+    if level > 0 {
+        f64::from(level).powi(2) + 1.0
+    } else {
+        0.0
+    }
+}
+
 /// Custom potion effects: the 1.20.1 effect ID, amplifier, and ticks.
 fn effects(nbt: &Compound) -> Vec<(i32, i8, i32)> {
     compounds(nbt, "CustomPotionEffects")
@@ -524,20 +539,23 @@ fn potion(nbt: &Compound, parts: &mut Components) -> Result<()> {
 
 /// The skin of a player head.
 fn profile(nbt: &Compound, parts: &mut Components) -> Result<()> {
-    let Some(Value::Compound(owner)) = nbt.get("SkullOwner") else {
-        return Ok(());
+    let (name, owner) = match nbt.get("SkullOwner") {
+        // A name alone, for which the client looks up the skin.
+        Some(Value::String(name)) => (Some(name.as_str()), None),
+        Some(Value::Compound(owner)) => (None, Some(owner)),
+        _ => return Ok(()),
     };
-    let textures = match owner.get("Properties") {
+    let textures = match owner.and_then(|owner| owner.get("Properties")) {
         Some(Value::Compound(properties)) => compounds(properties, "textures"),
         _ => &[],
     };
-    let id = owner.get("Id").and_then(uuid);
+    let id = owner.and_then(|owner| owner.get("Id")).and_then(uuid);
     let protocol = parts.table.protocol;
     parts.add(Component::Profile, |out| {
         if protocol >= V1_21_9 {
             false.encode(&mut *out)?; // Not a complete profile.
         }
-        false.encode(&mut *out)?; // No name.
+        name.encode(&mut *out)?;
         id.is_some().encode(&mut *out)?;
         if let Some(id) = id {
             id.encode(&mut *out)?;

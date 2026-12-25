@@ -143,3 +143,33 @@ fn armor_and_protection_take_their_share_in_order() {
     let worn = defence(&inventory, 1);
     assert_eq!((worn.armor, worn.protection), (13, 4));
 }
+
+#[test]
+fn everyone_near_sees_a_critical_hit() {
+    use valence::protocol::packets::play::EntityAnimationS2c;
+
+    let mut app = setup(true);
+    let [(first, mut client, _), (second, _victim, _)] = solo(&mut app);
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 0.5));
+    move_player(&mut app, second, DVec3::new(0.5, 65.0, 2.0));
+    tick(&mut app, 2);
+    app.world_mut().get_mut::<Player>(first).unwrap().fall_peak = 66.0;
+    app.world_mut()
+        .get_mut::<valence::entity::OnGround>(first)
+        .unwrap()
+        .0 = false;
+    hush([&mut client]);
+    let target = app.world().get::<EntityId>(second).unwrap().get();
+    attack(&mut client, target);
+    tick(&mut app, 2);
+    // What goes to all who are near is framed for compression, which a mock
+    // client does not know: it takes the packet for one with the number 0.
+    let sparks = EntityAnimationS2c {
+        entity_id: VarInt(target),
+        animation: 4,
+    };
+    let mut body = Vec::new();
+    sparks.encode_with_id(&mut body).unwrap();
+    let frames = client.collect_received().0;
+    assert!(frames.iter().any(|frame| frame.body[..] == body[..]));
+}

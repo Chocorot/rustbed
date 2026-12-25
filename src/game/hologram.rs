@@ -235,7 +235,9 @@ pub mod personal {
 
     use valence::entity::EntityKind;
     use valence::prelude::*;
-    use valence::protocol::packets::play::{EntitySpawnS2c, EntityTrackerUpdateS2c};
+    use valence::protocol::packets::play::{
+        EntitiesDestroyS2c, EntitySpawnS2c, EntityTrackerUpdateS2c,
+    };
     use valence::protocol::{ByteAngle, Encode, RawBytes, VarInt, Velocity, WritePacket};
 
     /// The numbers of these entities count down from here. The game's own count
@@ -273,6 +275,12 @@ pub mod personal {
         client.write_packet(&EntityTrackerUpdateS2c {
             entity_id: VarInt(id),
             tracked_values: RawBytes(&data),
+        });
+    }
+
+    pub fn hide(client: &mut Client, id: i32) {
+        client.write_packet(&EntitiesDestroyS2c {
+            entity_ids: vec![VarInt(id)].into(),
         });
     }
 }

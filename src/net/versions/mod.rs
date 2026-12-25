@@ -37,6 +37,7 @@ pub(super) struct Play {
     table: &'static Table,
     online: bool,
     sneaking: bool,
+    on_ground: bool,
     sequence: i32,
     pub(super) shared: shared::Shared,
 }
@@ -47,6 +48,7 @@ impl Play {
             table,
             online,
             sneaking: false,
+            on_ground: true,
             sequence: 0,
             shared: shared::Shared::new(table),
         }
@@ -129,22 +131,22 @@ impl Play {
                 });
             }
             In::Ground => emit!(OnGroundOnlyC2s {
-                on_ground: ground(&mut body)?
+                on_ground: self.ground(&mut body)?
             }),
             In::Position => emit!(PositionAndOnGroundC2s {
                 position: DVec3::decode(&mut body)?,
-                on_ground: ground(&mut body)?,
+                on_ground: self.ground(&mut body)?,
             }),
             In::Look => emit!(LookAndOnGroundC2s {
                 yaw: f32::decode(&mut body)?,
                 pitch: f32::decode(&mut body)?,
-                on_ground: ground(&mut body)?,
+                on_ground: self.ground(&mut body)?,
             }),
             In::PositionLook => emit!(FullC2s {
                 position: DVec3::decode(&mut body)?,
                 yaw: f32::decode(&mut body)?,
                 pitch: f32::decode(&mut body)?,
-                on_ground: ground(&mut body)?,
+                on_ground: self.ground(&mut body)?,
             }),
             In::Dig => {
                 let Some(action) = action(protocol, VarInt::decode(&mut body)?.0) else {
@@ -188,13 +190,25 @@ impl Play {
                     sequence: self.sequence(&mut body)?
                 });
             }
-            In::UseItem => emit!(PlayerInteractItemC2s {
-                hand: Hand::decode(&mut body)?,
-                sequence: self.sequence(&mut body)?,
-            }),
-            In::HeldSlot => emit!(UpdateSelectedSlotC2s {
-                slot: u16::decode(&mut body)?
-            }),
+            In::UseItem => {
+                let hand = Hand::decode(&mut body)?;
+                let sequence = self.sequence(&mut body)?;
+                // Until 1.20.6 a movement packet with the aim came just before.
+                if protocol >= V1_21 {
+                    emit!(LookAndOnGroundC2s {
+                        yaw: f32::decode(&mut body)?,
+                        pitch: f32::decode(&mut body)?,
+                        on_ground: self.on_ground,
+                    });
+                }
+                emit!(PlayerInteractItemC2s { hand, sequence });
+            }
+            In::HeldSlot => {
+                let slot = u16::decode(&mut body)?;
+                self.shared.windows.select(slot);
+                self.shared.windows.dig(encoder)?;
+                emit!(UpdateSelectedSlotC2s { slot });
+            }
             In::Swing => emit!(HandSwingC2s {
                 hand: if protocol < V26_3 {
                     Hand::decode(&mut body)?
@@ -226,7 +240,7 @@ impl Play {
             In::Input => self.sneak(u8::decode(&mut body)? & 0x20 != 0, &mut packets)?,
             In::CloseWindow => {
                 let id = windows::read_window(table, &mut body)?;
-                self.shared.windows.close(id);
+                self.shared.windows.left(id, encoder)?;
                 emit!(CloseHandledScreenC2s {
                     window_id: id as i8
                 });
@@ -235,6 +249,7 @@ impl Play {
                 if let Some(packet) = self.shared.windows.click(&mut body, encoder)? {
                     emit!(packet);
                 }
+                self.shared.windows.dig(encoder)?;
             }
             In::Settings => packets.push(settings(table, body)?),
             In::Abilities => packets.push(shared::flying(&mut body)?),
@@ -245,6 +260,11 @@ impl Play {
             In::Suggest | In::ConfigSettings | In::ConfigFinish | In::ConfigPacks => {}
         }
         Ok(packets)
+    }
+
+    fn ground(&mut self, body: &mut &[u8]) -> Result<bool> {
+        self.on_ground = u8::decode(body)? & 1 != 0;
+        Ok(self.on_ground)
     }
 
     /// The client's number for an action, or our own before 1.19 had them.
@@ -291,6 +311,7 @@ impl Play {
                 // the overworld, and only a dimension change clears the world.
                 table.write(encoder, Out::Respawn, |out| respawn(table, &p, out))?;
                 loading(table, encoder)?;
+                self.shared.entities.respawned(encoder)?;
             }
             PlayerPositionLookS2c::ID => {
                 let p = frame.decode::<PlayerPositionLookS2c>()?;
@@ -590,10 +611,6 @@ fn read_position(protocol: i32, body: &mut &[u8]) -> Result<BlockPos> {
     } else {
         BlockPos::decode(body)
     }
-}
-
-fn ground(body: &mut &[u8]) -> Result<bool> {
-    Ok(u8::decode(body)? & 1 != 0)
 }
 
 fn face(id: i32) -> Result<Direction> {
