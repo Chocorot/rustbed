@@ -35,7 +35,11 @@ pub struct Table {
 
 /// Releases that passed a full match. The others only work on a development
 /// server until they do.
-const VERIFIED: &[i32] = &[340, 754, 758, 759, 764, 774, 779];
+const VERIFIED: &[i32] = &[
+    107, 108, 109, 110, 210, 315, 316, 335, 338, 340, 393, 401, 404, 477, 480, 485, 490, 498, 573,
+    575, 578, 735, 736, 751, 753, 754, 755, 756, 757, 758, 759, 760, 761, 762, 764, 765, 766, 767,
+    768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779,
+];
 
 // Releases in which a packet format used by Skyforge changed.
 pub const V1_9_1: i32 = 108;
