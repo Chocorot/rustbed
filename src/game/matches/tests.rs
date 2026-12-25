@@ -42,20 +42,20 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
     first_client.send(&ClickSlotC2s {
         window_id: menu.window_id,
         state_id: menu.state_id,
-        slot_idx: 0,
+        slot_idx: 19,
         button: 0,
         mode: ClickMode::Click,
         slot_changes: Cow::Borrowed(&[SlotChange {
-            idx: 0,
+            idx: 19,
             stack: ItemStack::EMPTY,
         }]),
-        carried_item: menu.slots[0].clone(),
+        carried_item: menu.slots[19].clone(),
     });
     app.update();
     let inventory = app.world().get::<Inventory>(first).unwrap();
-    assert_eq!(inventory.slot(39).item, team.wool().0);
-    assert_eq!(inventory.slot(39).count, 16);
-    assert!(inventory.slot(37).is_empty());
+    // The iron is spent first, so the wool takes its place.
+    assert_eq!(inventory.slot(37).item, team.wool().0);
+    assert_eq!(inventory.slot(37).count, 16);
 
     move_player(&mut app, first, arena::feet(team.keeper(true)));
     app.world_mut()
@@ -65,7 +65,7 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
     command(&mut first_client, "buy forge");
     command(&mut first_client, "buy forge");
     app.update();
-    assert!(round(&app, Mode::Solo).teams[team.index].upgrades.forge);
+    assert!(round(&app, Mode::Solo).teams[team.index].upgrades.forge == 1);
     assert_eq!(
         app.world().get::<Inventory>(first).unwrap().slot(10).count,
         3
@@ -77,7 +77,7 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
         .get_in_direction(Direction::West);
     let bridge = edge.get_in_direction(Direction::Up);
     move_player(&mut app, first, arena::feet(bridge) + DVec3::Z);
-    first_client.send(&UpdateSelectedSlotC2s { slot: 3 });
+    first_client.send(&UpdateSelectedSlotC2s { slot: 1 });
     app.update();
     first_client.send(&PlayerInteractBlockC2s {
         hand: Hand::Main,

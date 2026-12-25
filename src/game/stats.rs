@@ -16,6 +16,9 @@ pub struct Profile {
     pub deaths: u32,
     pub final_kills: u32,
     pub beds: u32,
+    /// The player's own page of the shop, by `/buy` names. Empty for the
+    /// default page.
+    pub quick_buy: Vec<Option<String>>,
 }
 
 fn add(mut commands: Commands, players: Query<Entity, Added<Player>>) {

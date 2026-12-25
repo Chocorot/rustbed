@@ -193,7 +193,6 @@ pub struct TimelineReached {
     pub step: TimelineStep,
 }
 
-/// Nothing sends this until there are traps.
 #[derive(Event, Clone, Debug)]
 pub struct TrapTriggered {
     pub id: MatchId,
@@ -201,6 +200,22 @@ pub struct TrapTriggered {
     pub team: usize,
     pub trap: &'static str,
     pub intruder: Entity,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct ChestOpened {
+    pub id: MatchId,
+    pub player: Entity,
+    pub pos: BlockPos,
+    pub ender: bool,
+}
+
+/// A player stopped looking into a chest.
+#[derive(Event, Clone, Debug)]
+pub struct ChestClosed {
+    pub id: MatchId,
+    pub pos: BlockPos,
+    pub ender: bool,
 }
 
 /// A thrown or shot item has hit something. Nothing sends this until there are
@@ -239,5 +254,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_event::<BlockBroken>()
         .add_event::<TimelineReached>()
         .add_event::<TrapTriggered>()
+        .add_event::<ChestOpened>()
+        .add_event::<ChestClosed>()
         .add_event::<ProjectileLanded>();
 }

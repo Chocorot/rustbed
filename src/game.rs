@@ -16,6 +16,7 @@ pub mod generators;
 pub mod hologram;
 pub mod items;
 pub mod matches;
+pub mod mobs;
 pub mod npc;
 pub mod physics;
 pub mod player;
@@ -26,8 +27,11 @@ pub mod signals;
 pub mod sounds;
 pub mod stats;
 pub mod timer;
+pub mod tower;
+pub mod traps;
 pub mod ui;
 pub mod upgrades;
+pub mod utility;
 
 #[cfg(test)]
 pub mod support;
@@ -106,6 +110,7 @@ impl Plugin for GamePlugin {
                 chests::plugin,
                 events::plugin,
             ))
+            .add_plugins((traps::plugin, utility::plugin, tower::plugin, mobs::plugin))
             .add_plugins((
                 effects::plugin,
                 ui::plugin,

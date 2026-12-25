@@ -181,16 +181,32 @@ impl Default for Projectiles {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Generators {
+    /// Iron and gold at a forge, in Solo and Doubles.
     pub iron_ticks: i64,
     pub iron_limit: i8,
     pub gold_ticks: i64,
     pub gold_limit: i8,
+    /// The same with teams of three or four.
+    pub team_iron_ticks: i64,
+    pub team_gold_ticks: i64,
+    /// Diamonds at tiers I, II and III.
     pub diamond_ticks: i64,
+    pub diamond_two_ticks: i64,
+    pub diamond_three_ticks: i64,
     pub diamond_limit: i8,
+    /// Emeralds at tiers I, II and III, in Solo and Doubles.
     pub emerald_ticks: i64,
+    pub emerald_two_ticks: i64,
+    pub emerald_three_ticks: i64,
     pub emerald_limit: i8,
-    /// How much faster the Iron Forge upgrade makes a base.
+    pub team_emerald_ticks: i64,
+    pub team_emerald_two_ticks: i64,
+    pub team_emerald_three_ticks: i64,
+    /// How much faster the Golden and Emerald Forge make a base. Iron Forge is
+    /// half way there, and Molten Forge one step beyond.
     pub forge_speed: i64,
+    /// Emeralds at a base with the Emerald or Molten Forge.
+    pub forge_emerald_ticks: i64,
 }
 
 impl Default for Generators {
@@ -200,11 +216,21 @@ impl Default for Generators {
             iron_limit: 48,
             gold_ticks: 80,
             gold_limit: 16,
+            team_iron_ticks: 13,
+            team_gold_ticks: 60,
             diamond_ticks: 600,
-            diamond_limit: 8,
-            emerald_ticks: 1_200,
-            emerald_limit: 4,
+            diamond_two_ticks: 460,
+            diamond_three_ticks: 240,
+            diamond_limit: 4,
+            emerald_ticks: 1_300,
+            emerald_two_ticks: 1_000,
+            emerald_three_ticks: 700,
+            emerald_limit: 2,
+            team_emerald_ticks: 1_120,
+            team_emerald_two_ticks: 800,
+            team_emerald_three_ticks: 560,
             forge_speed: 2,
+            forge_emerald_ticks: 1_200,
         }
     }
 }
@@ -245,10 +271,26 @@ pub enum Currency {
 pub struct Price {
     pub currency: Currency,
     pub amount: i8,
+    /// The amount in modes with teams of three or four, where it differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_amount: Option<i8>,
 }
 
 const fn price(currency: Currency, amount: i8) -> Price {
-    Price { currency, amount }
+    Price {
+        currency,
+        amount,
+        team_amount: None,
+    }
+}
+
+/// A price that is higher or lower for teams of three or four.
+const fn by_team(currency: Currency, amount: i8, team: i8) -> Price {
+    Price {
+        currency,
+        amount,
+        team_amount: Some(team),
+    }
 }
 
 /// The price of each product of the item shop, by its `/buy` name.
@@ -273,22 +315,72 @@ impl Default for Prices {
         Self(priced(&[
             ("wool", price(Iron, 4)),
             ("clay", price(Iron, 12)),
+            ("glass", price(Iron, 12)),
+            ("end_stone", price(Iron, 24)),
+            ("ladder", price(Iron, 4)),
             ("wood", price(Gold, 4)),
             ("obsidian", price(Emerald, 4)),
             ("stone_sword", price(Iron, 10)),
             ("iron_sword", price(Gold, 7)),
+            ("diamond_sword", by_team(Emerald, 3, 4)),
+            ("stick", price(Gold, 5)),
+            ("chain_armor", price(Iron, 40)),
+            ("iron_armor", price(Gold, 12)),
+            ("diamond_armor", price(Emerald, 6)),
             ("shears", price(Iron, 20)),
             ("pickaxe", price(Iron, 10)),
-            ("diamond_pickaxe", price(Gold, 12)),
+            ("iron_pickaxe", price(Iron, 10)),
+            ("golden_pickaxe", price(Gold, 3)),
+            ("diamond_pickaxe", price(Gold, 6)),
+            ("axe", price(Iron, 10)),
+            ("stone_axe", price(Iron, 10)),
+            ("iron_axe", price(Gold, 3)),
+            ("diamond_axe", price(Gold, 6)),
+            ("arrows", price(Gold, 2)),
+            ("bow", price(Gold, 12)),
+            ("power_bow", price(Gold, 20)),
+            ("punch_bow", price(Emerald, 6)),
+            ("speed", price(Emerald, 1)),
+            ("jump", price(Emerald, 1)),
+            ("invisibility", price(Emerald, 2)),
+            ("golden_apple", price(Gold, 3)),
+            ("bedbug", price(Iron, 30)),
+            ("dream_defender", price(Iron, 120)),
+            ("fireball", price(Iron, 40)),
+            ("tnt", by_team(Gold, 4, 8)),
+            ("ender_pearl", price(Emerald, 4)),
+            ("water_bucket", price(Gold, 3)),
+            ("bridge_egg", by_team(Emerald, 2, 1)),
+            ("magic_milk", price(Gold, 4)),
+            ("sponge", price(Gold, 3)),
+            ("popup_tower", price(Iron, 24)),
+            ("compass", price(Emerald, 2)),
         ]))
     }
 }
 
 impl Default for UpgradeCosts {
     fn default() -> Self {
+        let diamonds = |amount, team| by_team(Currency::Diamond, amount, team);
+        let trap = |amount| price(Currency::Diamond, amount);
         Self(priced(&[
-            ("forge", price(Currency::Diamond, 2)),
-            ("sharpness", price(Currency::Diamond, 4)),
+            ("sharpness", diamonds(4, 8)),
+            ("protection_1", diamonds(2, 5)),
+            ("protection_2", diamonds(4, 10)),
+            ("protection_3", diamonds(8, 20)),
+            ("protection_4", diamonds(16, 30)),
+            ("haste_1", diamonds(2, 4)),
+            ("haste_2", diamonds(4, 6)),
+            ("forge_1", diamonds(2, 4)),
+            ("forge_2", diamonds(4, 8)),
+            ("forge_3", diamonds(6, 12)),
+            ("forge_4", diamonds(8, 16)),
+            ("heal_pool", diamonds(1, 3)),
+            ("dragon_buff", price(Currency::Diamond, 5)),
+            // By how many traps the team has queued, with this one.
+            ("trap_1", trap(1)),
+            ("trap_2", trap(2)),
+            ("trap_3", trap(4)),
         ]))
     }
 }
@@ -303,6 +395,15 @@ impl Gameplay {
             let upgrades = UpgradeCosts::default().0;
             prices.get(id).or_else(|| upgrades.get(id)).copied()
         })
+    }
+
+    /// What something costs in a mode with teams of this size.
+    pub fn cost(&self, id: &str, team_size: usize) -> Option<Price> {
+        let mut price = self.price(id)?;
+        if team_size >= 3 {
+            price.amount = price.team_amount.unwrap_or(price.amount);
+        }
+        Some(price)
     }
 }
 
@@ -390,17 +491,31 @@ attack_speed = 1024.0
 gravity = 0.05
 drag = 0.99
 
+# Iron and gold at each forge. The "team_" lines are for teams of three or four.
 [generators]
 iron_ticks = 20
 iron_limit = 48
 gold_ticks = 80
 gold_limit = 16
+team_iron_ticks = 13
+team_gold_ticks = 60
+# Tiers II and III come with the timeline.
 diamond_ticks = 600
-diamond_limit = 8
-emerald_ticks = 1200
-emerald_limit = 4
-# How much faster the Iron Forge upgrade makes a base.
+diamond_two_ticks = 460
+diamond_three_ticks = 240
+diamond_limit = 4
+emerald_ticks = 1300
+emerald_two_ticks = 1000
+emerald_three_ticks = 700
+emerald_limit = 2
+team_emerald_ticks = 1120
+team_emerald_two_ticks = 800
+team_emerald_three_ticks = 560
+# How much faster the Golden and Emerald Forge make a base. Iron Forge is half
+# way there, and Molten Forge one step beyond.
 forge_speed = 2
+# Emeralds at a base with the Emerald or Molten Forge.
+forge_emerald_ticks = 1200
 
 [rounds]
 respawn_ticks = 100
@@ -408,22 +523,70 @@ results_ticks = 120
 pickup_delay_ticks = 40
 item_lifetime_ticks = 6000
 
-# Item shop. Currencies: iron, gold, diamond, emerald.
+# Item shop. Currencies: iron, gold, diamond, emerald. team_amount is the
+# amount with teams of three or four.
 [prices]
 wool = { currency = "iron", amount = 4 }
 clay = { currency = "iron", amount = 12 }
+glass = { currency = "iron", amount = 12 }
+end_stone = { currency = "iron", amount = 24 }
+ladder = { currency = "iron", amount = 4 }
 wood = { currency = "gold", amount = 4 }
 obsidian = { currency = "emerald", amount = 4 }
 stone_sword = { currency = "iron", amount = 10 }
 iron_sword = { currency = "gold", amount = 7 }
+diamond_sword = { currency = "emerald", amount = 3, team_amount = 4 }
+stick = { currency = "gold", amount = 5 }
+chain_armor = { currency = "iron", amount = 40 }
+iron_armor = { currency = "gold", amount = 12 }
+diamond_armor = { currency = "emerald", amount = 6 }
 shears = { currency = "iron", amount = 20 }
 pickaxe = { currency = "iron", amount = 10 }
-diamond_pickaxe = { currency = "gold", amount = 12 }
+iron_pickaxe = { currency = "iron", amount = 10 }
+golden_pickaxe = { currency = "gold", amount = 3 }
+diamond_pickaxe = { currency = "gold", amount = 6 }
+axe = { currency = "iron", amount = 10 }
+stone_axe = { currency = "iron", amount = 10 }
+iron_axe = { currency = "gold", amount = 3 }
+diamond_axe = { currency = "gold", amount = 6 }
+arrows = { currency = "gold", amount = 2 }
+bow = { currency = "gold", amount = 12 }
+power_bow = { currency = "gold", amount = 20 }
+punch_bow = { currency = "emerald", amount = 6 }
+speed = { currency = "emerald", amount = 1 }
+jump = { currency = "emerald", amount = 1 }
+invisibility = { currency = "emerald", amount = 2 }
+golden_apple = { currency = "gold", amount = 3 }
+bedbug = { currency = "iron", amount = 30 }
+dream_defender = { currency = "iron", amount = 120 }
+fireball = { currency = "iron", amount = 40 }
+tnt = { currency = "gold", amount = 4, team_amount = 8 }
+ender_pearl = { currency = "emerald", amount = 4 }
+water_bucket = { currency = "gold", amount = 3 }
+bridge_egg = { currency = "emerald", amount = 2, team_amount = 1 }
+magic_milk = { currency = "gold", amount = 4 }
+sponge = { currency = "gold", amount = 3 }
+popup_tower = { currency = "iron", amount = 24 }
+compass = { currency = "emerald", amount = 2 }
 
-# Team upgrades.
+# Team upgrades. A trap costs more the more the team has queued.
 [upgrades]
-forge = { currency = "diamond", amount = 2 }
-sharpness = { currency = "diamond", amount = 4 }
+sharpness = { currency = "diamond", amount = 4, team_amount = 8 }
+protection_1 = { currency = "diamond", amount = 2, team_amount = 5 }
+protection_2 = { currency = "diamond", amount = 4, team_amount = 10 }
+protection_3 = { currency = "diamond", amount = 8, team_amount = 20 }
+protection_4 = { currency = "diamond", amount = 16, team_amount = 30 }
+haste_1 = { currency = "diamond", amount = 2, team_amount = 4 }
+haste_2 = { currency = "diamond", amount = 4, team_amount = 6 }
+forge_1 = { currency = "diamond", amount = 2, team_amount = 4 }
+forge_2 = { currency = "diamond", amount = 4, team_amount = 8 }
+forge_3 = { currency = "diamond", amount = 6, team_amount = 12 }
+forge_4 = { currency = "diamond", amount = 8, team_amount = 16 }
+heal_pool = { currency = "diamond", amount = 1, team_amount = 3 }
+dragon_buff = { currency = "diamond", amount = 5 }
+trap_1 = { currency = "diamond", amount = 1 }
+trap_2 = { currency = "diamond", amount = 2 }
+trap_3 = { currency = "diamond", amount = 4 }
 
 [[timeline.events]]
 at_seconds = 1500
