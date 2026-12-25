@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 
 use valence::entity::EntityStatuses;
+use valence::event_loop::PacketEvent;
 use valence::interact_block::InteractBlockEvent;
 use valence::inventory::HeldItem;
-use valence::message::ChatMessageEvent;
 use valence::prelude::bevy_ecs::query::QueryData;
 use valence::prelude::*;
-use valence::protocol::packets::play::{BlockUpdateS2c, HealthUpdateS2c};
+use valence::protocol::packets::play::{BlockUpdateS2c, CommandExecutionC2s, HealthUpdateS2c};
 use valence::protocol::{VarInt, WritePacket};
 
 use crate::arena::{self, Team, LOBBY};
@@ -19,6 +19,8 @@ const PLAY_TIMEOUT: i64 = 20 * 60 * 25;
 const STARTING_HEALTH: f32 = 20.0;
 const TOOL_SLOT: u16 = 36;
 const WOOL_PER_PURCHASE: i8 = 16;
+
+mod commands;
 
 pub struct GamePlugin;
 
@@ -130,8 +132,9 @@ fn join_players(
         entry.position.set(LOBBY);
         *entry.mode = GameMode::Adventure;
         commands.entity(entry.entity).insert(Player::default());
+        commands::advertise(&mut entry.client);
         entry.client.send_chat_message(
-            "Welcome to Skyforge. Rounds start with at least two players. Type !shop for prices.",
+            "Welcome to Skyforge. Rounds start with at least two players. Type /shop for prices.",
         );
     }
 }
@@ -328,19 +331,22 @@ fn near_shop(position: DVec3, team: Team, distance: f64) -> bool {
 
 fn shop(
     round: Res<Round>,
-    mut events: EventReader<ChatMessageEvent>,
+    mut events: EventReader<PacketEvent>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
 ) {
     for event in events.read() {
         let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
         };
-        let message = event.message.trim();
-        if message == "!shop" {
-            entry.client.send_chat_message("Shop: !buy wool (4 coins for 16) | !buy sword (8 coins). Use your base's gold block.");
+        let Some(packet) = event.decode::<CommandExecutionC2s>() else {
+            continue;
+        };
+        let message = packet.command.0.trim();
+        if message == "shop" {
+            entry.client.send_chat_message("Shop: /buy wool (4 coins for 16) | /buy sword (8 coins). Use your base's gold block.");
             continue;
         }
-        let Some(item) = message.strip_prefix("!buy ") else {
+        let Some(item) = message.strip_prefix("buy ") else {
             continue;
         };
         let Some(team) = entry.player.team.filter(|_| entry.player.alive) else {
@@ -362,7 +368,7 @@ fn shop(
             _ => {
                 entry
                     .client
-                    .send_chat_message("Unknown item. Type !shop for the available items.");
+                    .send_chat_message("Unknown item. Type /shop for the available items.");
                 continue;
             }
         };

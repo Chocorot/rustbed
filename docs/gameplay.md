@@ -2,7 +2,7 @@
 
 Skyforge runs one match at a time on an original arena. Amber and Violet start across a central island. The lobby floats above the arena. Late arrivals wait there until the next round. Eliminated players enter spectator mode.
 
-Players start each life with a wooden sword and 16 team-colored wool. The base generates one coin per second when a living teammate stands near the gold block. Coins are kept on respawn and reset between rounds.
+Players start each life with a wooden sword and 16 team-colored wool. The base generates one coin per second when a living teammate stands near the gold block. Coins are kept on respawn and reset between rounds. Use `/shop` to see prices and `/buy wool` or `/buy sword` at your base.
 
 | Item | Cost | Result |
 | --- | --- | --- |

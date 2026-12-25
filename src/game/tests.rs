@@ -2,8 +2,8 @@ use super::*;
 use valence::entity::EntityId;
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 use valence::protocol::packets::play::{
-    ChatMessageC2s, GameJoinS2c, PlayerActionC2s, PlayerInteractBlockC2s, PlayerInteractEntityC2s,
-    UpdateSelectedSlotC2s,
+    CommandExecutionC2s, GameJoinS2c, PlayerActionC2s, PlayerInteractBlockC2s,
+    PlayerInteractEntityC2s, UpdateSelectedSlotC2s,
 };
 use valence::protocol::{Bounded, FixedBitSet};
 use valence::testing::{self, MockClientHelper};
@@ -74,11 +74,11 @@ fn two_clients_play_a_round_and_start_a_rematch() {
     );
     tick(&mut app, 80);
     assert_eq!(app.world().get::<Player>(first).unwrap().coins, 4);
-    first_client.send(&ChatMessageC2s {
-        message: Bounded("!buy wool"),
+    first_client.send(&CommandExecutionC2s {
+        command: Bounded("buy wool"),
         timestamp: 0,
         salt: 0,
-        signature: None,
+        argument_signatures: Vec::new(),
         message_count: VarInt(0),
         acknowledgement: FixedBitSet([0; 3]),
     });
