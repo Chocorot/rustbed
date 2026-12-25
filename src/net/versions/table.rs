@@ -96,16 +96,20 @@ impl Table {
     }
 
     pub fn serverbound(&self, id: i32) -> Option<In> {
-        let index = self.serverbound.iter().position(|known| *known == id)?;
+        // A packet that this release does not have is listed as -1.
+        let index = self
+            .serverbound
+            .iter()
+            .position(|known| *known == id && id >= 0)?;
         IN.get(index)
             .copied()
             .filter(|packet| !packet.configuration())
     }
 
     pub fn configuration(&self, id: i32) -> Option<In> {
-        IN.iter()
-            .copied()
-            .find(|packet| packet.configuration() && self.serverbound[*packet as usize] == id)
+        IN.iter().copied().find(|packet| {
+            id >= 0 && packet.configuration() && self.serverbound[*packet as usize] == id
+        })
     }
 
     pub fn write(

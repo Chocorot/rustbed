@@ -599,7 +599,7 @@ pub static TABLES: &[Table] = &[
         states: &[0, 16146, 14, 15, 2423, 2420, 2414, 2413, 2418, 2409, 2415, 2416, 3830, 4925, 6865, 9901, 11882, 15172, 1, 2257], beds: &[2256, 2257, 2260, 2261, 2264, 2265, 2268, 2269],
         blocks: &[0, 686, 12, 13, 165, 162, 156, 155, 160, 151, 157, 158, 217, 237, 249, 380, 458, 612, 1, 133],
         items: &[276, 273, 267, 266, 271, 262, 268, 269, 75, 406, 419, 1068, 1048, 1050, 1058, 1075, 1035, 1041, 1045, 1279, 1036, 613, 1471], entities: &[161, 145, 74],
-        custom_name: 6, lore: 11, attack_speed: 5, string_parser: 42, bed_entity: -1, plains: 42, player_attack: 34,
+        custom_name: 6, lore: 11, attack_speed: 5, string_parser: 62, bed_entity: -1, plains: 42, player_attack: 34,
         registries: include_bytes!("data/v26_4.registries.nbt"), tags: include_bytes!("data/v26_4.tags.nbt"),
     },
     Table {
@@ -609,7 +609,7 @@ pub static TABLES: &[Table] = &[
         states: &[0, 16146, 14, 15, 2423, 2420, 2414, 2413, 2418, 2409, 2415, 2416, 3830, 4925, 6865, 9901, 11882, 15172, 1, 2257], beds: &[2256, 2257, 2260, 2261, 2264, 2265, 2268, 2269],
         blocks: &[0, 686, 12, 13, 165, 162, 156, 155, 160, 151, 157, 158, 217, 237, 249, 380, 458, 612, 1, 133],
         items: &[276, 273, 267, 266, 271, 262, 268, 269, 75, 406, 419, 1068, 1048, 1050, 1058, 1075, 1035, 1041, 1045, 1279, 1036, 613, 1471], entities: &[161, 145, 74],
-        custom_name: 6, lore: 11, attack_speed: 5, string_parser: 42, bed_entity: -1, plains: 42, player_attack: 34,
+        custom_name: 6, lore: 11, attack_speed: 5, string_parser: 62, bed_entity: -1, plains: 42, player_attack: 34,
         registries: include_bytes!("data/v26_4.registries.nbt"), tags: include_bytes!("data/v26_4.tags.nbt"),
     },
 ];

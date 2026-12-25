@@ -408,7 +408,7 @@ def values(sources, version):
         found["attack_speed"] = find("attribute", ["attack_speed", "generic.attack_speed"])
     if protocol >= 759:
         entries = (official or {}).get("minecraft:command_argument_type", {}).get("entries", {})
-        parser = entries.get("brigadier:string") or entries.get("minecraft:quoted_string")
+        parser = entries.get("brigadier:string") or entries.get("minecraft:word")
         found["string_parser"] = parser["protocol_id"] if parser else mapping(description, ["brigadier:string"])
     found["bed_entity"] = next((i for p, i in reversed(BED_ENTITY) if protocol >= p), -1)
     return found
