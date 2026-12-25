@@ -19,13 +19,14 @@ fn players_hear_what_happens_but_nothing_twice() {
     assert_eq!(heard(&mut client), [""; 0]);
     assert_eq!(heard(&mut other), ["block.wool.place"]);
 
+    stand(&mut app);
     client.send(&PlayerActionC2s {
         action: PlayerAction::StartDestroyBlock,
         position: wool,
         direction: Direction::Up,
         sequence: VarInt(2),
     });
-    tick(&mut app, 12);
+    tick(&mut app, 20);
     client.send(&PlayerActionC2s {
         action: PlayerAction::StopDestroyBlock,
         position: wool,
@@ -68,11 +69,11 @@ fn players_hear_what_happens_but_nothing_twice() {
     };
     give(&mut app, first, 36, ItemKind::Obsidian, 3);
     client.send(&drop);
-    app.update();
+    // It flies before it lies.
+    tick(&mut app, 45);
     let [(landed, _, _)] = thrown(&mut app)[..] else {
         panic!("one item on the ground");
     };
-    tick(&mut app, 45);
     heard(&mut client);
     heard(&mut other);
     move_player(&mut app, first, landed);

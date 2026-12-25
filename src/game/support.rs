@@ -119,7 +119,19 @@ pub fn move_player(app: &mut App, entity: Entity, position: DVec3) {
         .set(position);
 }
 
+/// A mock client never says that it stands, and digging in the air is slow.
+pub fn stand(app: &mut App) {
+    let world = app.world_mut();
+    for mut ground in world
+        .query::<&mut valence::entity::OnGround>()
+        .iter_mut(world)
+    {
+        ground.0 = true;
+    }
+}
+
 pub fn dig_block(app: &mut App, client: &mut MockClientHelper, pos: BlockPos) {
+    stand(app);
     for (sequence, action) in [
         (2, PlayerAction::StartDestroyBlock),
         (3, PlayerAction::StopDestroyBlock),

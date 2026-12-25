@@ -93,6 +93,71 @@ pub struct PlayerDied {
     pub final_kill: bool,
     /// Others who hurt the victim recently.
     pub assists: Vec<Entity>,
+    /// Where the victim was.
+    pub position: DVec3,
+    /// The iron, gold, diamonds and emeralds they carried. The killer gets
+    /// them; without one they drop, or are lost in the void.
+    pub resources: Vec<(ItemKind, u16)>,
+}
+
+/// Each second that a player waits to come back.
+#[derive(Event, Clone, Debug)]
+pub struct RespawnCountdown {
+    pub id: MatchId,
+    pub player: Entity,
+    pub seconds: i64,
+}
+
+/// An arrow of `shooter` hit `victim`, who has this much health left.
+#[derive(Event, Clone, Debug)]
+pub struct ArrowHit {
+    pub id: MatchId,
+    pub shooter: Entity,
+    pub victim: Entity,
+    pub health: f32,
+}
+
+/// Something was shot or thrown. Clients play no sound for others by themselves.
+#[derive(Event, Clone, Debug)]
+pub struct ProjectileLaunched {
+    pub id: MatchId,
+    pub owner: Entity,
+    /// The item it was thrown as; TNT for a lit charge.
+    pub item: ItemKind,
+    pub position: DVec3,
+}
+
+/// A fireball or TNT went off. Its boom is already sent.
+#[derive(Event, Clone, Debug)]
+pub struct Exploded {
+    pub id: MatchId,
+    pub owner: Option<Entity>,
+    pub position: DVec3,
+}
+
+/// A player has done nothing for `combat.afk_ticks`, or is back.
+#[derive(Event, Clone, Debug)]
+pub struct AfkChanged {
+    pub player: Entity,
+    pub afk: bool,
+}
+
+/// A player disconnected and their place is kept. `player` is still in the
+/// world in this tick, so that what they own can be saved.
+#[derive(Event, Clone, Debug)]
+pub struct SeatReserved {
+    pub id: MatchId,
+    pub player: Entity,
+    pub name: String,
+}
+
+/// A player is back in their place, as the new entity `player`.
+#[derive(Event, Clone, Debug)]
+pub struct PlayerRejoined {
+    pub id: MatchId,
+    pub player: Entity,
+    /// The entity they were when they left.
+    pub old: Entity,
 }
 
 /// Back after a death. The start of a match is `MatchStarted`.
@@ -203,8 +268,7 @@ pub struct TrapTriggered {
     pub intruder: Entity,
 }
 
-/// A thrown or shot item has hit something. Nothing sends this until there are
-/// projectiles.
+/// A thrown or shot item has hit something.
 #[derive(Event, Clone, Debug)]
 pub struct ProjectileLanded {
     pub id: MatchId,
@@ -227,6 +291,13 @@ pub(super) fn plugin(app: &mut App) {
         .add_event::<MatchStarted>()
         .add_event::<PlayerHurt>()
         .add_event::<PlayerDied>()
+        .add_event::<RespawnCountdown>()
+        .add_event::<ArrowHit>()
+        .add_event::<ProjectileLaunched>()
+        .add_event::<Exploded>()
+        .add_event::<AfkChanged>()
+        .add_event::<SeatReserved>()
+        .add_event::<PlayerRejoined>()
         .add_event::<PlayerRespawned>()
         .add_event::<BedBroken>()
         .add_event::<TeamEliminated>()

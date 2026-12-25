@@ -51,6 +51,15 @@ pub struct Team {
     pub upgrades: Upgrades,
 }
 
+/// The kept place of a player who disconnected.
+pub struct Away {
+    pub name: String,
+    pub team: usize,
+    pub until: Timer,
+    /// The entity they were.
+    pub old: Entity,
+}
+
 #[derive(Component)]
 pub struct Match {
     pub mode: Mode,
@@ -58,6 +67,8 @@ pub struct Match {
     pub phase: Phase,
     /// The players in the match, in the order in which they joined.
     pub roster: Vec<Entity>,
+    /// Those who may still come back to it.
+    pub away: Vec<Away>,
     /// One for each base of the map.
     pub teams: Vec<Team>,
     /// The blocks that players placed, which are the ones they can break.
@@ -76,6 +87,7 @@ impl Match {
             map,
             phase: Phase::Waiting,
             roster: Vec::new(),
+            away: Vec::new(),
             placed: HashSet::new(),
             time_up: false,
             forced: false,
@@ -294,6 +306,13 @@ fn judge(
             continue;
         }
         let mut alive = vec![false; game.teams.len()];
+        // A seat is kept while its time runs and its bed stands.
+        let beds: Vec<_> = game.teams.iter().map(|team| team.bed).collect();
+        game.away
+            .retain(|away| beds[away.team] && !away.until.done(tick));
+        for away in &game.away {
+            alive[away.team] = true;
+        }
         for &entity in &game.roster {
             if let Ok((_, player, _)) = players.get(entity) {
                 let in_play = !matches!(player.life, Life::Eliminated);
@@ -318,11 +337,15 @@ fn judge(
         let mut members = Vec::new();
         for &entity in &game.roster {
             if let Ok((_, player, mut mode)) = players.get_mut(entity) {
-                *mode = GameMode::Spectator;
+                // Those out already keep their menu of things to do next.
+                if player.life != Life::Eliminated {
+                    *mode = GameMode::Spectator;
+                }
                 commands.entity(entity).remove::<OpenInventory>();
                 members.extend(player.team.map(|team| (entity, team)));
             }
         }
+        game.away.clear();
         game.phase = Phase::Results(Timer::after(tick, gameplay.rounds.results_ticks));
         ended.send(MatchEnded {
             id,

@@ -129,7 +129,8 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
     first_client.send(&UpdateSelectedSlotC2s { slot: 0 });
     let target = app.world().get::<EntityId>(second).unwrap().get();
     tick(&mut app, 40);
-    for _ in 0..4 {
+    // One hit more than the damage alone needs, as health comes back.
+    for _ in 0..5 {
         attack(&mut first_client, target);
         tick(&mut app, 10);
     }

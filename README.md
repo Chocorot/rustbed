@@ -118,6 +118,7 @@ Right-click a lobby guide or run one of these commands to join a queue.
 - Bridge to side islands for diamonds and to mid for emeralds. Defend your
   bed, destroy enemy beds, and be the last surviving team.
 - Use `/lobby` to leave a queue or forfeit your current match.
+- Disconnected? Join again, or use `/rejoin`, while your bed still stands.
 
 Run `cargo test --locked --bin rustbed` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.
 [The architecture guide](docs/architecture.md) is for changing the code.

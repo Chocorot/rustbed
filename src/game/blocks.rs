@@ -4,9 +4,12 @@ use valence::event_loop::EventLoopUpdate;
 use valence::interact_block::InteractBlockEvent;
 use valence::prelude::*;
 use valence::protocol::packets::play::BlockUpdateS2c;
+use valence::protocol::status_effects::StatusEffect;
 use valence::protocol::WritePacket;
 
+use super::effects::Effects;
 use super::matches::{Match, MatchId};
+use super::mining::{self, Digger};
 use super::player::{Life, PlayerQuery, PlayerQueryItem};
 use super::signals::{BedBroken, BlockBroken, BlockPlaced};
 use super::{items, physics};
@@ -26,7 +29,7 @@ pub fn is_replaceable(state: BlockState) -> bool {
 }
 
 /// Whether the block is part of the map, which players cannot break.
-#[allow(dead_code)] // For explosions.
+#[allow(dead_code)] // For what breaks blocks in other ways.
 pub fn is_map_block(game: &Match, pos: BlockPos) -> bool {
     !game.placed.contains(&pos) && game.map.blocks.get(pos) != BlockState::AIR
 }
@@ -153,6 +156,7 @@ fn dig(
     mut matches: Query<(&mut Match, &mut ChunkLayer), Without<Despawned>>,
     mut events: EventReader<DiggingEvent>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
+    effects: Query<&Effects>,
     mut broken: Broken,
 ) {
     let tick = server.current_tick();
@@ -174,10 +178,18 @@ fn dig(
         let Some(state) = layer.block(pos).map(|block| block.state) else {
             continue;
         };
+        let effects = effects.get(event.client).ok();
+        let speed = digging(&gameplay, &layer, &entry, effects, state);
+        let leniency = gameplay.speeds.mining_leniency;
+        // A block that breaks at once is only ever started on.
+        let at_once = mining::ticks(speed, leniency) == 0;
         match event.state {
             DiggingState::Start => {
                 entry.player.digging = in_reach(&gameplay, eye, pos).then_some((pos, tick));
-                continue;
+                entry.player.dig_speed = speed;
+                if !at_once {
+                    continue;
+                }
             }
             DiggingState::Abort => {
                 entry.player.digging = None;
@@ -196,12 +208,9 @@ fn dig(
                     && base.bed_blocks().contains(&pos)
             })
             .map(|base| (base.index, base.bed_blocks()));
-        let item = entry.inventory.slot(entry.held.slot()).item;
-        let min_ticks = if enemy_bed.is_some() {
-            4
-        } else {
-            mining_ticks(state, item)
-        };
+        // Landing or surfacing during a dig speeds the client up only from
+        // then on, so the faster of the two ends is taken.
+        let min_ticks = mining::ticks(speed.max(entry.player.dig_speed), leniency);
         if entry
             .player
             .digging
@@ -249,20 +258,26 @@ fn dig(
     }
 }
 
-/// The fewest ticks in which a client can break a block.
-fn mining_ticks(state: BlockState, item: ItemKind) -> i64 {
-    let diamond = item == ItemKind::DiamondPickaxe;
-    let pickaxe = diamond || item == ItemKind::WoodenPickaxe;
-    match state {
-        BlockState::OBSIDIAN if diamond => 180,
-        BlockState::OBSIDIAN => 4_900,
-        BlockState::TERRACOTTA if diamond => 3,
-        BlockState::TERRACOTTA if pickaxe => 6,
-        BlockState::TERRACOTTA => 55,
-        BlockState::OAK_PLANKS => 55,
-        _ if item == ItemKind::Shears => 3,
-        _ => 11,
-    }
+/// The part of a block that this player breaks off in a tick, as it is now.
+fn digging(
+    gameplay: &Gameplay,
+    layer: &ChunkLayer,
+    entry: &PlayerQueryItem,
+    effects: Option<&Effects>,
+    state: BlockState,
+) -> f64 {
+    let held = entry.inventory.slot(entry.held.slot());
+    let eye = physics::eye(entry.position.0, entry.entity_flags.sneaking());
+    let level = |effect| effects.map_or(0, |effects| effects.level(effect));
+    let digger = Digger {
+        item: held.item,
+        efficiency: items::enchantment(held, "efficiency").clamp(0, 10) as u8,
+        haste: level(StatusEffect::Haste),
+        fatigue: level(StatusEffect::MiningFatigue),
+        head_in_water: physics::in_water(layer, eye),
+        on_ground: entry.ground.0,
+    };
+    mining::progress(state, digger, gameplay.speeds.haste_per_level)
 }
 
 pub(super) fn plugin(app: &mut App) {

@@ -1,3 +1,4 @@
+use crate::game::combat::{Cause, Hurt};
 use crate::game::support::*;
 
 #[test]
@@ -61,4 +62,67 @@ fn players_reach_the_lobby_with_full_health() {
         .map(|frame| frame.decode::<HealthUpdateS2c>().unwrap().health)
         .collect();
     assert_eq!(health.last(), Some(&STARTING_HEALTH), "sent {health:?}");
+}
+
+fn iron(app: &App, entity: Entity) -> u16 {
+    let inventory = app.world().get::<Inventory>(entity).unwrap();
+    crate::game::items::balance(inventory, ItemKind::IronIngot)
+}
+
+fn lying_iron(app: &mut App) -> u16 {
+    let mut query = app
+        .world_mut()
+        .query_filtered::<&valence::entity::item::Stack, (With<drops::Loose>, Without<Despawned>)>(
+        );
+    let stacks = query.iter(app.world());
+    stacks
+        .filter(|stack| stack.0.item == ItemKind::IronIngot)
+        .map(|stack| stack.0.count as u16)
+        .sum()
+}
+
+#[test]
+fn resources_go_to_the_killer_or_drop_or_are_lost() {
+    for (cause, killed, got, lies) in [
+        (Cause::Melee, true, 70, 0),
+        (Cause::Fall, false, 0, 70),
+        (Cause::Void, false, 0, 0),
+        (Cause::Void, true, 70, 0),
+    ] {
+        let mut app = setup(true);
+        let [(first, _, _), (second, _, _)] = solo(&mut app);
+        move_player(&mut app, first, DVec3::new(0.5, 65.0, 9.5));
+        move_player(&mut app, second, DVec3::new(8.5, 65.0, 9.5));
+        give(&mut app, first, 9, ItemKind::IronIngot, 64);
+        give(&mut app, first, 10, ItemKind::IronIngot, 6);
+        let mut death = Hurt::lethal(first, cause);
+        death.attacker = killed.then_some(second);
+        app.world_mut().send_event(death);
+        tick(&mut app, 2);
+        assert_eq!(iron(&app, second), got, "{cause:?}");
+        assert_eq!(lying_iron(&mut app), lies, "{cause:?}");
+        assert_eq!(iron(&app, first), 0);
+    }
+}
+
+#[test]
+fn the_dead_wait_above_the_map_and_count_down() {
+    let mut app = setup(true);
+    let [(first, _, _), _] = solo(&mut app);
+    record::<signals::RespawnCountdown>(&mut app);
+    app.world_mut().send_event(Hurt::lethal(first, Cause::Void));
+    tick(&mut app, 2);
+    assert_eq!(
+        *app.world().get::<GameMode>(first).unwrap(),
+        GameMode::Spectator
+    );
+    let above = round(&app, Mode::Solo).map.spectator_spawn;
+    assert_eq!(app.world().get::<Position>(first).unwrap().0, above.into());
+    tick(&mut app, RESPAWN_DELAY + 2);
+    let seconds: Vec<_> = recorded::<signals::RespawnCountdown>(&app)
+        .iter()
+        .map(|countdown| countdown.seconds)
+        .collect();
+    assert_eq!(seconds, [5, 4, 3, 2, 1]);
+    assert_eq!(player(&app, first).life, Life::Alive);
 }

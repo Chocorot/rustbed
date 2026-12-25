@@ -217,6 +217,7 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
     ] {
         file.range(key, value, low, high);
     }
+    check_feel(file, gameplay);
     let rates = &gameplay.generators;
     let rounds = &gameplay.rounds;
     for (key, value, low) in [
@@ -267,6 +268,224 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
     for (index, entry) in gameplay.timeline.events.iter().enumerate() {
         let key = format!("timeline.events.{index}.at_seconds");
         file.range(&key, entry.at_seconds as f64, 0.0, MAX_TICKS / 20.0);
+    }
+}
+
+/// The numbers of knockback, projectiles, explosions and movement.
+fn check_feel(file: &mut File, gameplay: &Gameplay) {
+    let combat = &gameplay.combat;
+    let speeds = &gameplay.speeds;
+    let shots = &gameplay.projectiles;
+    let rounds = &gameplay.rounds;
+    for (key, value, low, high) in [
+        (
+            "combat.diamond_sword_damage",
+            f64::from(combat.diamond_sword_damage),
+            0.0,
+            1000.0,
+        ),
+        (
+            "combat.sprint_knockback_up",
+            f64::from(combat.sprint_knockback_up),
+            0.0,
+            1000.0,
+        ),
+        (
+            "combat.knockback_up_max",
+            f64::from(combat.knockback_up_max),
+            0.0,
+            1000.0,
+        ),
+        (
+            "combat.motion_kept",
+            f64::from(combat.motion_kept),
+            0.0,
+            1.0,
+        ),
+        (
+            "combat.punch_knockback",
+            f64::from(combat.punch_knockback),
+            0.0,
+            1000.0,
+        ),
+        (
+            "combat.punch_knockback_up",
+            f64::from(combat.punch_knockback_up),
+            0.0,
+            1000.0,
+        ),
+        (
+            "combat.resistance_per_level",
+            f64::from(combat.resistance_per_level),
+            0.0,
+            1.0,
+        ),
+        (
+            "combat.strength_per_level",
+            f64::from(combat.strength_per_level),
+            0.0,
+            1000.0,
+        ),
+        ("combat.rewind_ticks", combat.rewind_ticks as f64, 0.0, 20.0),
+        (
+            "combat.explosion_fall_multiplier",
+            f64::from(combat.explosion_fall_multiplier),
+            0.0,
+            1.0,
+        ),
+        ("combat.afk_ticks", combat.afk_ticks as f64, 0.0, MAX_TICKS),
+        ("speeds.movement", speeds.movement, 0.0, 1.0),
+        ("speeds.speed_per_level", speeds.speed_per_level, 0.0, 10.0),
+        (
+            "speeds.slowness_per_level",
+            speeds.slowness_per_level,
+            0.0,
+            1.0,
+        ),
+        ("speeds.haste_per_level", speeds.haste_per_level, 0.0, 10.0),
+        ("speeds.mining_leniency", speeds.mining_leniency, 0.0, 1.0),
+        (
+            "speeds.spectator_flying",
+            f64::from(speeds.spectator_flying),
+            0.0,
+            1.0,
+        ),
+        (
+            "speeds.spectator_flying_step",
+            f64::from(speeds.spectator_flying_step),
+            0.0,
+            0.25,
+        ),
+        ("projectiles.arrow_speed", shots.arrow_speed, 0.0, 20.0),
+        (
+            "projectiles.arrow_damage",
+            f64::from(shots.arrow_damage),
+            0.0,
+            1000.0,
+        ),
+        (
+            "projectiles.bow_full_ticks",
+            shots.bow_full_ticks as f64,
+            1.0,
+            1200.0,
+        ),
+        (
+            "projectiles.arrow_lifetime_ticks",
+            shots.arrow_lifetime_ticks as f64,
+            1.0,
+            MAX_TICKS,
+        ),
+        ("projectiles.throw_speed", shots.throw_speed, 0.0, 20.0),
+        ("projectiles.throw_gravity", shots.throw_gravity, 0.0, 10.0),
+        ("projectiles.throw_drag", shots.throw_drag, 0.0, 1.0),
+        (
+            "projectiles.pearl_damage",
+            f64::from(shots.pearl_damage),
+            0.0,
+            1000.0,
+        ),
+        (
+            "projectiles.egg_blocks",
+            f64::from(shots.egg_blocks),
+            0.0,
+            512.0,
+        ),
+        (
+            "projectiles.max_per_player",
+            shots.max_per_player as f64,
+            1.0,
+            256.0,
+        ),
+        (
+            "projectiles.fireball_speed",
+            shots.fireball_speed,
+            0.0,
+            10.0,
+        ),
+        (
+            "projectiles.fireball_acceleration",
+            shots.fireball_acceleration,
+            0.0,
+            1.0,
+        ),
+        ("projectiles.fireball_drag", shots.fireball_drag, 0.0, 1.0),
+        (
+            "projectiles.fireball_cooldown_ticks",
+            shots.fireball_cooldown_ticks as f64,
+            0.0,
+            MAX_TICKS,
+        ),
+        (
+            "projectiles.fireball_lifetime_ticks",
+            shots.fireball_lifetime_ticks as f64,
+            1.0,
+            MAX_TICKS,
+        ),
+        (
+            "projectiles.fireball_power",
+            f64::from(shots.fireball_power),
+            0.0,
+            10.0,
+        ),
+        (
+            "projectiles.fireball_damage",
+            f64::from(shots.fireball_damage),
+            0.0,
+            1000.0,
+        ),
+        ("projectiles.fireball_push", shots.fireball_push, 0.0, 10.0),
+        (
+            "projectiles.fireball_push_up",
+            shots.fireball_push_up,
+            0.0,
+            10.0,
+        ),
+        (
+            "projectiles.tnt_fuse_ticks",
+            shots.tnt_fuse_ticks as f64,
+            1.0,
+            MAX_TICKS,
+        ),
+        (
+            "projectiles.tnt_power",
+            f64::from(shots.tnt_power),
+            0.0,
+            10.0,
+        ),
+        (
+            "projectiles.tnt_damage",
+            f64::from(shots.tnt_damage),
+            0.0,
+            1000.0,
+        ),
+        ("projectiles.tnt_push", shots.tnt_push, 0.0, 10.0),
+        ("projectiles.tnt_push_up", shots.tnt_push_up, 0.0, 10.0),
+        (
+            "projectiles.self_damage",
+            f64::from(shots.self_damage),
+            0.0,
+            10.0,
+        ),
+        (
+            "projectiles.explosions_per_tick",
+            shots.explosions_per_tick as f64,
+            1.0,
+            256.0,
+        ),
+        ("projectiles.item_speed", shots.item_speed, 0.0, 4.0),
+        ("projectiles.item_up", shots.item_up, 0.0, 4.0),
+        ("projectiles.item_gravity", shots.item_gravity, 0.0, 1.0),
+        ("projectiles.item_drag", shots.item_drag, 0.0, 1.0),
+        (
+            "rounds.rejoin_ticks",
+            rounds.rejoin_ticks as f64,
+            0.0,
+            MAX_TICKS,
+        ),
+        ("rounds.split_radius", rounds.split_radius, 0.0, 16.0),
+        ("rounds.merge_radius", rounds.merge_radius, 0.0, 4.0),
+    ] {
+        file.range(key, value, low, high);
     }
 }
 

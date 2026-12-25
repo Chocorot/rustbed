@@ -18,6 +18,7 @@ pub fn sword_damage(gameplay: &Gameplay, item: ItemKind) -> f32 {
         ItemKind::WoodenSword => combat.wooden_sword_damage,
         ItemKind::StoneSword => combat.stone_sword_damage,
         ItemKind::IronSword => combat.iron_sword_damage,
+        ItemKind::DiamondSword => combat.diamond_sword_damage,
         _ => combat.fist_damage,
     }
 }
@@ -25,7 +26,7 @@ pub fn sword_damage(gameplay: &Gameplay, item: ItemKind) -> f32 {
 pub fn is_sword(item: ItemKind) -> bool {
     matches!(
         item,
-        ItemKind::WoodenSword | ItemKind::StoneSword | ItemKind::IronSword
+        ItemKind::WoodenSword | ItemKind::StoneSword | ItemKind::IronSword | ItemKind::DiamondSword
     )
 }
 
@@ -52,12 +53,10 @@ pub fn currency(currency: Currency) -> ItemKind {
 }
 
 /// An item that is told apart from others of its kind.
-#[allow(dead_code)] // For items with an action of their own.
 pub fn tagged(kind: ItemKind, count: i8, tag: &str) -> ItemStack {
     ItemStack::new(kind, count, Some(compound!(TAG => tag.to_owned())))
 }
 
-#[allow(dead_code)] // For items with an action of their own.
 pub fn tag(stack: &ItemStack) -> Option<&str> {
     match stack.nbt.as_ref()?.get(TAG)? {
         valence::nbt::Value::String(tag) => Some(tag),
@@ -66,7 +65,6 @@ pub fn tag(stack: &ItemStack) -> Option<&str> {
 }
 
 /// The level of an enchantment, by its name without `minecraft:`. 0 without.
-#[allow(dead_code)] // For bows, tools and the knockback stick.
 pub fn enchantment(stack: &ItemStack, name: &str) -> i32 {
     use valence::nbt::{List, Value};
     let listed = stack.nbt.as_ref().and_then(|nbt| nbt.get("Enchantments"));

@@ -46,9 +46,12 @@ block, for example because a player stands there, the item returns to the stack.
   Shop items cannot be moved out, and your own items cannot be put in.
 - Closing a window returns the item on the cursor and any in the crafting slots
   to your inventory. What does not fit is dropped.
-- A dropped item lands up to two blocks ahead of you, and anyone can pick it up
-  after two seconds. It disappears after five minutes. A dropped shield returns
-  to you.
+- A dropped item flies where you look, keeps your speed, then falls, slides and
+  stops at walls. Anyone can pick it up after two seconds. Equal stacks that
+  lie together join into one. It disappears after five minutes, or in the void.
+  A dropped shield returns to you.
+- Teammates who stand together at a generator each get what one of them picks
+  up from it.
 
 ## Upgrades
 
@@ -68,11 +71,21 @@ Your own blocks and footsteps come from your client. 1.8 is an exception: it
 leaves the sounds of placing a block and picking up an item to the server, so
 the 1.8 adapter adds them. Footsteps of other players are not sent.
 
-## Combat and results
+## Combat
 
-Start each life with a wooden sword. There is no attack charge. After taking a
-hit, a player has a half-second damage window in which only the extra damage
-from a stronger hit applies. Sprint hits increase knockback.
+Start each life with a wooden sword. There is no attack charge; the numbers
+follow Java 1.8. After taking a hit, a player has a half-second damage window in
+which only the extra damage from a stronger hit applies.
+
+- A hit pushes the victim away and up, and keeps half of the speed they had.
+- A sprint or a Knockback enchantment pushes farther. A sprint counts for one
+  hit: start it again for the next.
+- A hit while falling is critical and does half as much again.
+- Armor, Protection, Resistance and Sharpness count as in 1.8.
+- A high ping gets a little help: a hit counts if it reaches where the victim
+  was a moment ago.
+- One health point comes back every four seconds.
+- Spawn protection ends as soon as you attack, shoot or throw.
 
 To block, hold your sword and keep right-click held.
 
@@ -83,14 +96,51 @@ To block, hold your sword and keep right-click held.
 
 On every release, blocking reduces melee damage by the 1.8 sword-blocking rules.
 
-Arena structures are permanent. Players can mine placed blocks and destroy
-either half of an enemy bed. Falling far enough causes fall damage and falling
-into the void is lethal. Dying with an intact bed starts a five-second respawn.
-Dying after bed loss is a final death. A respawn already earned before the bed
-break still completes. Disconnecting or using `/lobby` forfeits the match.
+## Things that fly
 
-The scoreboard shows each team's bed state and time remaining. The last
-surviving team wins. A round ends in a draw if every team is eliminated or
-25 minutes elapse with more than one team alive. After results, everyone returns
-to the lobby to pick a mode, and the match and its arena are removed. Falling
-into the void within 10 seconds of a hit counts as a kill for the attacker.
+| Item | Right click |
+| --- | --- |
+| Bow (needs arrows) | Hold to draw, let go to shoot. Power, Punch and Flame work |
+| Fireball (fire charge) | Flies straight and explodes. Half a second between two |
+| TNT | Place it: it is lit at once and explodes after 2.6 seconds |
+| Ender pearl | Takes you where it lands, for some health |
+| Bridge egg (egg) | Lays a bridge of your wool along its flight |
+| Snowball | Pushes who it hits |
+
+Explosions throw players and break only blocks that players placed; beds and
+glass stay, and glass shields what is behind it. Your own explosion hurts you
+little and teammates not at all, so it can carry you (a fireball or TNT jump).
+The fall after it does half damage.
+
+The shop does not sell these items yet.
+
+## Dying
+
+- With your bed standing you respawn after five seconds, and watch from above
+  the map meanwhile.
+- Your iron, gold, diamonds and emeralds go to whoever killed you. Without a
+  killer they drop where you died, or are lost in the void. A hit within the
+  last ten seconds counts.
+- After your bed is gone a death is final. You can then fly over the match,
+  unseen and unable to touch anything. Your items: a teleporter to a player, a
+  flying speed setting, play again, and back to the lobby.
+- If you disconnect while your bed stands, you have three minutes to come back:
+  join again or use `/rejoin`. A team whose players are all away that long is
+  out. Disconnecting during a fight counts as being killed. `/lobby` gives up your
+  place for good.
+
+## Blocks and falls
+
+Arena structures are permanent. Players can mine placed blocks and destroy
+either half of an enemy bed. Blocks take as long as in Minecraft: the right tool,
+Efficiency and Haste are faster; water and being in the air are slower. Falling
+more than three blocks hurts, unless water, a ladder, a vine or a cobweb stops
+you. Falling into the void is lethal.
+
+## Results
+
+A respawn already earned before the bed breaks still completes. The scoreboard
+shows each team's bed state and time remaining. The last surviving team wins. A
+round ends in a draw if every team is eliminated or 25 minutes elapse with more
+than one team alive. After results, everyone returns to the lobby to pick a
+mode, and the match and its arena are removed.

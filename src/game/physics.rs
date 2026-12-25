@@ -21,7 +21,7 @@ impl Solids for crate::map::Blocks {
     }
 }
 
-fn cell(point: DVec3) -> BlockPos {
+pub fn cell(point: DVec3) -> BlockPos {
     let cell = point.floor().as_ivec3();
     BlockPos::new(cell.x, cell.y, cell.z)
 }
@@ -70,6 +70,81 @@ pub fn body(position: DVec3, sneaking: bool) -> Aabb {
     Aabb::from_bottom_size(position, DVec3::new(0.6, height, 0.6))
 }
 
+/// Whether the block at a point is water.
+pub fn in_water(world: &impl Solids, point: DVec3) -> bool {
+    world
+        .state(cell(point))
+        .is_some_and(|state| state.to_kind() == BlockKind::Water)
+}
+
+/// Whether a player here hangs on something that ends a fall: water, a ladder,
+/// a vine or a cobweb.
+pub fn breaks_fall(world: &impl Solids, feet: DVec3) -> bool {
+    world.state(cell(feet)).is_some_and(|state| {
+        matches!(
+            state.to_kind(),
+            BlockKind::Water | BlockKind::Ladder | BlockKind::Vine | BlockKind::Cobweb
+        )
+    })
+}
+
+/// Where along the way from `start` to `end` a box is first entered, from 0 to 1.
+pub fn enters(start: DVec3, end: DVec3, min: DVec3, max: DVec3) -> Option<f64> {
+    let step = end - start;
+    let (mut near, mut far) = (0.0_f64, 1.0_f64);
+    for axis in 0..3 {
+        if step[axis].abs() < 1e-12 {
+            if start[axis] < min[axis] || start[axis] > max[axis] {
+                return None;
+            }
+            continue;
+        }
+        let a = (min[axis] - start[axis]) / step[axis];
+        let b = (max[axis] - start[axis]) / step[axis];
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+    }
+    (near <= far).then_some(near)
+}
+
+/// The first block on the way from `start` to `end`: how far along, and which.
+/// The way is cut into pieces shorter than a block, so it is cheap for the short
+/// steps that a projectile makes.
+pub fn raycast(world: &impl Solids, start: DVec3, end: DVec3) -> Option<(f64, BlockPos)> {
+    // A projectile never goes this far in a tick; do not loop for one that does.
+    let pieces = (start.distance(end) / 0.5).ceil().clamp(1.0, 64.0) as i32;
+    let mut best: Option<(f64, BlockPos)> = None;
+    for piece in 0..pieces {
+        let from = start.lerp(end, f64::from(piece) / f64::from(pieces));
+        let to = start.lerp(end, f64::from(piece + 1) / f64::from(pieces));
+        let low = cell(from.min(to));
+        let high = cell(from.max(to));
+        for x in low.x..=high.x {
+            // Fences reach half a block above their own.
+            for y in low.y - 1..=high.y {
+                for z in low.z..=high.z {
+                    let pos = BlockPos::new(x, y, z);
+                    let Some(state) = world.state(pos) else {
+                        continue;
+                    };
+                    for shape in state.collision_shapes() {
+                        let min = corner(pos) + shape.min();
+                        let max = corner(pos) + shape.max();
+                        let hit = enters(start, end, min, max);
+                        if let Some(at) = hit.filter(|at| best.is_none_or(|b| *at < b.0)) {
+                            best = Some((at, pos));
+                        }
+                    }
+                }
+            }
+        }
+        if best.is_some() {
+            break;
+        }
+    }
+    best
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     /// How far the box can go.
@@ -80,7 +155,6 @@ pub struct Motion {
 
 /// Moves a box through the world until blocks stop it, one direction at a time
 /// as the game does: up or down first.
-#[allow(dead_code)] // For falling items and projectiles.
 pub fn collide(world: &impl Solids, body: Aabb, movement: DVec3) -> Motion {
     const SLACK: f64 = 1e-7;
     let (mut min, mut max) = (body.min(), body.max());

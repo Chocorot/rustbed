@@ -12,18 +12,23 @@ pub mod commands;
 pub mod drops;
 pub mod effects;
 pub mod events;
+pub mod explosions;
 pub mod generators;
 pub mod hologram;
 pub mod items;
 pub mod matches;
+pub mod mining;
+pub mod motion;
 pub mod npc;
 pub mod physics;
 pub mod player;
 pub mod projectiles;
 pub mod queue;
+pub mod reconnect;
 pub mod shop;
 pub mod signals;
 pub mod sounds;
+pub mod spectate;
 pub mod stats;
 pub mod timer;
 pub mod ui;
@@ -105,6 +110,12 @@ impl Plugin for GamePlugin {
                 items::plugin,
                 chests::plugin,
                 events::plugin,
+            ))
+            .add_plugins((
+                motion::plugin,
+                explosions::plugin,
+                spectate::plugin,
+                reconnect::plugin,
             ))
             .add_plugins((
                 effects::plugin,

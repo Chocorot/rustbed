@@ -1,3 +1,6 @@
+use valence::inventory::InventoryKind;
+
+use super::{defence, knockback, reduce, Cause, Defence};
 use crate::game::support::*;
 
 #[test]
@@ -32,15 +35,16 @@ fn combat_checks_blocking_hurt_window_and_independent_matches() {
         direction: Direction::Down,
         sequence: VarInt(2),
     });
+    // Within the hurt window the same blow does nothing, blocked or not: as in
+    // 1.8 it is compared before the sword softens it.
     attack(&mut attacker, entity_id);
     app.update();
-    assert_eq!(player(&app, second).health, 15.0);
-    attack(&mut attacker, entity_id);
+    assert_eq!(player(&app, second).health, 17.0);
     tick(&mut app, 9);
-    assert_eq!(player(&app, second).health, 15.0);
+    assert_eq!(player(&app, second).health, 17.0);
     attack(&mut attacker, entity_id);
     app.update();
-    assert_eq!(player(&app, second).health, 10.0);
+    assert_eq!(player(&app, second).health, 12.0);
 }
 
 #[test]
@@ -56,4 +60,78 @@ fn hits_reach_as_far_as_the_client_allows() {
         let hurt = player(&app, second).health < STARTING_HEALTH;
         assert_eq!(hurt, hits, "{distance} blocks away");
     }
+}
+
+#[test]
+fn knockback_grows_with_a_sprint_and_keeps_part_of_the_motion() {
+    let rules = Gameplay::default().combat;
+    let still = |levels| knockback(&rules, DVec3::ZERO, DVec3::Z * 2.0, 0.0, levels);
+    // Blocks per second: 0.4 a tick away and up.
+    assert_eq!(still(0), Vec3::new(0.0, 8.0, 8.0));
+    // A sprint adds 0.5 a tick where the attacker looks, and 0.1 up.
+    assert_eq!(still(1), Vec3::new(0.0, 10.0, 18.0));
+    assert_eq!(still(2), Vec3::new(0.0, 10.0, 28.0));
+    // Running at the attacker takes half of that speed off the push.
+    let running = knockback(&rules, DVec3::Z * -0.2, DVec3::Z, 0.0, 0);
+    assert_eq!(running.z, 6.0);
+    // A victim in a jump goes no higher than the cap.
+    let jumping = knockback(&rules, DVec3::Y * 0.4, DVec3::Z, 0.0, 0);
+    assert_eq!(jumping.y, rules.knockback_up_max);
+    let broken = knockback(&rules, DVec3::NAN, DVec3::Z, f32::NAN, 1);
+    assert_eq!(broken, Vec3::ZERO);
+}
+
+#[test]
+fn a_sprint_counts_for_one_hit() {
+    let mut app = setup(true);
+    let [(first, mut client, _), (second, _, _)] = solo(&mut app);
+    let target = app.world().get::<EntityId>(second).unwrap().get();
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 0.5));
+    move_player(&mut app, second, DVec3::new(0.5, 65.0, 2.0));
+    app.world_mut().get_mut::<Player>(first).unwrap().sprinting = true;
+    attack(&mut client, target);
+    app.update();
+    assert!(!player(&app, first).sprinting);
+}
+
+#[test]
+fn armor_and_protection_take_their_share_in_order() {
+    let rules = Gameplay::default().combat;
+    let reduced = |defence| reduce(&rules, 10.0, Cause::Melee, defence);
+    let bare = Defence::default();
+    assert_eq!(reduced(bare), 10.0);
+    // Full diamond: 20 points, each worth 4 in 100.
+    let diamond = Defence { armor: 20, ..bare };
+    assert!((reduced(diamond) - 2.0).abs() < 1e-5);
+    let blocking = Defence {
+        blocking: true,
+        ..bare
+    };
+    assert_eq!(reduced(blocking), 5.5);
+    let resisting = Defence {
+        resistance: 1,
+        ..bare
+    };
+    assert_eq!(reduced(resisting), 8.0);
+    // Protection 1 on four pieces: factor 4, of which 3 counts.
+    let protected = Defence {
+        protection: 4,
+        ..bare
+    };
+    assert!((reduced(protected) - 8.8).abs() < 1e-5);
+    // Armor does not soften a fall, and nothing softens the void.
+    assert_eq!(reduce(&rules, 10.0, Cause::Fall, diamond), 10.0);
+    assert_eq!(reduce(&rules, 10.0, Cause::Void, resisting), 10.0);
+
+    let mut inventory = Inventory::new(InventoryKind::Player);
+    for (slot, item) in [
+        (5, ItemKind::LeatherHelmet),
+        (6, ItemKind::LeatherChestplate),
+        (7, ItemKind::DiamondLeggings),
+        (8, ItemKind::DiamondBoots),
+    ] {
+        inventory.set_slot(slot, ItemStack::new(item, 1, None));
+    }
+    let worn = defence(&inventory, 1);
+    assert_eq!((worn.armor, worn.protection), (13, 4));
 }

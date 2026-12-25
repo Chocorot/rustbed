@@ -36,7 +36,10 @@ fn admin_commands_are_for_admins_and_the_console() {
     let (_, mut other) = connect(&mut app, "Other");
     app.update();
     assert!(offered(&mut boss_client).contains(&"kick".to_owned()));
-    assert_eq!(offered(&mut other), ["shop", "buy", "play", "lobby"]);
+    assert_eq!(
+        offered(&mut other),
+        ["shop", "buy", "play", "lobby", "rejoin"]
+    );
 
     command(&mut boss_client, "kick Other");
     command(&mut other, "kick Boss");

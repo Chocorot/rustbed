@@ -21,13 +21,18 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `matches` | `Match`, `Phase`, `Team`, `Maps`; countdown, start, results, removal |
 | `queue` | `JoinQueue` and `/play`: finds or creates a match |
 | `player` | `Player`, `Life`, `PlayerQuery`; world changes, spawn, death, respawn, falls, `/lobby` |
-| `combat` | `Hurt`, damage, melee, blocking |
-| `blocks` | Placing, digging, block predicates |
-| `physics` | Line of sight, box collision, player box |
+| `combat` | `Hurt`, damage, armor, melee, knockback, natural healing |
+| `blocks`, `mining` | Placing, digging, block predicates; breaking times |
+| `physics` | Line of sight, ray casts, box collision, player box |
+| `motion` | `Trail`: where a player was, their speed, AFK |
 | `items` | Inventory arithmetic, starting kit, item tags |
 | `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, products and prices |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
+| `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
+| `explosions` | `Blasts`: push, damage and broken blocks |
+| `spectate` | The hidden layer of the dead, and the spectator items |
+| `reconnect` | Kept seats, `/rejoin` |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
 | `ui`, `chat`, `sounds` | Sidebar and action bar; chat lines; sounds |
@@ -35,7 +40,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `commands` | The command registry |
 | `stats` | `Profile`, kept per player |
 | `timer` | `Timer`, a deadline in ticks |
-| `projectiles`, `chests`, `hologram` | Empty plugins, to be filled |
+| `chests`, `hologram` | Empty plugins, to be filled |
 
 Each module has a `plugin` function. `GamePlugin` adds them all in one list.
 
@@ -84,6 +89,23 @@ change `Player::health` to damage someone. Spawn protection, the hurt window,
 void credit, the health packet and death follow from it (`Cause::Void` ignores
 protection). `player::die` is the only way to die.
 
+## Items and movement
+
+- `drops::spawn(commands, id, position, stack, until)`: with `until` the item
+  falls; without it, it is a generator's, stays and is split among teammates.
+  `drops::toss` also takes a speed. A moving item is sent its speed and its
+  position only now and then, as clients simulate it.
+- Speeds in the game are in blocks per tick; `Velocity` and
+  `Client::set_velocity` want blocks per second (times 20).
+- `motion::Trail::velocity` estimates a player's speed; clients do not tell it.
+- Push a player only through `Hurt::knockback` or an explosion.
+- Change what a player has through `effects::ApplyEffect`; take effects away
+  with `Effects::remove` or `clear`.
+- To blow something up, push a `Blast` onto `explosions::Blasts`.
+- A spectator has the `spectate::Spectator` component, or is
+  `Life::Respawning`. Their entity is in another layer: leave them out of
+  anything that the living can touch.
+
 ## Events
 
 Read these instead of editing the code that causes them (`game/signals.rs`):
@@ -92,11 +114,16 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 `PlayerDied` (killer, assists, final kill), `PlayerRespawned`, `BedBroken`,
 `TeamEliminated`, `MatchEnded`, `Purchased`, `UpgradeBought`,
 `PurchaseRefused`, `ItemPickedUp`, `BlockPlaced`, `BlockBroken`,
-`TimelineReached`, `TrapTriggered` and `ProjectileLanded` (nothing sends these yet), `Reloaded`,
+`RespawnCountdown` (each second), `ArrowHit` (the victim's health),
+`ProjectileLaunched`, `ProjectileLanded`, `Exploded`, `AfkChanged`,
+`SeatReserved` and `PlayerRejoined` (`old` is the entity that left),
+`TimelineReached` and `TrapTriggered` (nothing sends these yet), `Reloaded`,
 `Stopping`.
 
 `PlayerRespawned` is only for coming back after a death. `PlayerLeft` covers
-`/lobby`, switching queues and disconnecting, not the return after results.
+`/lobby`, switching queues and disconnecting, not the return after results. A
+disconnect during a match can keep the seat: it is then in `Match::away`, the
+player is not in `roster`, and their team counts as alive until the time is up.
 
 ## Maps
 
@@ -195,6 +222,7 @@ Each module's tests are in `src/game/<module>/tests.rs`. Start with
 | `base_of(mode, team)`, `player(app, entity)` | A map's base; a `Player` |
 | `give`, `item`, `move_player` | Inventory and position |
 | `place`, `dig_block`, `attack`, `click` | What a client does |
+| `stand` | A mock client on the ground, else digging is slow |
 | `record::<E>(app)`, `recorded::<E>(app)` | Keep events of a type |
 | `heard`, `corrections`, `thrown` | What a client got; thrown items |
 
