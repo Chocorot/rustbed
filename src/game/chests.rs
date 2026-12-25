@@ -23,7 +23,7 @@ use super::items;
 use super::matches::{Match, MatchId, MatchScoped};
 use super::player::{Life, Player, PlayerQuery};
 use super::shop;
-use super::signals::{ChestClosed, ChestOpened};
+use super::signals::{ChestClosed, ChestOpened, PlayerRejoined};
 use super::{physics, GameSet};
 use crate::arena;
 use crate::config::Gameplay;
@@ -252,6 +252,17 @@ fn use_chests(
             pos,
             ender,
         });
+    }
+}
+
+/// The ender chest of someone who disconnected is theirs again.
+fn hand_back(mut rejoined: EventReader<PlayerRejoined>, mut chests: Query<&mut Chest>) {
+    for event in rejoined.read() {
+        for mut chest in &mut chests {
+            if chest.owner == Owner::Player(event.old) {
+                chest.owner = Owner::Player(event.player);
+            }
+        }
     }
 }
 
@@ -548,7 +559,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(EventLoopUpdate, use_chests)
         .add_systems(EventLoopPostUpdate, (guard, remember).chain())
         .add_systems(Update, build.in_set(GameSet::Present))
-        .add_systems(Update, (tidy, opened).in_set(GameSet::Present))
+        .add_systems(Update, (tidy, opened, hand_back).in_set(GameSet::Present))
         // Everything since the last tick, before the first packet of this one.
         .add_systems(First, remember)
         .add_systems(Last, forget);

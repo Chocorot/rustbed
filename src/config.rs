@@ -101,6 +101,17 @@ pub struct Combat {
     pub spawn_protection_ticks: i64,
     /// How long after a hit a fall into the void still counts for the attacker.
     pub kill_credit_ticks: i64,
+    pub diamond_sword_damage: f32,
+    pub sprint_knockback_up: f32,
+    pub knockback_up_max: f32,
+    pub motion_kept: f32,
+    pub punch_knockback: f32,
+    pub punch_knockback_up: f32,
+    pub resistance_per_level: f32,
+    pub strength_per_level: f32,
+    pub rewind_ticks: i64,
+    pub explosion_fall_multiplier: f32,
+    pub afk_ticks: i64,
 }
 
 impl Default for Combat {
@@ -119,12 +130,23 @@ impl Default for Combat {
             attack_reach: 3.5,
             // What the vanilla server allows, for the same reason.
             block_reach: 6.0,
-            knockback: 6.0,
+            knockback: 8.0,
             sprint_knockback: 10.0,
-            knockback_up: 6.0,
+            knockback_up: 8.0,
             safe_fall_blocks: 3.0,
             spawn_protection_ticks: 40,
             kill_credit_ticks: 200,
+            diamond_sword_damage: 8.0,
+            sprint_knockback_up: 2.0,
+            knockback_up_max: 8.0,
+            motion_kept: 0.5,
+            punch_knockback: 12.0,
+            punch_knockback_up: 2.0,
+            resistance_per_level: 0.2,
+            strength_per_level: 1.3,
+            rewind_ticks: 6,
+            explosion_fall_multiplier: 0.5,
+            afk_ticks: 1200,
         }
     }
 }
@@ -140,7 +162,7 @@ pub struct Healing {
 impl Default for Healing {
     fn default() -> Self {
         Self {
-            interval_ticks: 0,
+            interval_ticks: 80,
             amount: 1.0,
         }
     }
@@ -151,12 +173,26 @@ impl Default for Healing {
 pub struct Speeds {
     /// High enough that there is no attack charge.
     pub attack_speed: f64,
+    pub movement: f64,
+    pub speed_per_level: f64,
+    pub slowness_per_level: f64,
+    pub haste_per_level: f64,
+    pub mining_leniency: f64,
+    pub spectator_flying: f32,
+    pub spectator_flying_step: f32,
 }
 
 impl Default for Speeds {
     fn default() -> Self {
         Self {
             attack_speed: 1024.0,
+            movement: 0.1,
+            speed_per_level: 0.2,
+            slowness_per_level: 0.15,
+            haste_per_level: 0.2,
+            mining_leniency: 0.7,
+            spectator_flying: 0.05,
+            spectator_flying_step: 0.025,
         }
     }
 }
@@ -167,6 +203,36 @@ impl Default for Speeds {
 pub struct Projectiles {
     pub gravity: f64,
     pub drag: f64,
+    pub arrow_speed: f64,
+    pub arrow_damage: f32,
+    pub bow_full_ticks: i64,
+    pub arrow_lifetime_ticks: i64,
+    pub throw_speed: f64,
+    pub throw_gravity: f64,
+    pub throw_drag: f64,
+    pub pearl_damage: f32,
+    pub egg_blocks: u32,
+    pub max_per_player: usize,
+    pub fireball_speed: f64,
+    pub fireball_acceleration: f64,
+    pub fireball_drag: f64,
+    pub fireball_cooldown_ticks: i64,
+    pub fireball_lifetime_ticks: i64,
+    pub fireball_power: f32,
+    pub fireball_damage: f32,
+    pub fireball_push: f64,
+    pub fireball_push_up: f64,
+    pub tnt_fuse_ticks: i64,
+    pub tnt_power: f32,
+    pub tnt_damage: f32,
+    pub tnt_push: f64,
+    pub tnt_push_up: f64,
+    pub self_damage: f32,
+    pub explosions_per_tick: usize,
+    pub item_speed: f64,
+    pub item_up: f64,
+    pub item_gravity: f64,
+    pub item_drag: f64,
 }
 
 impl Default for Projectiles {
@@ -174,6 +240,36 @@ impl Default for Projectiles {
         Self {
             gravity: 0.05,
             drag: 0.99,
+            arrow_speed: 3.0,
+            arrow_damage: 2.0,
+            bow_full_ticks: 20,
+            arrow_lifetime_ticks: 1200,
+            throw_speed: 1.5,
+            throw_gravity: 0.03,
+            throw_drag: 0.99,
+            pearl_damage: 5.0,
+            egg_blocks: 48,
+            max_per_player: 32,
+            fireball_speed: 1.0,
+            fireball_acceleration: 0.1,
+            fireball_drag: 0.95,
+            fireball_cooldown_ticks: 10,
+            fireball_lifetime_ticks: 200,
+            fireball_power: 2.0,
+            fireball_damage: 4.0,
+            fireball_push: 1.3,
+            fireball_push_up: 1.0,
+            tnt_fuse_ticks: 52,
+            tnt_power: 4.0,
+            tnt_damage: 14.0,
+            tnt_push: 1.2,
+            tnt_push_up: 1.0,
+            self_damage: 0.5,
+            explosions_per_tick: 8,
+            item_speed: 0.3,
+            item_up: 0.1,
+            item_gravity: 0.04,
+            item_drag: 0.98,
         }
     }
 }
@@ -244,6 +340,9 @@ pub struct Rounds {
     /// How long a thrown item cannot be picked up.
     pub pickup_delay_ticks: i64,
     pub item_lifetime_ticks: i64,
+    pub rejoin_ticks: i64,
+    pub split_radius: f64,
+    pub merge_radius: f64,
 }
 
 impl Default for Rounds {
@@ -253,6 +352,9 @@ impl Default for Rounds {
             results_ticks: 120,
             pickup_delay_ticks: 40,
             item_lifetime_ticks: 6_000,
+            rejoin_ticks: 3600,
+            split_radius: 2.0,
+            merge_radius: 0.75,
         }
     }
 }
@@ -480,28 +582,107 @@ hurt_ticks = 10
 # Longest hit and longest block placing or digging, in blocks from the eye.
 attack_reach = 3.5
 block_reach = 6.0
-# Speed given to a player who is hit: sideways, sideways after a sprint hit, up.
-knockback = 6.0
+# Speed given to a player who is hit: sideways and up, and what a sprint hit
+# or each level of Knockback adds to both (see sprint_knockback_up).
+knockback = 8.0
 sprint_knockback = 10.0
-knockback_up = 6.0
+knockback_up = 8.0
 safe_fall_blocks = 3.0
 spawn_protection_ticks = 40
 # A fall into the void counts for the last attacker for this long.
 kill_credit_ticks = 200
+diamond_sword_damage = 8.0
+sprint_knockback_up = 2.0
+# The most upward speed a hit may leave.
+knockback_up_max = 8.0
+# The part of their own speed that a hit player keeps, from 0 to 1.
+motion_kept = 0.5
+# Extra sideways and upward speed for each level of Punch on a bow.
+punch_knockback = 12.0
+punch_knockback_up = 2.0
+# Damage that each level of Resistance takes away, as a part.
+resistance_per_level = 0.2
+# Melee damage that each level of Strength adds, as a part (1.8: 1.3).
+strength_per_level = 1.3
+# Most ticks a hit may look back at where its target was, to allow for ping.
+rewind_ticks = 6
+# Fall damage after being thrown by an explosion, as a part. A guess.
+explosion_fall_multiplier = 0.5
+# A player who does nothing for this long is reported as away from keys.
+afk_ticks = 1200
 
 [healing]
-# Ticks between natural healing steps. 0 turns it off. Not used yet.
-interval_ticks = 0
+# Ticks between natural healing steps. 0 turns it off.
+interval_ticks = 80
 amount = 1.0
 
 [speeds]
 # High enough that there is no attack charge.
 attack_speed = 1024.0
+# The walking speed attribute, and what each level of Speed adds or of
+# Slowness takes, as a part.
+movement = 0.1
+speed_per_level = 0.2
+slowness_per_level = 0.15
+# Mining speed that each level of Haste adds, as a part.
+haste_per_level = 0.2
+# The part of the vanilla breaking time that a dig must take. Lower forgives
+# more lag; vanilla uses 0.7.
+mining_leniency = 0.7
+# Flying speed of spectators at speed 0, and what each of the four speed
+# settings adds.
+spectator_flying = 0.05
+spectator_flying_step = 0.025
 
 [projectiles]
-# Per tick. Not used yet.
+# In blocks and ticks. Gravity and drag of an arrow.
 gravity = 0.05
 drag = 0.99
+# Arrow speed at full draw, and damage for each block per tick of speed.
+arrow_speed = 3.0
+arrow_damage = 2.0
+# Ticks to draw a bow fully.
+bow_full_ticks = 20
+# How long an arrow stuck in a block stays.
+arrow_lifetime_ticks = 1200
+# Ender pearls, eggs and snowballs.
+throw_speed = 1.5
+throw_gravity = 0.03
+throw_drag = 0.99
+# Fall damage that landing an ender pearl does.
+pearl_damage = 5.0
+# Most wool blocks that a bridge egg lays. A guess.
+egg_blocks = 48
+# Most arrows and thrown things of one player in the world at once.
+max_per_player = 32
+# A fireball starts this fast, gains `acceleration` each tick and keeps
+# `fireball_drag` of its speed. Its cooldown and power are guesses.
+fireball_speed = 1.0
+fireball_acceleration = 0.1
+fireball_drag = 0.95
+fireball_cooldown_ticks = 10
+fireball_lifetime_ticks = 200
+# Explosions: power sets the radius and which blocks break, damage is the
+# most health taken, push the speed given in blocks per tick. All guesses
+# for Bed Wars; vanilla TNT has power 4.
+fireball_power = 2.0
+fireball_damage = 4.0
+fireball_push = 1.3
+fireball_push_up = 1.0
+tnt_fuse_ticks = 52
+tnt_power = 4.0
+tnt_damage = 14.0
+tnt_push = 1.2
+tnt_push_up = 1.0
+# The part of their own explosion damage that a player takes. A guess.
+self_damage = 0.5
+# More explosions than this wait for the next tick.
+explosions_per_tick = 8
+# Thrown items: speed along the look and upward, gravity and drag.
+item_speed = 0.3
+item_up = 0.1
+item_gravity = 0.04
+item_drag = 0.98
 
 # Iron and gold at each forge. The "team_" lines are for teams of three or four.
 [generators]
@@ -534,6 +715,13 @@ respawn_ticks = 100
 results_ticks = 120
 pickup_delay_ticks = 40
 item_lifetime_ticks = 6000
+# How long a disconnected player keeps their place while their bed stands.
+rejoin_ticks = 3600
+# Teammates this close to a generator each get what is picked up there.
+# 0 turns it off.
+split_radius = 2.0
+# Equal dropped items this close together become one stack.
+merge_radius = 0.75
 
 # Item shop. Currencies: iron, gold, diamond, emerald. team_amount is the
 # amount with teams of three or four.

@@ -114,7 +114,7 @@ fn open(
 }
 
 /// The slot of a menu that a player chose, with either button.
-fn clicked(event: &ClickSlotEvent) -> Option<usize> {
+pub(super) fn clicked(event: &ClickSlotEvent) -> Option<usize> {
     let chosen = event.window_id != 0
         && matches!(event.mode, ClickMode::Click | ClickMode::ShiftClick)
         && matches!(event.button, 0 | 1);

@@ -128,7 +128,7 @@ fn spring(
                 targets = allies.map(|(entity, ..)| entity).collect();
             }
             if trap == Trap::Alarm {
-                reveal(effects.get_mut(intruder).ok(), tick);
+                reveal(effects.get_mut(intruder).ok());
             }
             let (given, seconds) = trap.effects();
             for player in targets {
@@ -152,13 +152,9 @@ fn spring(
 }
 
 /// Ends the invisibility of an intruder.
-fn reveal(effects: Option<Mut<Effects>>, tick: i64) {
+fn reveal(effects: Option<Mut<Effects>>) {
     if let Some(mut effects) = effects {
-        for active in &mut effects.0 {
-            if active.effect == StatusEffect::Invisibility {
-                active.until = tick;
-            }
-        }
+        effects.remove(StatusEffect::Invisibility);
     }
 }
 

@@ -65,7 +65,8 @@ impl TabList {
 
 #[derive(QueryData)]
 struct Someone {
-    layer: &'static EntityLayerId,
+    /// Not the entity layer: the dead have one of their own in the same world.
+    layer: &'static VisibleChunkLayer,
     uuid: &'static UniqueId,
     name: &'static Username,
     mode: &'static GameMode,
@@ -110,7 +111,7 @@ fn entries(
     matches: Query<&Match>,
     people: Query<Someone, Without<Despawned>>,
     npcs: Query<(&EntityLayerId, &UniqueId, &Npc), Without<Despawned>>,
-    mut viewers: Query<(&mut Client, &EntityLayerId, &mut TabList), Without<Despawned>>,
+    mut viewers: Query<(&mut Client, &VisibleChunkLayer, &mut TabList), Without<Despawned>>,
 ) {
     let refresh = server.current_tick() % PING_TICKS == 0;
     // Who is in each world, worked out once for all its viewers.

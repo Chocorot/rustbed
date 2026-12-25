@@ -186,7 +186,7 @@ fn interact(
     mut events: EventReader<InteractEntityEvent>,
     npcs: Query<(&Npc, &Position, &EntityLayerId, &EntityId), Without<Despawned>>,
     players: Query<(&Player, &Position, &EntityLayerId), Without<Despawned>>,
-    mut viewers: Query<(&mut Client, &EntityLayerId), Without<Despawned>>,
+    mut viewers: Query<(&mut Client, &VisibleChunkLayer), Without<Despawned>>,
     mut choose: EventWriter<ChooseMap>,
     mut shop: EventWriter<OpenShop>,
 ) {
@@ -254,7 +254,7 @@ fn byte(degrees: f32) -> u8 {
 fn look(
     server: Res<Server>,
     npcs: Query<(Entity, &Npc, &Position, &EntityLayerId, &EntityId), Without<Despawned>>,
-    mut viewers: Query<(&mut Client, &Position, &EntityLayerId, &mut Gaze), Without<Despawned>>,
+    mut viewers: Query<(&mut Client, &Position, &VisibleChunkLayer, &mut Gaze), Without<Despawned>>,
 ) {
     if server.current_tick() % 3 != 0 {
         return;

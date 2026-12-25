@@ -129,7 +129,8 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
     first_client.send(&UpdateSelectedSlotC2s { slot: 0 });
     let target = app.world().get::<EntityId>(second).unwrap().get();
     tick(&mut app, 40);
-    for _ in 0..4 {
+    // One hit more than the damage alone needs, as health comes back.
+    for _ in 0..7 {
         attack(&mut first_client, target);
         tick(&mut app, 10);
     }
@@ -424,8 +425,10 @@ fn a_match_reports_what_happens_in_it() {
     move_player(&mut app, second, DVec3::new(30.0, 30.0, 0.0));
     app.update();
     let hurt = recorded::<signals::PlayerHurt>(&app);
-    assert_eq!((hurt[0].attacker, hurt[0].amount), (Some(first), 5.0));
-    assert_eq!((hurt[1].amount, hurt[1].lethal), (15.0, true));
+    // 5, less what leather armor holds back.
+    assert_eq!(hurt[0].attacker, Some(first));
+    assert!((hurt[0].amount - 3.6).abs() < 0.001);
+    assert!((hurt[1].amount - 16.4).abs() < 0.001 && hurt[1].lethal);
     let died = recorded::<signals::PlayerDied>(&app);
     assert_eq!((died[0].victim, died[0].killer), (second, Some(first)));
     assert!(!died[0].final_kill && died[0].assists.is_empty());

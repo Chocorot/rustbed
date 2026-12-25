@@ -36,8 +36,7 @@ pub fn sword_damage(gameplay: &Gameplay, item: ItemKind) -> f32 {
         ItemKind::WoodenSword => combat.wooden_sword_damage,
         ItemKind::StoneSword => combat.stone_sword_damage,
         ItemKind::IronSword => combat.iron_sword_damage,
-        // One step above iron, as in 1.8.
-        ItemKind::DiamondSword => combat.iron_sword_damage + 1.0,
+        ItemKind::DiamondSword => combat.diamond_sword_damage,
         _ => combat.fist_damage,
     }
 }
@@ -299,6 +298,17 @@ pub struct Gear {
     dressed: bool,
 }
 
+impl Gear {
+    /// The gear of someone who comes back after a disconnection, which costs
+    /// what a death does.
+    pub fn after_absence(mut self) -> Self {
+        self.pickaxe = lower(self.pickaxe);
+        self.axe = lower(self.axe);
+        self.dressed = false;
+        self
+    }
+}
+
 /// Puts an inventory in order: the armor, the tools that are owned and a sword,
 /// each once, with the team's enchantments.
 pub fn outfit(
@@ -502,6 +512,11 @@ pub fn store_around(inventory: &mut Inventory, stack: &ItemStack, keep: Option<u
 /// Adds a stack to the inventory. Returns how many did not fit.
 pub fn store_stack(inventory: &mut Inventory, stack: &ItemStack) -> i8 {
     store_around(inventory, stack, None)
+}
+
+/// Adds plain items to the inventory. Returns how many did not fit.
+pub fn store(inventory: &mut Inventory, kind: ItemKind, count: i8) -> i8 {
+    store_stack(inventory, &ItemStack::new(kind, count, None))
 }
 
 /// Keeps `Gear` in step with the match, and tools lose a tier at death.

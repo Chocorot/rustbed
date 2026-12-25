@@ -7,17 +7,18 @@ use valence::inventory::{HeldItem, OpenInventory};
 use valence::prelude::bevy_ecs::query::QueryData;
 use valence::prelude::*;
 use valence::protocol::packets::play::HealthUpdateS2c;
+use valence::protocol::status_effects::StatusEffect;
 use valence::protocol::{VarInt, WritePacket};
 
 use super::combat::{self, Cause, Hurt};
 use super::commands::{CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
-use super::items;
+use super::effects::Effects;
 use super::map_menu;
 use super::matches::{Maps, Match, MatchId};
-use super::signals::{PlayerDied, PlayerRespawned};
+use super::signals::{ItemPickedUp, PlayerDied, PlayerRespawned, RespawnCountdown};
 use super::timer::Timer;
-use super::{GameSet, Layers};
-use crate::config::{Gameplay, Settings};
+use super::{drops, items, physics, GameSet, Layers};
+use crate::config::{Currency, Gameplay, Settings};
 use crate::map::Base;
 use crate::maps::Lobby;
 
@@ -61,6 +62,10 @@ pub struct Player {
     pub block_slot: Option<u16>,
     pub fall_peak: f64,
     pub digging: Option<(BlockPos, i64)>,
+    /// The part of that block broken off in a tick when the dig started.
+    pub dig_speed: f64,
+    /// Thrown by an explosion and not landed yet, which softens the fall.
+    pub blown: bool,
 }
 
 impl Default for Player {
@@ -78,6 +83,8 @@ impl Default for Player {
             block_slot: None,
             fall_peak: 0.0,
             digging: None,
+            dig_speed: 0.0,
+            blown: false,
         }
     }
 }
@@ -97,6 +104,7 @@ impl Player {
 #[derive(QueryData)]
 #[query_data(mutable)]
 pub struct PlayerQuery {
+    pub entity: Entity,
     pub client: &'static mut Client,
     pub player: &'static mut Player,
     pub position: &'static mut Position,
@@ -199,11 +207,19 @@ pub fn die(
     };
     entry.player.attackers.clear();
     entry.player.digging = None;
+    entry.player.blown = false;
     combat::clear_block(entry);
+    let position = entry.position.0;
+    let resources = carried(&entry.inventory, &entry.cursor.0);
     items::clear(entry);
     commands.entity(entity).remove::<OpenInventory>();
-    *entry.mode = GameMode::Spectator;
-    teleport(entry, game.base(seat.team).spawn);
+    // Those out for good keep a body of sorts, to use their items with.
+    *entry.mode = if respawns {
+        GameMode::Spectator
+    } else {
+        GameMode::Adventure
+    };
+    watch_from_above(entry, game);
     send_health(&mut entry.client, gameplay.combat.health);
     PlayerDied {
         id: seat.id,
@@ -212,6 +228,96 @@ pub fn die(
         cause,
         final_kill: !respawns,
         assists: recent.into_iter().filter(|a| Some(*a) != killer).collect(),
+        position,
+        resources,
+    }
+}
+
+/// The resources among a player's things.
+pub fn carried(inventory: &Inventory, cursor: &ItemStack) -> Vec<(ItemKind, u16)> {
+    [
+        Currency::Iron,
+        Currency::Gold,
+        Currency::Diamond,
+        Currency::Emerald,
+    ]
+    .into_iter()
+    .map(|currency| {
+        let kind = items::currency(currency);
+        let held = if cursor.item == kind {
+            cursor.count.max(0) as u16
+        } else {
+            0
+        };
+        (kind, items::balance(inventory, kind) + held)
+    })
+    .filter(|(_, count)| *count > 0)
+    .collect()
+}
+
+/// Puts someone who is out of the game over the map, looking down at it.
+pub fn watch_from_above(entry: &mut PlayerQueryItem, game: &Match) {
+    entry.look.pitch = 60.0;
+    teleport(entry, game.map.spectator_spawn);
+}
+
+/// Gives the resources of the dead to their killer. Without one they lie where
+/// the victim was, or are lost in the void.
+fn spoils(
+    mut commands: Commands,
+    mut died: EventReader<PlayerDied>,
+    mut players: Query<PlayerQuery, Without<Despawned>>,
+    mut picked: EventWriter<ItemPickedUp>,
+    server: Res<Server>,
+    gameplay: Res<Gameplay>,
+) {
+    for death in died.read() {
+        let mut killer = death
+            .killer
+            .filter(|&killer| killer != death.victim)
+            .and_then(|killer| players.get_mut(killer).ok())
+            .filter(|entry| entry.player.alive().is_some_and(|seat| seat.id == death.id));
+        for &(item, count) in &death.resources {
+            let mut left = count;
+            while left > 0 {
+                let stack = left.min(item.max_stack() as u16) as i8;
+                left -= stack as u16;
+                let spare = match &mut killer {
+                    Some(entry) => {
+                        let spare = items::store(&mut entry.inventory, item, stack);
+                        if spare < stack {
+                            picked.send(ItemPickedUp {
+                                id: death.id,
+                                player: death.killer.expect("found above"),
+                                dropped: Default::default(),
+                                item,
+                                count: stack - spare,
+                                partial: true,
+                            });
+                        }
+                        spare
+                    }
+                    None => stack,
+                };
+                // What does not fit drops at the killer's feet.
+                let at = match &killer {
+                    Some(entry) => entry.position.0,
+                    None if death.cause == Cause::Void => continue,
+                    None => death.position,
+                };
+                if spare > 0 {
+                    let until = server.current_tick() + gameplay.rounds.pickup_delay_ticks;
+                    let stack = ItemStack::new(item, spare, None);
+                    drops::spawn(
+                        &mut commands,
+                        death.id,
+                        at + DVec3::Y * 0.5,
+                        stack,
+                        Some(until),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -309,12 +415,15 @@ pub(super) fn leave_command(
 
 /// Keeps players who are not in the game where they belong, and reports the
 /// falls of those who are.
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn watch_falls(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
     lobby: Res<Lobby>,
     matches: Query<&Match, Without<Despawned>>,
     mut players: Query<(Entity, PlayerQuery), Without<Despawned>>,
+    chunks: Query<&ChunkLayer>,
+    effects: Query<&Effects>,
     mut hurts: EventWriter<Hurt>,
 ) {
     let tick = server.current_tick();
@@ -329,7 +438,20 @@ fn watch_falls(
             (Life::Alive, Some(game)) if game.playing() => {
                 if y < game.map.void_height {
                     hurts.send(Hurt::lethal(entity, Cause::Void));
-                } else if let Some(amount) = fall(&mut entry, &gameplay, tick) {
+                    continue;
+                }
+                let feet = entry.position.0;
+                let cushioned = chunks
+                    .get(entry.layer.0)
+                    .is_ok_and(|chunk| physics::breaks_fall(chunk, feet));
+                if cushioned {
+                    entry.player.fall_peak = y;
+                    entry.player.blown = false;
+                }
+                let jump = effects
+                    .get(entity)
+                    .map_or(0, |effects| effects.level(StatusEffect::JumpBoost));
+                if let Some(amount) = fall(&mut entry, &gameplay, jump, tick) {
                     hurts.send(Hurt {
                         victim: entity,
                         attacker: None,
@@ -340,8 +462,7 @@ fn watch_falls(
                 }
             }
             (Life::Respawning(_) | Life::Eliminated, Some(game)) if y < game.map.void_height => {
-                let team = entry.player.team.expect("the match has started");
-                teleport(&mut entry, game.base(team).spawn);
+                watch_from_above(&mut entry, game);
             }
             _ => {}
         }
@@ -349,14 +470,18 @@ fn watch_falls(
 }
 
 /// Follows a fall. Returns the damage when it ends.
-fn fall(entry: &mut PlayerQueryItem, gameplay: &Gameplay, tick: i64) -> Option<f32> {
+fn fall(entry: &mut PlayerQueryItem, gameplay: &Gameplay, jump: u8, tick: i64) -> Option<f32> {
     let y = entry.position.0.y;
     if !entry.ground.0 {
         entry.player.fall_peak = entry.player.fall_peak.max(y);
         return None;
     }
-    let damage = (entry.player.fall_peak - y - gameplay.combat.safe_fall_blocks).ceil() as f32;
+    let safe = gameplay.combat.safe_fall_blocks + f64::from(jump);
+    let mut damage = (entry.player.fall_peak - y - safe).ceil() as f32;
     entry.player.fall_peak = y;
+    if std::mem::take(&mut entry.player.blown) {
+        damage *= gameplay.combat.explosion_fall_multiplier;
+    }
     (damage > 0.0 && tick >= entry.player.protected_until).then_some(damage)
 }
 
@@ -420,6 +545,26 @@ fn respawn(
     }
 }
 
+fn respawn_countdown(
+    server: Res<Server>,
+    players: Query<(Entity, &Player), Without<Despawned>>,
+    mut countdown: EventWriter<RespawnCountdown>,
+) {
+    let tick = server.current_tick();
+    for (entity, player) in &players {
+        let (Life::Respawning(timer), Some(seat)) = (player.life, player.seat()) else {
+            continue;
+        };
+        if timer.left(tick) % 20 == 0 && !timer.done(tick) {
+            countdown.send(RespawnCountdown {
+                id: seat.id,
+                player: entity,
+                seconds: timer.seconds_left(tick),
+            });
+        }
+    }
+}
+
 pub(super) fn plugin(app: &mut App) {
     app.add_command(CommandSpec::simple("lobby", "/lobby", Permission::Everyone))
         .add_systems(
@@ -431,6 +576,9 @@ pub(super) fn plugin(app: &mut App) {
                     .in_set(GameSet::Input),
                 leave_command.in_set(GameSet::Act),
                 watch_falls.in_set(GameSet::Simulate),
+                (spoils, respawn_countdown)
+                    .in_set(GameSet::Lifecycle)
+                    .before(LifeSystems),
                 (arrive, respawn)
                     .chain()
                     .in_set(LifeSystems)

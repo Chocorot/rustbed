@@ -23,9 +23,10 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `matches` | `Match`, `Phase`, `Team`, `Maps`; countdown, start, results, removal |
 | `queue` | `JoinQueue` and `/play`: finds or creates a match |
 | `player` | `Player`, `Life`, `PlayerQuery`; world changes, spawn, death, respawn, falls, `/lobby` |
-| `combat` | `Hurt`, damage, melee, blocking |
-| `blocks` | Placing, digging, block predicates |
-| `physics` | Line of sight, box collision, player box |
+| `combat` | `Hurt`, damage, armor, melee, knockback, natural healing |
+| `blocks`, `mining` | Placing, digging, block predicates; breaking times |
+| `physics` | Line of sight, ray casts, box collision, player box |
+| `motion` | `Trail`: where a player was, their speed, AFK |
 | `items` | Inventory arithmetic, item tags, and `Gear`: what a player keeps and wears (`outfit`) |
 | `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, the tables of products and upgrades |
 | `traps` | Queued traps going off |
@@ -33,6 +34,10 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `utility`, `tower`, `mobs` | Food and drink, water, sponge, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
+| `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
+| `explosions` | `Blasts`: push, damage and broken blocks |
+| `spectate` | The hidden layer of the dead, and the spectator items |
+| `reconnect` | Kept seats, `/rejoin` |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
 | `ui`, `titles` | Sidebar and action bar (`ShowActionBar`); titles (`ShowTitle`) |
@@ -47,7 +52,6 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `stats` | `Profile`, kept per player; `/stats`, `/title`, `/forget` |
 | `records` | `MatchLog` of each match, one line per finished match, `/report` |
 | `timer` | `Timer`, a deadline in ticks |
-| `projectiles` | Empty plugin, to be filled |
 
 Each module has a `plugin` function. `GamePlugin` adds them all in one list.
 
@@ -123,8 +127,7 @@ protection). `player::die` is the only way to die.
   its `Hologram::lines`, or `hologram::remove` it. One in a match goes with the
   match. `hologram::personal::{show, rename, hide}` is for one client only and
   must be sent again after a world change.
-- `hologram::generator_status` is the one place that works out a generator's
-  tier and countdown.
+- Generator signs read tier and countdown from `generators::Sites`.
 - Send packets only when something changed. The release tests compare what
   arrives exactly.
 
@@ -141,6 +144,23 @@ protection). `player::die` is the only way to die.
   picks a default skin from the UUID, so `npc::skin_uuid` chooses it. The table
   of the eighteen skins since 1.19.3 is not verified against a client.
 
+## Items and movement
+
+- `drops::spawn(commands, id, position, stack, until)`: with `until` the item
+  falls; without it, it is a generator's, stays and is split among teammates.
+  `drops::toss` also takes a speed. A moving item is sent its speed and its
+  position only now and then, as clients simulate it.
+- Speeds in the game are in blocks per tick; `Velocity` and
+  `Client::set_velocity` want blocks per second (times 20).
+- `motion::Trail::velocity` estimates a player's speed; clients do not tell it.
+- Push a player only through `Hurt::knockback` or an explosion.
+- Change what a player has through `effects::ApplyEffect`; take effects away
+  with `Effects::remove` or `clear`.
+- To blow something up, push a `Blast` onto `explosions::Blasts`.
+- A spectator has the `spectate::Spectator` component, or is
+  `Life::Respawning`. Their entity is in another layer: leave them out of
+  anything that the living can touch.
+
 ## Events
 
 Read these instead of editing the code that causes them (`game/signals.rs`):
@@ -149,12 +169,16 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 `PlayerDied` (killer, assists, final kill), `PlayerRespawned`, `BedBroken`,
 `TeamEliminated`, `MatchEnded`, `Purchased`, `UpgradeBought`,
 `PurchaseRefused`, `ItemPickedUp`, `BlockPlaced`, `BlockBroken`,
-`TimelineReached`, `TrapTriggered`, `ChestOpened`, `ChestClosed`,
-`ProjectileLanded` (nothing sends it yet), `Reloaded`,
+`RespawnCountdown` (each second), `ArrowHit` (the victim's health),
+`ProjectileLaunched`, `ProjectileLanded`, `Exploded`, `AfkChanged`,
+`SeatReserved` and `PlayerRejoined` (`old` is the entity that left),
+`TimelineReached`, `TrapTriggered`, `ChestOpened`, `ChestClosed`, `Reloaded`,
 `Stopping`.
 
 `PlayerRespawned` is only for coming back after a death. `PlayerLeft` covers
-`/lobby`, switching queues and disconnecting, not the return after results.
+`/lobby`, switching queues and disconnecting, not the return after results. A
+disconnect during a match can keep the seat: it is then in `Match::away`, the
+player is not in `roster`, and their team counts as alive until the time is up.
 
 ## Maps
 
@@ -265,6 +289,7 @@ Each module's tests are in `src/game/<module>/tests.rs`. Start with
 | `base_of(mode, team)`, `player(app, entity)` | A map's base; a `Player` |
 | `give`, `item`, `move_player` | Inventory and position |
 | `place`, `dig_block`, `attack`, `click` | What a client does |
+| `stand` | A mock client on the ground, else digging is slow |
 | `record::<E>(app)`, `recorded::<E>(app)` | Keep events of a type |
 | `heard`, `said`, `corrections`, `thrown` | What a client got; thrown items |
 | `chat`, `hush`, `drop_into_void`, `timeline` | Say something; forget packets; die; move timeline steps |

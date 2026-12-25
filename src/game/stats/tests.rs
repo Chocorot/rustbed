@@ -155,3 +155,33 @@ fn the_boards_show_the_best_and_a_player_can_be_forgotten() {
     assert!(!top(&mut app));
     assert!(!app.world().resource::<Standings>().0.contains_key(&uuid));
 }
+
+#[test]
+fn staying_away_is_a_loss_once_the_seat_is_gone() {
+    let folder = Folder::new("absent");
+    let mut app = hosted(&folder);
+    app.world_mut()
+        .resource_mut::<Gameplay>()
+        .rounds
+        .rejoin_ticks = 40;
+    let (first, mut a) = connect(&mut app, "First");
+    let (second, mut b) = connect(&mut app, "Second");
+    tick_until(&mut app, |app| {
+        profile(app, first).is_some() && profile(app, second).is_some()
+    });
+    queue(&mut a, Mode::Solo);
+    queue(&mut b, Mode::Solo);
+    tick(&mut app, START_DELAY + 5);
+    let uuid = app.world().get::<UniqueId>(second).unwrap().0;
+    app.world_mut().entity_mut(second).insert(Despawned);
+    tick(&mut app, 5);
+    let saved = |app: &App| {
+        app.world().resource::<crate::server::Saver>().flush();
+        let file = folder.0.join(format!("data/players/{uuid}.json"));
+        serde_json::from_slice::<Profile>(&std::fs::read(file).unwrap()).unwrap()
+    };
+    assert_eq!(saved(&app).total.losses, 0);
+    tick(&mut app, 45);
+    assert_eq!(saved(&app).total.losses, 1);
+    assert_eq!(profile(&app, first).unwrap().total.wins, 1);
+}

@@ -14,7 +14,7 @@ use valence::prelude::*;
 
 use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::format;
-use super::matches::Match;
+use super::matches::{Match, MatchId};
 use super::player::Player;
 use super::records::{MatchLog, Tally};
 use super::signals::*;
@@ -509,6 +509,18 @@ struct Store<'w, 's> {
 }
 
 impl Store<'_, '_> {
+    fn write(&mut self, absentee: &Absentee) {
+        if let (Some(saver), Some(dir), false) = (&self.saver, &self.dir, absentee.unsaved) {
+            write(
+                &absentee.profile,
+                absentee.uuid,
+                saver,
+                dir,
+                &mut self.standings,
+            );
+        }
+    }
+
     fn save(&mut self, player: Entity) {
         let (Some(saver), Some(dir)) = (&self.saver, &self.dir) else {
             return;
@@ -516,6 +528,57 @@ impl Store<'_, '_> {
         if let Ok((uuid, profile, false)) = self.profiles.get(player) {
             write(profile, uuid.0, saver, dir, &mut self.standings);
         }
+    }
+}
+
+/// Someone who disconnected and may still come back to their match.
+struct Absentee {
+    id: MatchId,
+    old: Entity,
+    uuid: Uuid,
+    profile: Profile,
+    unsaved: bool,
+}
+
+/// Their results wait until they are back or their seat is gone.
+#[derive(Resource, Default)]
+struct Absent(Vec<Absentee>);
+
+type Online = (With<Profile>, Without<Despawned>);
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Seats<'w, 's> {
+    absent: ResMut<'w, Absent>,
+    reserved: EventReader<'w, 's, SeatReserved>,
+    rejoined: EventReader<'w, 's, PlayerRejoined>,
+    online: Query<'w, 's, (Entity, &'static UniqueId), Online>,
+}
+
+impl Seats<'_, '_> {
+    /// Notes who went and who came back.
+    fn update(&mut self, store: &Store) {
+        for event in self.reserved.read() {
+            if let Ok((uuid, profile, unsaved)) = store.profiles.get(event.player) {
+                self.absent.0.push(Absentee {
+                    id: event.id,
+                    old: event.player,
+                    uuid: uuid.0,
+                    profile: profile.clone(),
+                    unsaved,
+                });
+            }
+        }
+        let back = self.rejoined.read();
+        let back: Vec<_> = back.map(|event| (event.id, event.old)).collect();
+        for (id, old) in back {
+            self.take(id, old);
+        }
+    }
+
+    fn take(&mut self, id: MatchId, old: Entity) -> Option<Absentee> {
+        let mut all = self.absent.0.iter();
+        let index = all.position(|a| a.id == id && a.old == old)?;
+        Some(self.absent.0.swap_remove(index))
     }
 }
 
@@ -529,9 +592,11 @@ fn settle(
     mut ended: EventReader<MatchEnded>,
     mut matches: Query<(&Match, &mut MatchLog)>,
     mut store: Store,
+    mut seats: Seats,
     mut replies: EventWriter<Reply>,
     mut levels: EventWriter<LevelUp>,
 ) {
+    seats.update(&store);
     // Leaving because the server stops is nobody's loss.
     if stop.is_some_and(|stop| stop.stopping()) {
         left.clear();
@@ -558,8 +623,19 @@ fn settle(
     }
     // After the results: someone who left on the last tick has one already.
     for event in left.read() {
-        if matches.get(event.id).is_ok_and(|(game, _)| game.playing()) {
+        let away = |a: &Absentee| a.id == event.id && a.old == event.player;
+        if matches.get(event.id).is_ok_and(|(game, _)| game.playing())
+            && !seats.absent.0.iter().any(away)
+        {
             over.push((event.id, event.player, Outcome::Loss));
+        }
+    }
+    for absentee in &seats.absent.0 {
+        let kept = matches
+            .get(absentee.id)
+            .is_ok_and(|(game, _)| game.away.iter().any(|away| away.old == absentee.old));
+        if !kept {
+            over.push((absentee.id, absentee.old, Outcome::Loss));
         }
     }
     for (id, player, result) in over {
@@ -571,6 +647,18 @@ fn settle(
             continue;
         };
         tally.settled = true;
+        let mut player = player;
+        if let Some(mut absentee) = seats.take(id, player) {
+            // They may be back in the lobby already, with a profile of their own.
+            let back = seats.online.iter().find(|(_, u)| u.0 == absentee.uuid);
+            let Some((entity, _)) = back else {
+                let mode = game.mode.name();
+                absentee.profile.settle(mode, tally, result, seconds, day);
+                store.write(&absentee);
+                continue;
+            };
+            player = entity;
+        }
         let Ok((_, mut profile, _)) = store.profiles.get_mut(player) else {
             continue;
         };
@@ -852,6 +940,7 @@ fn forget(
     dir: Option<Res<DataDir>>,
     saver: Option<Res<Saver>>,
     mut standings: ResMut<Standings>,
+    mut absent: ResMut<Absent>,
     online: Query<&Username>,
     mut replies: EventWriter<Reply>,
 ) {
@@ -887,6 +976,7 @@ fn forget(
         ids.extend(known);
         ids.sort();
         ids.dedup();
+        absent.0.retain(|absentee| !ids.contains(&absentee.uuid));
         let mut failed = false;
         for uuid in &ids {
             standings.0.remove(uuid);
@@ -916,6 +1006,7 @@ pub(super) fn plugin(app: &mut App) {
     let titles = TITLES.iter().map(|title| title.id).chain(["none"]);
     app.add_event::<LevelUp>()
         .init_resource::<Standings>()
+        .init_resource::<Absent>()
         .add_command(spec(
             "stats",
             "/stats [player]",

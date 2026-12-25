@@ -311,6 +311,8 @@ struct Queueing<'w, 's> {
     left: EventReader<'w, 's, PlayerLeft>,
     started: EventReader<'w, 's, CountdownStarted>,
     cancelled: EventReader<'w, 's, CountdownCancelled>,
+    rejoined: EventReader<'w, 's, PlayerRejoined>,
+    afk: EventReader<'w, 's, AfkChanged>,
 }
 
 fn queue(mut events: Queueing, everyone: Query<&Username>, mut audience: Audience, names: Names) {
@@ -357,6 +359,18 @@ fn queue(mut events: Queueing, everyone: Query<&Username>, mut audience: Audienc
             format!("§7{}", name(event.player))
         };
         audience.all(event.id, &format!("{who} §e{what}"));
+    }
+    for event in events.rejoined.read() {
+        let who = names.colored(event.player);
+        audience.all(event.id, &format!("{who} §ereconnected."));
+    }
+    for event in events.afk.read() {
+        let text = if event.afk {
+            "§7You are now marked as away."
+        } else {
+            "§7You are no longer marked as away."
+        };
+        audience.one(event.player, text);
     }
     for event in events.cancelled.read() {
         audience.all(event.id, "Countdown cancelled. Waiting for players.");

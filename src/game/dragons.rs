@@ -207,7 +207,7 @@ fn bars(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
-    mut viewers: Query<(&mut Client, &EntityLayerId, &mut Bar), Without<Despawned>>,
+    mut viewers: Query<(&mut Client, &VisibleChunkLayer, &mut Bar), Without<Despawned>>,
 ) {
     let tick = server.current_tick();
     let start = gameplay

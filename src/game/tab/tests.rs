@@ -76,3 +76,18 @@ fn tick_time_of_eight_full_matches() {
         println!("look and sound {shown}: {:?} a tick", spent / 600);
     }
 }
+
+#[test]
+fn the_dead_stay_in_the_list_and_see_it() {
+    use crate::game::combat::{Cause, Hurt};
+
+    let mut app = setup(true);
+    let [(first, _a, _), (second, _b, _)] = solo(&mut app);
+    app.world_mut()
+        .send_event(Hurt::lethal(second, Cause::Void));
+    tick(&mut app, 3);
+    assert!(matches!(player(&app, second).life, Life::Respawning(_)));
+    for viewer in [first, second] {
+        assert_eq!(names(&app, viewer), ["First", "Second"]);
+    }
+}

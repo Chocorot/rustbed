@@ -349,6 +349,9 @@ fn random_clicks_purchases_drops_and_deaths_keep_every_total() {
         .resource_mut::<Gameplay>()
         .rounds
         .item_lifetime_ticks = 1 << 30;
+    // Thrown items fall where the player stands, not over the edge.
+    let throws = &mut app.world_mut().resource_mut::<Gameplay>().projectiles;
+    (throws.item_speed, throws.item_up) = (0.0, 0.0);
     let rates = &mut app.world_mut().resource_mut::<Gameplay>().generators;
     for ticks in [
         &mut rates.iron_ticks,

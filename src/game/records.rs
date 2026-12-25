@@ -179,6 +179,7 @@ struct Happenings<'w, 's> {
     picked: EventReader<'w, 's, ItemPickedUp>,
     bought: EventReader<'w, 's, Purchased>,
     upgraded: EventReader<'w, 's, UpgradeBought>,
+    rejoined: EventReader<'w, 's, PlayerRejoined>,
 }
 
 fn count(
@@ -193,6 +194,14 @@ fn count(
     for (_, mut log) in &mut logs {
         if here > log.peak_online {
             log.peak_online = here;
+        }
+    }
+    // Someone who comes back goes on where they stopped, as a new entity.
+    for event in events.rejoined.read() {
+        if let Ok((_, mut log)) = logs.get_mut(event.id) {
+            if let Some(tally) = log.of_mut(event.old) {
+                tally.entity = Some(event.player);
+            }
         }
     }
     for event in events.died.read() {

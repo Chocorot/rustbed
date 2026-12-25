@@ -182,9 +182,9 @@ fn add(mut commands: Commands, clients: Query<Entity, Added<Client>>) {
 
 fn teams(
     matches: Query<&Match>,
-    people: Query<(&EntityLayerId, &Username, &Player, Option<&Effects>), Without<Despawned>>,
+    people: Query<(&VisibleChunkLayer, &Username, &Player, Option<&Effects>), Without<Despawned>>,
     npcs: Query<(&EntityLayerId, &Npc), Without<Despawned>>,
-    mut viewers: Query<(&mut Client, &EntityLayerId, &mut Teams), Without<Despawned>>,
+    mut viewers: Query<(&mut Client, &VisibleChunkLayer, &mut Teams), Without<Despawned>>,
 ) {
     let mut worlds: HashMap<Entity, BTreeMap<String, Held>> = HashMap::new();
     for (layer, name, player, effects) in &people {

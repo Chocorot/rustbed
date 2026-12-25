@@ -1,21 +1,27 @@
-//! Items lying on the ground: throwing, picking up and disappearing.
+//! Items on the ground: thrown along the look, falling, sliding and coming to
+//! rest as in vanilla, joining into stacks, picked up and disappearing.
+//!
+//! Clients simulate falling items themselves, so a thrown one is sent its speed
+//! when it starts, hits a wall or stops, and its position only now and then.
+//! One at rest costs one block lookup twice a second.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use valence::entity::item::{self, ItemEntityBundle};
-use valence::entity::EntityId;
+use valence::entity::{entity, EntityId, OnGround, Velocity};
 use valence::event_loop::PacketEvent;
 use valence::inventory::DropItemStackEvent;
+use valence::math::Aabb;
 use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 use valence::protocol::packets::play::{ClickSlotC2s, CloseHandledScreenC2s};
 
-use super::blocks::is_replaceable;
 use super::chests::Vetoed;
 use super::matches::{Match, MatchId};
+use super::motion::Trail;
 use super::player::{PlayerQuery, PlayerQueryItem};
 use super::signals::ItemPickedUp;
-use super::{items, GameSet};
+use super::{items, physics, GameSet};
 use crate::config::Gameplay;
 
 #[derive(Component)]
@@ -28,7 +34,35 @@ pub struct Drop {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DropSystems;
 
-/// Puts an item into the world of a match.
+/// How often the position of a moving item is sent, in ticks.
+const SEND_EVERY: i64 = 10;
+/// How often items join, and a resting one looks whether it still rests.
+const LOOK_EVERY: i64 = 10;
+const SIZE: f64 = 0.25;
+
+/// The motion of an item that was thrown or dropped. Generated ones have none
+/// and stay where they appear.
+#[derive(Component, Clone, Copy)]
+pub struct Loose {
+    /// Where the item is. `Position` is what the clients were last told.
+    pub position: DVec3,
+    /// Blocks per tick.
+    pub velocity: DVec3,
+    pub resting: bool,
+}
+
+fn bundle(id: MatchId, position: DVec3, stack: ItemStack) -> ItemEntityBundle {
+    ItemEntityBundle {
+        item_stack: item::Stack(stack),
+        position: Position::new(position),
+        layer: EntityLayerId(id),
+        entity_no_gravity: entity::NoGravity(true),
+        ..Default::default()
+    }
+}
+
+/// Puts an item into the world of a match. With `thrown_until` it was dropped
+/// by someone and falls; without, it is a generator's and stays.
 pub fn spawn(
     commands: &mut Commands,
     id: MatchId,
@@ -36,32 +70,202 @@ pub fn spawn(
     stack: ItemStack,
     thrown_until: Option<i64>,
 ) {
+    match thrown_until {
+        Some(until) => toss(commands, id, position, DVec3::ZERO, stack, until),
+        None => {
+            let drop = Drop { id, thrown_until };
+            commands.spawn((bundle(id, position, stack), drop));
+        }
+    }
+}
+
+/// Puts a moving item into the world, with a speed in blocks per tick.
+pub fn toss(
+    commands: &mut Commands,
+    id: MatchId,
+    position: DVec3,
+    velocity: DVec3,
+    stack: ItemStack,
+    until: i64,
+) {
+    let mut bundle = bundle(id, position, stack);
+    bundle.entity_no_gravity = entity::NoGravity(false);
+    bundle.velocity = Velocity((velocity * 20.0).as_vec3());
     commands.spawn((
-        ItemEntityBundle {
-            item_stack: item::Stack(stack),
-            position: Position::new(position),
-            layer: EntityLayerId(id),
-            entity_no_gravity: valence::entity::entity::NoGravity(true),
-            ..Default::default()
+        bundle,
+        Drop {
+            id,
+            thrown_until: Some(until),
         },
-        Drop { id, thrown_until },
+        Loose {
+            position,
+            velocity,
+            resting: false,
+        },
     ));
 }
 
-/// Where a thrown item lands: ahead of the player, but not in a wall.
-fn landing(chunk: &ChunkLayer, position: DVec3, yaw: f32) -> DVec3 {
-    let yaw = f64::from(yaw).to_radians();
-    let step = DVec3::new(-yaw.sin(), 0.0, yaw.cos()) * 0.25;
-    let start = position + DVec3::Y * 0.2;
-    let free = (1..=8).take_while(|&steps| {
-        // Look a little further, because an item has a width.
-        let point = start + step * f64::from(steps + 1);
-        let cell = point.floor().as_ivec3();
-        chunk
-            .block([cell.x, cell.y, cell.z])
-            .is_some_and(|block| is_replaceable(block.state))
-    });
-    start + step * free.count() as f64
+fn space(position: DVec3) -> Aabb {
+    Aabb::from_bottom_size(position, DVec3::splat(SIZE))
+}
+
+/// How much of its speed a sliding item keeps on this block.
+fn slipperiness(state: BlockState) -> f64 {
+    match state.to_kind() {
+        BlockKind::Ice | BlockKind::PackedIce | BlockKind::FrostedIce => 0.98,
+        BlockKind::BlueIce => 0.989,
+        BlockKind::SlimeBlock => 0.8,
+        _ => 0.6,
+    }
+}
+
+/// One tick of an item in the air, in water or on the ground, by the 1.8 rules.
+/// Says whether a block stopped it in some direction, and whether it lies on
+/// the ground.
+pub fn advance(
+    world: &impl physics::Solids,
+    loose: &mut Loose,
+    gameplay: &Gameplay,
+) -> (bool, bool) {
+    let rules = &gameplay.projectiles;
+    let wet = physics::in_water(world, loose.position);
+    if wet {
+        // Water holds it back and lifts it slowly.
+        loose.velocity *= 0.8;
+        loose.velocity.y += 0.01;
+    } else {
+        loose.velocity.y -= rules.item_gravity;
+    }
+    let motion = physics::collide(world, space(loose.position), loose.velocity);
+    loose.position += motion.offset;
+    let ground = motion.hit[1] && loose.velocity.y < 0.0;
+    let mut slide = rules.item_drag;
+    if ground {
+        let under = physics::cell(loose.position - DVec3::Y * 0.05);
+        slide *= world.state(under).map_or(0.6, slipperiness);
+    }
+    for axis in [0, 2] {
+        if motion.hit[axis] {
+            loose.velocity[axis] = 0.0;
+        }
+        loose.velocity[axis] *= slide;
+    }
+    loose.velocity.y *= rules.item_drag;
+    if motion.hit[1] {
+        loose.velocity.y *= if ground { -0.5 } else { 0.0 };
+    }
+    let still = loose.velocity.x.abs() < 0.005
+        && loose.velocity.z.abs() < 0.005
+        && loose.velocity.y.abs() < 0.05;
+    if ground && still {
+        loose.velocity = DVec3::ZERO;
+        loose.resting = true;
+    }
+    (motion.hit[0] || motion.hit[2], ground)
+}
+
+type Moving<'a> = (
+    Entity,
+    &'a Drop,
+    &'a mut Loose,
+    &'a mut Position,
+    &'a mut Velocity,
+    &'a mut OnGround,
+);
+
+/// Moves what was thrown. Items that fall out of the world are gone.
+fn fall(
+    mut commands: Commands,
+    server: Res<Server>,
+    gameplay: Res<Gameplay>,
+    matches: Query<(&Match, &ChunkLayer), Without<Despawned>>,
+    mut drops: Query<Moving, Without<Despawned>>,
+) {
+    let tick = server.current_tick();
+    for (entity, drop, mut loose, mut position, mut velocity, mut on_ground) in &mut drops {
+        // Spread the checks of resting items over the ticks.
+        let due = (tick + i64::from(entity.index())) % LOOK_EVERY == 0;
+        if loose.resting && !due {
+            continue;
+        }
+        let Ok((game, chunk)) = matches.get(drop.id) else {
+            continue;
+        };
+        if loose.resting {
+            let below = physics::collide(chunk, space(loose.position), DVec3::NEG_Y * 0.05);
+            if below.hit[1] {
+                continue;
+            }
+            loose.resting = false;
+        }
+        let (stopped, ground) = advance(chunk, &mut loose, &gameplay);
+        if loose.position.y < game.map.void_height {
+            commands.entity(entity).insert(Despawned);
+            continue;
+        }
+        if on_ground.0 != ground {
+            on_ground.0 = ground;
+        }
+        let tell = loose.resting || stopped;
+        if tell {
+            velocity.0 = (loose.velocity * 20.0).as_vec3();
+        }
+        if tell || (tick + i64::from(entity.index())) % SEND_EVERY == 0 {
+            position.0 = loose.position;
+        }
+    }
+}
+
+type Mergeable<'a> = (
+    Entity,
+    &'a mut Drop,
+    &'a Loose,
+    &'a mut item::Stack,
+    &'a Position,
+);
+
+/// Joins resting stacks of the same item that lie together.
+fn merge(
+    mut commands: Commands,
+    server: Res<Server>,
+    gameplay: Res<Gameplay>,
+    mut drops: Query<Mergeable, Without<Despawned>>,
+) {
+    let radius = gameplay.rounds.merge_radius;
+    if server.current_tick() % LOOK_EVERY != 0 || radius <= 0.0 {
+        return;
+    }
+    let mut piles: HashMap<(MatchId, BlockPos, ItemKind), Vec<Entity>> = HashMap::new();
+    let mut joins = Vec::new();
+    for (entity, drop, loose, stack, _) in &drops {
+        if !loose.resting {
+            continue;
+        }
+        let key = (drop.id, physics::cell(loose.position), stack.0.item);
+        piles.entry(key).or_default().push(entity);
+    }
+    for pile in piles.into_values().filter(|pile| pile.len() > 1) {
+        joins.push(pile);
+    }
+    for pile in joins {
+        let mut into = pile[0];
+        for &from in &pile[1..] {
+            let Ok([mut a, mut b]) = drops.get_many_mut([into, from]) else {
+                continue;
+            };
+            let total = i32::from(a.3 .0.count) + i32::from(b.3 .0.count);
+            let near = a.2.position.distance(b.2.position) <= radius;
+            let same = a.3 .0.nbt == b.3 .0.nbt;
+            if near && same && total <= i32::from(a.3 .0.item.max_stack()) {
+                a.3 .0.count = total as i8;
+                a.1.thrown_until = a.1.thrown_until.max(b.1.thrown_until);
+                b.3 .0.count = 0;
+                commands.entity(from).insert(Despawned);
+            } else {
+                into = from;
+            }
+        }
+    }
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
@@ -69,7 +273,7 @@ pub struct Thrower<'w, 's> {
     commands: Commands<'w, 's>,
     server: Res<'w, Server>,
     gameplay: Res<'w, Gameplay>,
-    chunks: Query<'w, 's, &'static ChunkLayer>,
+    trails: Query<'w, 's, &'static Trail>,
 }
 
 impl Thrower<'_, '_> {
@@ -89,14 +293,26 @@ impl Thrower<'_, '_> {
             if let Some(slot) = slot {
                 entry.inventory.set_slot(slot, stack);
             }
-        } else if let Ok(chunk) = self.chunks.get(entry.layer.0) {
+        } else {
+            let rules = &self.gameplay.projectiles;
+            let look = entry.look.vec().as_dvec3();
+            // The one who throws is the entity of the inventory, so that the
+            // item carries on as they were moving.
+            let own = self
+                .trails
+                .get(entry.entity)
+                .map_or(DVec3::ZERO, Trail::velocity);
+            let carried = DVec3::new(own.x, if entry.ground.0 { 0.0 } else { own.y }, own.z);
+            let velocity = look * rules.item_speed + DVec3::Y * rules.item_up + carried;
+            let eye = physics::eye(entry.position.0, entry.entity_flags.sneaking());
             let until = self.server.current_tick() + self.gameplay.rounds.pickup_delay_ticks;
-            spawn(
+            toss(
                 &mut self.commands,
                 seat.id,
-                landing(chunk, entry.position.0, entry.look.yaw),
+                eye - DVec3::Y * 0.3,
+                velocity,
                 stack,
-                Some(until),
+                until,
             );
         }
     }
@@ -135,34 +351,64 @@ fn close(
     }
 }
 
+type Clients<'w, 's> = Query<'w, 's, (Entity, PlayerQuery), (Without<Despawned>, Without<Drop>)>;
+
+/// Teammates who stand at a generator with the one who picked up from it.
+fn sharers(clients: &Clients, taker: Entity, at: DVec3, radius: f64) -> Vec<Entity> {
+    let Some(seat) = clients.get(taker).ok().and_then(|(_, t)| t.player.alive()) else {
+        return Vec::new();
+    };
+    clients
+        .iter()
+        .filter(|(entity, other)| {
+            *entity != taker
+                && other.player.alive() == Some(seat)
+                && other.position.0.distance_squared(at) <= radius * radius
+        })
+        .map(|(entity, _)| entity)
+        .collect()
+}
+
+type Lying<'a> = (
+    Entity,
+    &'a EntityId,
+    &'a Drop,
+    &'a Position,
+    Option<&'a Loose>,
+    &'a mut item::Stack,
+);
+
 fn pick_up(
     mut commands: Commands,
     matches: Query<&Match, Without<Despawned>>,
     server: Res<Server>,
     gameplay: Res<Gameplay>,
-    mut clients: Query<(Entity, PlayerQuery), (Without<Despawned>, Without<Drop>)>,
-    mut drops: Query<(Entity, &EntityId, &Drop, &Position, &mut item::Stack), Without<Despawned>>,
+    mut clients: Clients,
+    mut drops: Query<Lying, Without<Despawned>>,
     mut picked: EventWriter<ItemPickedUp>,
 ) {
     let tick = server.current_tick();
     let lifetime = gameplay.rounds.item_lifetime_ticks;
-    for (entity, id, drop, pos, mut stack) in &mut drops {
+    for (entity, id, drop, position, loose, mut stack) in &mut drops {
         if drop.thrown_until.is_some_and(|end| tick >= end + lifetime) {
             commands.entity(entity).insert(Despawned);
             continue;
         }
-        if !matches.get(drop.id).is_ok_and(Match::playing)
+        if stack.0.count <= 0
+            || !matches.get(drop.id).is_ok_and(Match::playing)
             || drop.thrown_until.is_some_and(|end| tick < end)
         {
             continue;
         }
+        let at = loose.map_or(position.0, |loose| loose.position);
+        let (item, count) = (stack.0.item, stack.0.count);
+        let mut taker = None;
         for (player, mut entry) in &mut clients {
             if entry.player.alive().is_none_or(|seat| seat.id != drop.id)
-                || entry.position.0.distance_squared(pos.0) > 2.25
+                || entry.position.0.distance_squared(at) > 2.25
             {
                 continue;
             }
-            let count = stack.0.count;
             let left = items::store_stack(&mut entry.inventory, &stack.0);
             if left == count {
                 continue;
@@ -171,15 +417,40 @@ fn pick_up(
                 id: drop.id,
                 player,
                 dropped: *id,
-                item: stack.0.item,
+                item,
                 count: count - left,
                 partial: left > 0,
             });
+            taker = Some((player, count - left));
             if left == 0 {
                 commands.entity(entity).insert(Despawned);
-                break;
+            } else {
+                stack.0.count = left;
             }
-            stack.0.count = left;
+            break;
+        }
+        // What a generator made is for all who wait at it.
+        let radius = gameplay.rounds.split_radius;
+        let Some((taker, amount)) = taker.filter(|_| drop.thrown_until.is_none() && radius > 0.0)
+        else {
+            continue;
+        };
+        for player in sharers(&clients, taker, at, radius) {
+            let Ok((_, mut entry)) = clients.get_mut(player) else {
+                continue;
+            };
+            let left = items::store(&mut entry.inventory, item, amount);
+            if left < amount {
+                picked.send(ItemPickedUp {
+                    id: drop.id,
+                    player,
+                    dropped: *id,
+                    item,
+                    count: amount - left,
+                    // The item itself flies to the one who took it.
+                    partial: true,
+                });
+            }
         }
     }
 }
@@ -224,7 +495,7 @@ fn throw(
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (close, pick_up, throw)
+        (close, fall, merge, pick_up, throw)
             .chain()
             .in_set(DropSystems)
             .in_set(GameSet::Simulate),

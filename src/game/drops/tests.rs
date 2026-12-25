@@ -1,3 +1,4 @@
+use crate::game::physics;
 use crate::game::support::*;
 
 #[test]
@@ -53,6 +54,8 @@ fn thrown_items_land_ahead_and_the_shield_comes_back() {
     // Clients until 1.12 wait for the new count.
     let frames = client.collect_received();
     assert_eq!(frames.first::<InventoryS2c>().slots[36].count, 4);
+    // It flies and slides for a while.
+    tick(&mut app, 30);
     let drops = thrown(&mut app);
     assert_eq!((drops[0].1, drops[0].2), (base.wool().0, 1));
     let position = app.world().get::<Position>(first).unwrap().0;
@@ -85,4 +88,92 @@ fn a_right_click_outside_the_window_drops_one_item() {
     app.update();
     assert_eq!(app.world().get::<CursorItem>(first).unwrap().0.count, 2);
     assert_eq!(thrown(&mut app)[0].2, 1);
+}
+
+fn toss(app: &mut App, position: DVec3, velocity: DVec3, stack: ItemStack) {
+    let id = match_of(app, Mode::Solo);
+    let world = app.world_mut();
+    drops::toss(&mut world.commands(), id, position, velocity, stack, 40);
+    world.flush();
+}
+
+fn loose(app: &mut App) -> Vec<(drops::Loose, i8)> {
+    let mut query = app
+        .world_mut()
+        .query_filtered::<(&drops::Loose, &valence::entity::item::Stack), Without<Despawned>>();
+    query
+        .iter(app.world())
+        .map(|(loose, stack)| (*loose, stack.0.count))
+        .collect()
+}
+
+#[test]
+fn items_fall_slide_stop_at_walls_and_join() {
+    let mut app = setup(true);
+    let _players = solo(&mut app);
+    let wall = BlockPos::new(2, 65, 9);
+    set_block(&mut app, Mode::Solo, wall, BlockState::STONE);
+    let stack = |count| ItemStack::new(ItemKind::Obsidian, count, None);
+    let start = DVec3::new(0.5, 65.5, 9.5);
+    toss(&mut app, start, DVec3::X * 0.8, stack(3));
+    toss(&mut app, start, DVec3::X * 0.8, stack(4));
+    // Over the edge of the world.
+    toss(
+        &mut app,
+        DVec3::new(500.5, 60.0, 0.5),
+        DVec3::ZERO,
+        stack(1),
+    );
+    tick(&mut app, 60);
+    let lying = loose(&mut app);
+    assert_eq!(lying.len(), 1, "joined, and the one in the void is gone");
+    let (lying, count) = lying[0];
+    assert_eq!(count, 7);
+    assert!(lying.resting);
+    assert!((lying.position.y - 65.0).abs() < 1e-6, "{}", lying.position);
+    assert!(lying.position.x < 2.0 && lying.position.x > 0.5);
+
+    // It falls again when what it lies on is gone.
+    let below = physics::cell(lying.position - DVec3::Y * 0.5);
+    set_block(&mut app, Mode::Solo, below, BlockState::AIR);
+    tick(&mut app, 15);
+    assert!(loose(&mut app)
+        .first()
+        .is_none_or(|(l, _)| l.position.y < 65.0));
+}
+
+#[test]
+fn teammates_at_a_generator_each_get_what_one_picks_up() {
+    let mut app = setup(true);
+    let players = ["A", "B", "C", "D"].map(|name| connect(&mut app, name));
+    let mut players = players.map(|(entity, mut client)| {
+        queue(&mut client, Mode::FourVsFour);
+        (entity, client)
+    });
+    tick(&mut app, START_DELAY + 42);
+    let team = |app: &App, entity| player(app, entity).team.unwrap();
+    let first = players[0].0;
+    let mate = players[1..]
+        .iter()
+        .map(|p| p.0)
+        .find(|&p| team(&app, p) == team(&app, first));
+    let mate = mate.expect("two on a team");
+    let at = DVec3::new(0.5, 65.0, 9.5);
+    for (index, (entity, _)) in players.iter_mut().enumerate() {
+        let away = DVec3::new(20.0 + index as f64 * 3.0, 100.0, 0.5);
+        move_player(&mut app, *entity, away);
+    }
+    move_player(&mut app, first, at);
+    move_player(&mut app, mate, at);
+    let id = match_of(&app, Mode::FourVsFour);
+    let world = app.world_mut();
+    let iron = ItemStack::new(ItemKind::IronIngot, 5, None);
+    drops::spawn(&mut world.commands(), id, at, iron, None);
+    world.flush();
+    tick(&mut app, 2);
+    let count = |app: &App, entity| {
+        let inventory = app.world().get::<Inventory>(entity).unwrap();
+        crate::game::items::balance(inventory, ItemKind::IronIngot)
+    };
+    assert_eq!((count(&app, first), count(&app, mate)), (5, 5));
 }
