@@ -118,6 +118,8 @@ impl Matches {
 enum Life {
     #[default]
     Lobby,
+    /// Waiting to be placed in the lobby on the given tick.
+    Arriving(i64),
     Alive,
     Respawning(i64),
     Eliminated,
@@ -177,7 +179,7 @@ struct PlayerQuery {
     mode: &'static mut GameMode,
     inventory: &'static mut Inventory,
     cursor: &'static mut CursorItem,
-    held: &'static HeldItem,
+    held: &'static mut HeldItem,
     look: &'static mut Look,
     entity_id: &'static valence::entity::EntityId,
     ground: &'static OnGround,
@@ -249,8 +251,10 @@ fn tick_matches(
 ) {
     let tick = server.current_tick();
     for (_, mut entry) in &mut clients {
-        if entry.player.seat.is_none() && entry.position.0.y < VOID_HEIGHT {
-            teleport(&mut entry, LOBBY);
+        match entry.player.life {
+            Life::Arriving(arrival) if tick >= arrival => arrive_in_lobby(&mut entry),
+            Life::Lobby if entry.position.0.y < VOID_HEIGHT => teleport(&mut entry, LOBBY),
+            _ => {}
         }
     }
 
@@ -287,7 +291,7 @@ fn tick_matches(
                     round.teams[team].bed = true;
                     entry.player.seat = Some(Seat { mode, team });
                     set_layer(&mut entry, layer);
-                    spawn_player(&mut entry, base, tick);
+                    entry.player.life = Life::Respawning(tick + 1);
                     entry.client.send_chat_message(format!(
                         "{} started. Team {}.",
                         mode.name(),
@@ -389,7 +393,7 @@ fn tick_matches(
                 round.phase = Phase::Waiting;
                 for (entity, mut entry) in &mut clients {
                     if entry.player.seat.is_some_and(|seat| seat.mode == mode) {
-                        return_to_lobby(&mut commands, entity, &mut entry, layers.lobby);
+                        return_to_lobby(&mut commands, entity, &mut entry, layers.lobby, tick);
                     }
                 }
             }
@@ -406,7 +410,16 @@ fn tell_queue(round: &Round, clients: &mut RoundPlayers, message: &str) {
     }
 }
 
+/// Moves a player to another world. Valence sends the respawn packet for this
+/// after the teleports of the same tick, and a respawn puts the client at 0, 0
+/// with an empty inventory. Set the position and items on the next tick.
 fn set_layer(entry: &mut PlayerQueryItem, layer: Entity) {
+    if entry.chunks.0 == layer {
+        return;
+    }
+    // Valence skips a teleport to the position it last sent, so change it once
+    // here to make sure that the next one is sent.
+    entry.position.0.y += 1.0;
     entry.layer.0 = layer;
     entry.chunks.0 = layer;
     entry.entities.0.clear();
@@ -440,6 +453,7 @@ fn spawn_player(entry: &mut PlayerQueryItem, base: Base, tick: i64) {
     entry
         .inventory
         .set_slot(45, ItemStack::new(ItemKind::Shield, 1, None));
+    entry.held.set_slot(TOOL_SLOT);
     send_health(&mut entry.client, STARTING_HEALTH);
 }
 
@@ -448,14 +462,22 @@ fn return_to_lobby(
     entity: Entity,
     entry: &mut PlayerQueryItem,
     lobby: Entity,
+    tick: i64,
 ) {
     commands.entity(entity).remove::<OpenInventory>();
     commands::clear_sidebar(entry);
     combat::clear_block(entry);
-    *entry.player = Player::default();
+    *entry.player = Player {
+        life: Life::Arriving(tick + 1),
+        ..Player::default()
+    };
+    set_layer(entry, lobby);
+}
+
+fn arrive_in_lobby(entry: &mut PlayerQueryItem) {
+    entry.player.life = Life::Lobby;
     clear_inventory(entry);
     *entry.mode = GameMode::Adventure;
-    set_layer(entry, lobby);
     teleport(entry, LOBBY);
     send_health(&mut entry.client, STARTING_HEALTH);
 }
@@ -464,6 +486,7 @@ fn clear_inventory(entry: &mut PlayerQueryItem) {
     for slot in 0..entry.inventory.slot_count() {
         entry.inventory.set_slot(slot, ItemStack::EMPTY);
     }
+    entry.inventory.changed = u64::MAX; // Send all slots, whatever the client has.
     entry.cursor.0 = ItemStack::EMPTY;
 }
 

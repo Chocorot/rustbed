@@ -5,7 +5,8 @@ use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 use valence::protocol::packets::play::{
     ClickSlotC2s, CommandExecutionC2s, CommandTreeS2c, GameJoinS2c, InventoryS2c, PlayerActionC2s,
-    PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s, UpdateSelectedSlotC2s,
+    PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s, PlayerPositionLookS2c,
+    PlayerRespawnS2c, UpdateSelectedSlotC2s, UpdateSelectedSlotS2c,
 };
 use valence::protocol::{Bounded, FixedBitSet, Packet};
 use valence::testing::{self, MockClientHelper};
@@ -101,7 +102,7 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
         received.assert_count::<CommandTreeS2c>(1);
         client.clear_received();
     }
-    tick(&mut app, START_DELAY);
+    tick(&mut app, START_DELAY + 1);
     let team = Mode::Solo.base(player(&app, first).seat.unwrap().team);
     let enemy = Mode::Solo.base(player(&app, second).seat.unwrap().team);
     assert_ne!(team.index, enemy.index);
@@ -234,7 +235,7 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
 
     app.world_mut().get_mut::<CursorItem>(first).unwrap().0 =
         ItemStack::new(ItemKind::StoneSword, 1, None);
-    tick(&mut app, RESET_DELAY);
+    tick(&mut app, RESET_DELAY + 1);
     assert!(app.world().get::<CursorItem>(first).unwrap().0.is_empty());
     assert!(app.world().get::<OpenInventory>(first).is_none());
     assert_eq!(
@@ -253,6 +254,72 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
         DVec3::from(LOBBY)
     );
     assert_eq!(round(&app, Mode::Solo).phase, Phase::Waiting);
+}
+
+/// A real client forgets its position, items and selected slot at a respawn, so
+/// all of them must be sent again after the last one.
+#[track_caller]
+fn assert_placed_after_respawn(client: &mut MockClientHelper, position: DVec3, items: usize) {
+    let frames = client.collect_received().0;
+    client.clear_received();
+    let respawn = frames
+        .iter()
+        .rposition(|frame| frame.id == PlayerRespawnS2c::ID)
+        .expect("the client changed world");
+    let after = &frames[respawn..];
+    let teleport = after
+        .iter()
+        .rfind(|frame| frame.id == PlayerPositionLookS2c::ID)
+        .expect("a teleport follows the respawn");
+    assert_eq!(
+        teleport.decode::<PlayerPositionLookS2c>().unwrap().position,
+        position
+    );
+    let inventory = after
+        .iter()
+        .rfind(|frame| frame.id == InventoryS2c::ID)
+        .expect("the inventory follows the respawn");
+    let inventory = inventory.decode::<InventoryS2c>().unwrap();
+    let held = inventory.slots.iter().filter(|item| !item.is_empty());
+    assert_eq!(held.count(), items);
+}
+
+#[test]
+fn changing_world_sends_the_position_and_items_after_the_respawn() {
+    let mut app = setup(true);
+    let (first, mut first_client) = connect(&mut app, "First");
+    let (_, mut second_client) = connect(&mut app, "Second");
+    queue(&mut first_client, Mode::Solo);
+    queue(&mut second_client, Mode::Solo);
+    first_client.send(&UpdateSelectedSlotC2s { slot: 4 });
+    tick(&mut app, START_DELAY + 3);
+    let base = Mode::Solo.base(player(&app, first).seat.unwrap().team);
+    let selected = first_client.collect_received();
+    let mut selected = selected.0.iter();
+    let selected = selected.rfind(|frame| frame.id == UpdateSelectedSlotS2c::ID);
+    let selected = selected.unwrap().decode::<UpdateSelectedSlotS2c>().unwrap();
+    assert_eq!(selected.slot, 0);
+    // The sword and the shield.
+    first_client.clear_received();
+    assert_placed_after_respawn(&mut second_client, Mode::Solo.base(1).spawn().into(), 2);
+    assert_eq!(
+        app.world().get::<Position>(first).unwrap().0,
+        DVec3::from(base.spawn())
+    );
+
+    command(&mut first_client, "lobby");
+    tick(&mut app, 3);
+    assert_placed_after_respawn(&mut first_client, LOBBY.into(), 0);
+    assert_eq!(
+        app.world().get::<GameMode>(first),
+        Some(&GameMode::Adventure)
+    );
+
+    // Already in the lobby: a respawn would move the client to 0, 0.
+    command(&mut first_client, "lobby");
+    tick(&mut app, 3);
+    let received = first_client.collect_received();
+    received.assert_count::<PlayerRespawnS2c>(0);
 }
 
 #[test]

@@ -55,6 +55,7 @@ pub(super) fn advertise(client: &mut Client) {
 pub(super) fn dispatch(
     mut commands: Commands,
     mut packets: EventReader<PacketEvent>,
+    server: Res<Server>,
     layers: Res<Layers>,
     menus: Res<shop::Menus>,
     mut matches: ResMut<Matches>,
@@ -79,7 +80,13 @@ pub(super) fn dispatch(
             (Some("play"), _, _) => play_help(&mut entry.client),
             (Some("lobby"), None, None) => {
                 matches.leave_queue(event.client);
-                return_to_lobby(&mut commands, event.client, &mut entry, layers.lobby);
+                return_to_lobby(
+                    &mut commands,
+                    event.client,
+                    &mut entry,
+                    layers.lobby,
+                    server.current_tick(),
+                );
                 entry
                     .client
                     .send_chat_message("Returned to the Bed Wars lobby.");
