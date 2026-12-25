@@ -73,6 +73,10 @@ VERSIONS = [
     (779, ["26.4.1"], None, "V26_4_1", "26.4.1"),
 ]
 
+# Both sources give 1.13.1 the block and item IDs of 1.13. The official server's
+# reports show those of 1.13.2.
+SAME_NUMBERS = {401: 404}
+
 # PicoLimbo reuses registry data between releases that do not differ.
 REGISTRIES = {
     735: "V1_16", 736: "V1_16",
@@ -459,8 +463,9 @@ def main():
     written, rows = {}, []
     for version in VERSIONS:
         protocol, releases = version[:2]
-        states, beds, block_ids = blocks(sources, version)
-        items = registry(sources, version, "item", "items", ITEMS) if protocol >= 393 else []
+        numbered = next(v for v in VERSIONS if v[0] == SAME_NUMBERS.get(protocol, protocol))
+        states, beds, block_ids = blocks(sources, numbered)
+        items = registry(sources, numbered, "item", "items", ITEMS) if protocol >= 393 else []
         entities = registry(sources, version, "entity_type", "entities", ENTITIES) if protocol >= 477 else []
         if 393 <= protocol < 477:
             # Players are not in this list of spawnable mobs.
