@@ -1,23 +1,51 @@
+//! Entities: spawning, metadata, equipment, attributes, movement and the player
+//! list. Every release but 1.20.1 goes through here, 1.8 included.
+//!
+//! # Players without a client
+//!
+//! A shopkeeper or other fake player needs a player list entry with a
+//! `textures` property and `listed` off, then a player entity with the same
+//! UUID. Releases until 1.19.2 cannot hide an entry, so theirs is added just
+//! before the entity appears and removed a moment later, once the skin loaded.
+
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use valence::prelude::*;
 use valence::protocol::decode::PacketFrame;
 use valence::protocol::packets::play::*;
-use valence::protocol::{Decode, Encode, Packet, PacketEncoder, VarInt, Velocity};
+use valence::protocol::{ByteAngle, Decode, Encode, Packet, PacketEncoder, VarInt, Velocity};
 
-use super::super::legacy::entities::{player_list as old_player_list, skip};
+use super::super::legacy::entities::skip;
+use super::items;
 use super::table::*;
 use super::tables::Out;
-use super::{copy, items};
 
-const PLAYER: usize = 0;
-const VILLAGER: usize = 1;
-const ITEM: usize = 2;
-// Before 1.14, objects such as dropped items had their own short list of kinds,
-// and before 1.13 mobs were numbered by hand too.
-const OLD_VILLAGER: i32 = 120;
-const OLD_ITEM: u8 = 2;
+/// How long a player list entry has to stay for a client to load its skin.
+const SKIN_TIME: Duration = Duration::from_secs(3);
+
+/// The kinds Rustbed shows, in the order of `Table::entities`, with their
+/// numbers before 1.13: mobs have one set and everything else another.
+const KINDS: [(EntityKind, u8); 17] = [
+    (EntityKind::PLAYER, 0),
+    (EntityKind::VILLAGER, 120),
+    (EntityKind::ITEM, 2),
+    (EntityKind::ARMOR_STAND, 78),
+    (EntityKind::ARROW, 60),
+    (EntityKind::FIREBALL, 63),
+    (EntityKind::SMALL_FIREBALL, 64),
+    (EntityKind::EGG, 62),
+    (EntityKind::SNOWBALL, 61),
+    (EntityKind::ENDER_PEARL, 65),
+    (EntityKind::TNT, 50),
+    (EntityKind::IRON_GOLEM, 99),
+    (EntityKind::SILVERFISH, 60),
+    (EntityKind::ENDER_DRAGON, 63),
+    (EntityKind::FIREWORK_ROCKET, 76),
+    (EntityKind::LIGHTNING, 1),
+    (EntityKind::FALLING_BLOCK, 70),
+];
 
 /// The number of the client's own player. Valence calls it 0, which clients from
 /// 26.2 on take for an entity without a number yet, and crash. Valence counts the
@@ -31,15 +59,26 @@ pub(super) fn own(table: &Table) -> i32 {
 }
 
 /// Puts that number into a packet about one entity, which starts with its ID.
-fn renumber(table: &Table, frame: &mut PacketFrame) -> Result<()> {
+pub(super) fn renumber(table: &Table, frame: &mut PacketFrame) -> Result<()> {
+    if own(table) == 0 {
+        return Ok(());
+    }
     let mut rest = &frame.body[..];
     let mut body = Vec::new();
     match frame.id {
-        EntitiesDestroyS2c::ID | PlayerListS2c::ID | PlayerRemoveS2c::ID => return Ok(()),
         EntityStatusS2c::ID if i32::decode(&mut rest)? == 0 => own(table).encode(&mut body)?,
-        EntityStatusS2c::ID => return Ok(()),
-        // Packets that Rustbed leaves out also come by, and may be empty.
-        _ if VarInt::decode(&mut rest).is_ok_and(|id| id.0 == 0) => {
+        EntityTrackerUpdateS2c::ID
+        | EntityEquipmentUpdateS2c::ID
+        | EntityVelocityUpdateS2c::ID
+        | EntityPositionS2c::ID
+        | EntityAnimationS2c::ID
+        | EntityDamageS2c::ID
+        | EntityAttributesS2c::ID
+        | EntityStatusEffectS2c::ID
+        | RemoveEntityStatusEffectS2c::ID
+        | SetCameraEntityS2c::ID
+            if VarInt::decode(&mut rest)?.0 == 0 =>
+        {
             VarInt(own(table)).encode(&mut body)?
         }
         _ => return Ok(()),
@@ -49,60 +88,93 @@ fn renumber(table: &Table, frame: &mut PacketFrame) -> Result<()> {
     Ok(())
 }
 
-/// The kinds of the entities this client can see. Metadata fields only have a
-/// meaning together with the kind of entity they belong to.
-pub(super) struct Entities {
+/// What the adapter remembers about an entity the client can see. Metadata
+/// fields only have a meaning together with the kind, and 1.8 also needs to know
+/// where an entity is.
+struct Entity {
+    kind: EntityKind,
+    position: DVec3,
+    yaw: ByteAngle,
+    pitch: ByteAngle,
+    flags: u8,
+    blocking: bool,
+}
+
+/// A player list entry, for releases that have to add and remove it around the
+/// entity of a player without a client.
+struct Listing {
+    username: String,
+    properties: Vec<valence::protocol::profile::Property>,
+    game_mode: GameMode,
+    ping: i32,
+    display_name: Option<Text>,
+    listed: bool,
+}
+
+pub(in crate::net) struct Entities {
     table: &'static Table,
-    kinds: HashMap<i32, EntityKind>,
+    visible: HashMap<i32, Entity>,
+    listings: HashMap<Uuid, Listing>,
+    /// Entries to take off the list again, and when.
+    hiding: Vec<(Instant, Uuid)>,
+    pub(super) skin_time: Duration,
 }
 
 impl Entities {
     pub fn new(table: &'static Table) -> Self {
         Self {
             table,
-            kinds: HashMap::new(),
+            visible: HashMap::new(),
+            listings: HashMap::new(),
+            hiding: Vec::new(),
+            skin_time: SKIN_TIME,
         }
     }
 
     pub fn join(&mut self) {
-        self.kinds.insert(own(self.table), EntityKind::PLAYER);
+        let player = Entity::new(EntityKind::PLAYER, DVec3::ZERO, ByteAngle(0), ByteAngle(0));
+        self.visible.insert(own(self.table), player);
     }
 
-    pub fn packet(&mut self, mut frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
+    pub fn position(&self, id: i32) -> Option<DVec3> {
+        self.visible.get(&id).map(|entity| entity.position)
+    }
+
+    pub fn packet(&mut self, frame: &PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
         let table = self.table;
-        if own(table) != 0 {
-            renumber(table, &mut frame)?;
-        }
+        let old = table.protocol < V1_9;
         match frame.id {
-            PlayerSpawnS2c::ID => {
-                let p = frame.decode::<PlayerSpawnS2c>()?;
-                self.kinds.insert(p.entity_id.0, EntityKind::PLAYER);
-                spawn_player(table, p, encoder)?;
-            }
-            EntitySpawnS2c::ID => {
-                let p = frame.decode::<EntitySpawnS2c>()?;
-                let kind = EntityKind::new(p.kind.0);
-                match kind {
-                    EntityKind::VILLAGER if table.protocol < V1_19 => spawn_mob(table, p, encoder)?,
-                    EntityKind::VILLAGER => spawn(table, VILLAGER, p, encoder)?,
-                    EntityKind::ITEM => spawn(table, ITEM, p, encoder)?,
-                    _ => return Ok(()),
-                }
-                self.kinds.insert(p.entity_id.0, kind);
-            }
+            PlayerSpawnS2c::ID => self.player(frame.decode::<PlayerSpawnS2c>()?, encoder)?,
+            EntitySpawnS2c::ID => self.spawn(frame.decode::<EntitySpawnS2c>()?, encoder)?,
             EntityTrackerUpdateS2c::ID => {
                 let p = frame.decode::<EntityTrackerUpdateS2c<'_>>()?;
-                if let Some(kind) = self.kinds.get(&p.entity_id.0) {
-                    metadata(table, *kind, p, encoder)?;
+                if let Some(entity) = self.visible.get_mut(&p.entity_id.0) {
+                    metadata(table, entity, p, encoder)?;
                 }
             }
             EntityEquipmentUpdateS2c::ID => {
                 equipment(table, frame.decode::<EntityEquipmentUpdateS2c>()?, encoder)?
             }
-            MoveRelativeS2c::ID if table.protocol < V26_3 => {
-                copy(table, encoder, Out::Move, &frame)?
+            // 1.8 counts movement in 32nds of a block, so its entities are
+            // moved to where they ended up instead.
+            MoveRelativeS2c::ID if old => {
+                let p = frame.decode::<MoveRelativeS2c>()?;
+                self.moved(p.entity_id, p.delta, None, p.on_ground, encoder)?;
             }
-            MoveRelativeS2c::ID => {
+            RotateAndMoveRelativeS2c::ID if old => {
+                let p = frame.decode::<RotateAndMoveRelativeS2c>()?;
+                let look = Some((p.yaw, p.pitch));
+                self.moved(p.entity_id, p.delta, look, p.on_ground, encoder)?;
+            }
+            EntityPositionS2c::ID if old => {
+                let p = frame.decode::<EntityPositionS2c>()?;
+                if let Some(entity) = self.visible.get_mut(&p.entity_id.0) {
+                    entity.position = p.position;
+                    (entity.yaw, entity.pitch) = (p.yaw, p.pitch);
+                    teleport(table, p.entity_id, entity, p.on_ground, encoder)?;
+                }
+            }
+            MoveRelativeS2c::ID if table.protocol >= V26_3 => {
                 let p = frame.decode::<MoveRelativeS2c>()?;
                 table.write(encoder, Out::Move, |out| {
                     p.entity_id.encode(&mut *out)?;
@@ -110,10 +182,8 @@ impl Entities {
                     p.delta.encode(out)
                 })?;
             }
-            RotateAndMoveRelativeS2c::ID if table.protocol < V26_3 => {
-                copy(table, encoder, Out::MoveLook, &frame)?
-            }
-            RotateAndMoveRelativeS2c::ID => {
+            MoveRelativeS2c::ID => copy(table, encoder, Out::Move, frame)?,
+            RotateAndMoveRelativeS2c::ID if table.protocol >= V26_3 => {
                 let p = frame.decode::<RotateAndMoveRelativeS2c>()?;
                 table.write(encoder, Out::MoveLook, |out| {
                     p.entity_id.encode(&mut *out)?;
@@ -123,8 +193,8 @@ impl Entities {
                     p.pitch.encode(out)
                 })?;
             }
-            RotateS2c::ID if table.protocol < V26_3 => copy(table, encoder, Out::Look, &frame)?,
-            RotateS2c::ID => {
+            RotateAndMoveRelativeS2c::ID => copy(table, encoder, Out::MoveLook, frame)?,
+            RotateS2c::ID if table.protocol >= V26_3 => {
                 let p = frame.decode::<RotateS2c>()?;
                 table.write(encoder, Out::Look, |out| {
                     p.entity_id.encode(&mut *out)?;
@@ -133,45 +203,8 @@ impl Entities {
                     p.pitch.encode(out)
                 })?;
             }
-            EntitySetHeadYawS2c::ID => copy(table, encoder, Out::HeadYaw, &frame)?,
-            EntityStatusS2c::ID => copy(table, encoder, Out::Status, &frame)?,
-            ItemPickupAnimationS2c::ID => {
-                let p = frame.decode::<ItemPickupAnimationS2c>()?;
-                table.write(encoder, Out::Collect, |out| {
-                    p.collected_entity_id.encode(&mut *out)?;
-                    match p.collector_entity_id {
-                        VarInt(0) => VarInt(own(table)).encode(&mut *out)?,
-                        other => other.encode(&mut *out)?,
-                    }
-                    if table.protocol >= V1_11 {
-                        p.pickup_item_count.encode(out)?;
-                    }
-                    Ok(())
-                })?;
-            }
-            EntityAnimationS2c::ID if table.protocol < V26_3 => {
-                copy(table, encoder, Out::Animation, &frame)?
-            }
-            EntityAnimationS2c::ID => {
-                animation(table, frame.decode::<EntityAnimationS2c>()?, encoder)?
-            }
-            EntitiesDestroyS2c::ID => {
-                let p = frame.decode::<EntitiesDestroyS2c<'_>>()?;
-                for id in p.entity_ids.iter() {
-                    self.kinds.remove(&id.0);
-                    // 1.17 alone removes entities one at a time.
-                    if table.protocol == V1_17 {
-                        table.write(encoder, Out::Destroy, |out| id.encode(out))?;
-                    }
-                }
-                if table.protocol != V1_17 {
-                    copy(table, encoder, Out::Destroy, &frame)?;
-                }
-            }
-            EntityPositionS2c::ID if table.protocol < V1_21_2 => {
-                copy(table, encoder, Out::Teleport, &frame)?
-            }
-            EntityPositionS2c::ID => {
+            RotateS2c::ID => copy(table, encoder, Out::Look, frame)?,
+            EntityPositionS2c::ID if table.protocol >= V1_21_2 => {
                 let p = frame.decode::<EntityPositionS2c>()?;
                 table.write(encoder, Out::PositionSync, |out| {
                     p.entity_id.encode(&mut *out)?;
@@ -190,8 +223,11 @@ impl Entities {
                     p.on_ground.encode(out)
                 })?;
             }
+            EntityPositionS2c::ID => copy(table, encoder, Out::Teleport, frame)?,
+            EntitySetHeadYawS2c::ID => copy(table, encoder, Out::HeadYaw, frame)?,
+            EntityStatusS2c::ID => copy(table, encoder, Out::Status, frame)?,
             EntityVelocityUpdateS2c::ID if table.protocol < V1_21_9 => {
-                copy(table, encoder, Out::Velocity, &frame)?
+                copy(table, encoder, Out::Velocity, frame)?
             }
             EntityVelocityUpdateS2c::ID => {
                 let p = frame.decode::<EntityVelocityUpdateS2c>()?;
@@ -199,6 +235,36 @@ impl Entities {
                     p.entity_id.encode(&mut *out)?;
                     velocity(p.velocity, out)
                 })?;
+            }
+            EntityAnimationS2c::ID => {
+                animation(table, frame.decode::<EntityAnimationS2c>()?, encoder)?
+            }
+            ItemPickupAnimationS2c::ID => {
+                let p = frame.decode::<ItemPickupAnimationS2c>()?;
+                table.write(encoder, Out::Collect, |out| {
+                    p.collected_entity_id.encode(&mut *out)?;
+                    match p.collector_entity_id {
+                        VarInt(0) => VarInt(own(table)).encode(&mut *out)?,
+                        other => other.encode(&mut *out)?,
+                    }
+                    if table.protocol >= V1_11 {
+                        p.pickup_item_count.encode(out)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            EntitiesDestroyS2c::ID => {
+                let p = frame.decode::<EntitiesDestroyS2c<'_>>()?;
+                for id in p.entity_ids.iter() {
+                    self.visible.remove(&id.0);
+                    // 1.17 alone removes entities one at a time.
+                    if table.protocol == V1_17 {
+                        table.write(encoder, Out::Destroy, |out| id.encode(out))?;
+                    }
+                }
+                if table.protocol != V1_17 {
+                    copy(table, encoder, Out::Destroy, frame)?;
+                }
             }
             EntityDamageS2c::ID => {
                 let p = frame.decode::<EntityDamageS2c>()?;
@@ -219,102 +285,327 @@ impl Entities {
             EntityAttributesS2c::ID => {
                 attributes(table, frame.decode::<EntityAttributesS2c<'_>>()?, encoder)?
             }
-            PlayerListS2c::ID => {
-                let p = frame.decode::<PlayerListS2c<'_>>()?;
-                if table.protocol < V1_19_3 {
-                    let id = table.clientbound(Out::PlayerInfo)?;
-                    old_player_list(p, id, table.protocol >= V1_19, encoder)?;
-                } else {
-                    player_list(table, p, encoder)?;
-                }
-            }
-            PlayerRemoveS2c::ID if table.protocol < V1_19_3 => {
+            PlayerListS2c::ID => self.list(frame.decode::<PlayerListS2c<'_>>()?, encoder)?,
+            PlayerRemoveS2c::ID => {
                 let p = frame.decode::<PlayerRemoveS2c<'_>>()?;
-                table.write(encoder, Out::PlayerInfo, |out| {
-                    VarInt(4).encode(&mut *out)?;
-                    p.uuids.encode(out)
-                })?;
+                for uuid in p.uuids.iter() {
+                    self.listings.remove(uuid);
+                }
+                if table.protocol >= V1_19_3 {
+                    return copy(table, encoder, Out::PlayerRemove, frame);
+                }
+                remove_entries(table, &p.uuids, encoder)?;
             }
-            PlayerRemoveS2c::ID => copy(table, encoder, Out::PlayerRemove, &frame)?,
             _ => {}
         }
         Ok(())
     }
+
+    /// Takes hidden entries off the list once their skins had time to load.
+    pub fn flush(&mut self, encoder: &mut PacketEncoder) -> Result<()> {
+        if self.hiding.is_empty() {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let (due, waiting) = std::mem::take(&mut self.hiding)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(when, _)| *when <= now);
+        self.hiding = waiting;
+        let uuids: Vec<_> = due
+            .into_iter()
+            .map(|(_, uuid)| uuid)
+            .filter(|uuid| self.listings.get(uuid).is_some_and(|entry| !entry.listed))
+            .collect();
+        if uuids.is_empty() {
+            return Ok(());
+        }
+        remove_entries(self.table, &uuids, encoder)
+    }
+
+    fn player(&mut self, p: PlayerSpawnS2c, encoder: &mut PacketEncoder) -> Result<()> {
+        let table = self.table;
+        let entity = Entity::new(EntityKind::PLAYER, p.position, p.yaw, p.pitch);
+        self.visible.insert(p.entity_id.0, entity);
+        let uuid = p.player_uuid;
+        if let Some(listing) = self.listings.get(&uuid).filter(|listing| !listing.listed) {
+            add_entry(table, uuid, listing, encoder)?;
+            self.hiding.push((Instant::now() + self.skin_time, uuid));
+        }
+        if table.protocol >= V1_20_2 {
+            let entity = EntitySpawnS2c {
+                entity_id: p.entity_id,
+                object_uuid: p.player_uuid,
+                kind: VarInt(0),
+                position: p.position,
+                pitch: p.pitch,
+                yaw: p.yaw,
+                head_yaw: p.yaw,
+                data: VarInt(0),
+                velocity: Velocity([0; 3]),
+            };
+            return spawn_object(table, 0, entity, encoder);
+        }
+        table.write(encoder, Out::SpawnPlayer, |out| {
+            p.entity_id.encode(&mut *out)?;
+            p.player_uuid.encode(&mut *out)?;
+            position(table, p.position, out)?;
+            p.yaw.encode(&mut *out)?;
+            p.pitch.encode(&mut *out)?;
+            if table.protocol == V1_8 {
+                0i16.encode(&mut *out)?; // Nothing in the hand yet.
+                127u8.encode(out)?;
+            } else if table.protocol < V1_15 {
+                255u8.encode(out)?; // The metadata follows in its own packet.
+            }
+            Ok(())
+        })
+    }
+
+    fn spawn(&mut self, mut p: EntitySpawnS2c, encoder: &mut PacketEncoder) -> Result<()> {
+        let table = self.table;
+        let protocol = table.protocol;
+        let kind = EntityKind::new(p.kind.0);
+        let Some(index) = KINDS.iter().position(|(known, _)| *known == kind) else {
+            return Ok(());
+        };
+        if kind == EntityKind::FALLING_BLOCK {
+            let block = u16::try_from(p.data.0).ok().and_then(BlockState::from_raw);
+            let state = table.state(block.unwrap_or(BlockState::SAND));
+            p.data = VarInt(if protocol < V1_13 {
+                state >> 4 | (state & 15) << 12
+            } else {
+                state
+            });
+        }
+        self.visible
+            .insert(p.entity_id.0, Entity::new(kind, p.position, p.yaw, p.pitch));
+        // Lightning was not an entity of its own until 1.16.
+        if kind == EntityKind::LIGHTNING && protocol < V1_16 {
+            return table.write(encoder, Out::SpawnGlobal, |out| {
+                p.entity_id.encode(&mut *out)?;
+                1u8.encode(&mut *out)?;
+                position(table, p.position, out)
+            });
+        }
+        let living = [
+            EntityKind::VILLAGER,
+            EntityKind::IRON_GOLEM,
+            EntityKind::SILVERFISH,
+            EntityKind::ENDER_DRAGON,
+        ]
+        .contains(&kind)
+            // Before 1.14 an armor stand came as an object, and until 1.19 then as a mob.
+            || (kind == EntityKind::ARMOR_STAND && protocol >= V1_14);
+        if living && protocol < V1_19 {
+            return spawn_mob(table, index, p, encoder);
+        }
+        spawn_object(table, index, p, encoder)
+    }
+
+    fn moved(
+        &mut self,
+        id: VarInt,
+        delta: [i16; 3],
+        look: Option<(ByteAngle, ByteAngle)>,
+        ground: bool,
+        encoder: &mut PacketEncoder,
+    ) -> Result<()> {
+        let Some(entity) = self.visible.get_mut(&id.0) else {
+            return Ok(());
+        };
+        entity.position += DVec3::from_array(delta.map(f64::from)) / 4096.0;
+        if let Some(look) = look {
+            (entity.yaw, entity.pitch) = look;
+        }
+        teleport(self.table, id, entity, ground, encoder)
+    }
+
+    fn list(&mut self, p: PlayerListS2c<'_>, encoder: &mut PacketEncoder) -> Result<()> {
+        let table = self.table;
+        // Later releases can hide an entry themselves.
+        if table.protocol >= V1_19_3 {
+            return player_list(table, p, encoder);
+        }
+        let actions = p.actions;
+        let mut shown = Vec::new();
+        for entry in p.entries.iter() {
+            let uuid = entry.player_uuid;
+            if actions.add_player() {
+                let listing = Listing {
+                    username: entry.username.to_owned(),
+                    properties: entry.properties.to_vec(),
+                    game_mode: entry.game_mode,
+                    ping: entry.ping,
+                    display_name: entry.display_name.as_deref().cloned(),
+                    listed: entry.listed || !actions.update_listed(),
+                };
+                if listing.listed {
+                    shown.push(entry.clone());
+                }
+                self.listings.insert(uuid, listing);
+                continue;
+            }
+            let Some(listing) = self.listings.get_mut(&uuid) else {
+                shown.push(entry.clone());
+                continue;
+            };
+            if actions.update_game_mode() {
+                listing.game_mode = entry.game_mode;
+            }
+            if actions.update_latency() {
+                listing.ping = entry.ping;
+            }
+            if actions.update_display_name() {
+                listing.display_name = entry.display_name.as_deref().cloned();
+            }
+            let was = listing.listed;
+            if actions.update_listed() {
+                listing.listed = entry.listed;
+            }
+            match (was, listing.listed) {
+                (true, true) => shown.push(entry.clone()),
+                (false, true) => add_entry(table, uuid, listing, encoder)?,
+                (true, false) => self.hiding.push((Instant::now() + self.skin_time, uuid)),
+                (false, false) => {}
+            }
+        }
+        if shown.is_empty() {
+            return Ok(());
+        }
+        let p = PlayerListS2c {
+            actions,
+            entries: shown.into(),
+        };
+        old_player_list(table, p, encoder)
+    }
 }
 
-fn spawn_player(table: &Table, p: PlayerSpawnS2c, encoder: &mut PacketEncoder) -> Result<()> {
-    if table.protocol >= V1_20_2 {
-        let entity = EntitySpawnS2c {
-            entity_id: p.entity_id,
-            object_uuid: p.player_uuid,
-            kind: VarInt(0),
-            position: p.position,
-            pitch: p.pitch,
-            yaw: p.yaw,
-            head_yaw: p.yaw,
-            data: VarInt(0),
-            velocity: Velocity([0; 3]),
-        };
-        return spawn(table, PLAYER, entity, encoder);
-    }
-    table.write(encoder, Out::SpawnPlayer, |out| {
-        p.entity_id.encode(&mut *out)?;
-        p.player_uuid.encode(&mut *out)?;
-        p.position.encode(&mut *out)?;
-        p.yaw.encode(&mut *out)?;
-        p.pitch.encode(&mut *out)?;
-        if table.protocol < V1_15 {
-            255u8.encode(out)?; // The metadata follows in its own packet.
+impl Entity {
+    fn new(kind: EntityKind, position: DVec3, yaw: ByteAngle, pitch: ByteAngle) -> Self {
+        Self {
+            kind,
+            position,
+            yaw,
+            pitch,
+            flags: 0,
+            blocking: false,
         }
+    }
+}
+
+fn copy(
+    table: &Table,
+    encoder: &mut PacketEncoder,
+    packet: Out,
+    frame: &PacketFrame,
+) -> Result<()> {
+    table.write(encoder, packet, |out| {
+        out.extend_from_slice(&frame.body);
         Ok(())
     })
 }
 
-fn spawn_mob(table: &Table, p: EntitySpawnS2c, encoder: &mut PacketEncoder) -> Result<()> {
+/// 1.8 counts positions in 32nds of a block.
+fn position(table: &Table, position: DVec3, out: &mut Vec<u8>) -> Result<()> {
+    if table.protocol >= V1_9 {
+        return position.encode(out);
+    }
+    for component in position.to_array() {
+        ((component * 32.0).floor() as i32).encode(&mut *out)?;
+    }
+    Ok(())
+}
+
+fn teleport(
+    table: &Table,
+    id: VarInt,
+    entity: &Entity,
+    ground: bool,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
+    table.write(encoder, Out::Teleport, |out| {
+        id.encode(&mut *out)?;
+        position(table, entity.position, out)?;
+        entity.yaw.encode(&mut *out)?;
+        entity.pitch.encode(&mut *out)?;
+        ground.encode(out)
+    })
+}
+
+fn spawn_mob(
+    table: &Table,
+    index: usize,
+    p: EntitySpawnS2c,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
+    let protocol = table.protocol;
     table.write(encoder, Out::SpawnMob, |out| {
         p.entity_id.encode(&mut *out)?;
-        p.object_uuid.encode(&mut *out)?;
-        if table.protocol < V1_11 {
-            (OLD_VILLAGER as u8).encode(&mut *out)?;
-        } else if table.protocol < V1_13 {
-            VarInt(OLD_VILLAGER).encode(&mut *out)?;
-        } else {
-            VarInt(table.entities[VILLAGER]).encode(&mut *out)?;
+        if protocol >= V1_9 {
+            p.object_uuid.encode(&mut *out)?;
         }
-        p.position.encode(&mut *out)?;
+        if protocol < V1_11 {
+            KINDS[index].1.encode(&mut *out)?;
+        } else if protocol < V1_13 {
+            VarInt(KINDS[index].1.into()).encode(&mut *out)?;
+        } else {
+            VarInt(table.entities[index]).encode(&mut *out)?;
+        }
+        position(table, p.position, out)?;
         p.yaw.encode(&mut *out)?;
         p.pitch.encode(&mut *out)?;
         p.head_yaw.encode(&mut *out)?;
         p.velocity.encode(&mut *out)?;
-        if table.protocol < V1_15 {
+        if protocol == V1_8 {
+            127u8.encode(out)?;
+        } else if protocol < V1_15 {
             255u8.encode(out)?; // The metadata follows in its own packet.
         }
         Ok(())
     })
 }
 
-fn spawn(table: &Table, kind: usize, p: EntitySpawnS2c, encoder: &mut PacketEncoder) -> Result<()> {
+/// Everything that is not a mob, and from 1.19 everything.
+fn spawn_object(
+    table: &Table,
+    index: usize,
+    p: EntitySpawnS2c,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
+    let protocol = table.protocol;
+    let moving = p.velocity.0 != [0; 3];
     table.write(encoder, Out::SpawnEntity, |out| {
         p.entity_id.encode(&mut *out)?;
-        p.object_uuid.encode(&mut *out)?;
-        if table.protocol < V1_14 {
-            OLD_ITEM.encode(&mut *out)?;
-        } else {
-            VarInt(table.entities[kind]).encode(&mut *out)?;
+        if protocol >= V1_9 {
+            p.object_uuid.encode(&mut *out)?;
         }
-        p.position.encode(&mut *out)?;
-        if table.protocol >= V1_21_9 {
+        if protocol < V1_14 {
+            KINDS[index].1.encode(&mut *out)?;
+        } else {
+            VarInt(table.entities[index]).encode(&mut *out)?;
+        }
+        position(table, p.position, out)?;
+        if protocol >= V1_21_9 {
             velocity(p.velocity, out)?;
         }
         p.pitch.encode(&mut *out)?;
         p.yaw.encode(&mut *out)?;
-        if table.protocol >= V1_19 {
+        if protocol >= V1_19 {
             p.head_yaw.encode(&mut *out)?;
             p.data.encode(&mut *out)?;
         } else {
-            1i32.encode(&mut *out)?; // The velocity below counts.
+            // Objects before 1.19 carry their velocity when this is not zero.
+            let data = if p.data.0 == 0 && (moving || protocol >= V1_9) {
+                1
+            } else {
+                p.data.0
+            };
+            data.encode(&mut *out)?;
+            if protocol == V1_8 && data == 0 {
+                return Ok(());
+            }
         }
-        if table.protocol < V1_21_9 {
+        if protocol < V1_21_9 {
             p.velocity.encode(out)?;
         }
         Ok(())
@@ -328,9 +619,20 @@ fn equipment(
 ) -> Result<()> {
     if table.protocol < V1_16 {
         for entry in &p.equipment {
+            let slot = match (table.protocol, entry.slot) {
+                (V1_8, 0) => 0,
+                // 1.8 has no offhand, so the armor follows the hand.
+                (V1_8, 1) => continue,
+                (V1_8, slot) => i16::from(slot) - 1,
+                (_, slot) => slot.into(),
+            };
             table.write(encoder, Out::Equipment, |out| {
                 p.entity_id.encode(&mut *out)?;
-                VarInt(entry.slot.into()).encode(&mut *out)?;
+                if table.protocol == V1_8 {
+                    slot.encode(&mut *out)?;
+                } else {
+                    VarInt(slot.into()).encode(&mut *out)?;
+                }
                 items::stack(table, &entry.item, out)
             })?;
         }
@@ -347,38 +649,67 @@ fn equipment(
     })
 }
 
+/// The attributes Rustbed changes, with their names until 1.15 and in the order
+/// of `Table::attributes`.
+const ATTRIBUTES: [(&str, &str); 3] = [
+    ("attack_speed", "attackSpeed"),
+    ("movement_speed", "movementSpeed"),
+    ("max_health", "maxHealth"),
+];
+
 fn attributes(
     table: &Table,
     p: EntityAttributesS2c<'_>,
     encoder: &mut PacketEncoder,
 ) -> Result<()> {
-    let Some(speed) = p
+    let protocol = table.protocol;
+    let known: Vec<_> = p
         .properties
         .iter()
-        .find(|property| property.key.as_str() == "minecraft:generic.attack_speed")
-    else {
+        .filter_map(|property| {
+            let name = property.key.as_str().rsplit(['.', ':']).next()?;
+            let index = ATTRIBUTES.iter().position(|(known, _)| *known == name)?;
+            // 1.8 has no attack speed.
+            (protocol >= V1_9 || index > 0).then_some((index, property))
+        })
+        .collect();
+    if known.is_empty() {
         return Ok(());
-    };
+    }
     table.write(encoder, Out::Attributes, |out| {
         p.entity_id.encode(&mut *out)?;
-        if table.protocol < V1_17 {
-            1i32.encode(&mut *out)?;
+        if protocol < V1_17 {
+            (known.len() as i32).encode(&mut *out)?;
         } else {
-            VarInt(1).encode(&mut *out)?;
+            VarInt(known.len() as i32).encode(&mut *out)?;
         }
-        if table.protocol < V1_16 {
-            "generic.attackSpeed".encode(&mut *out)?;
-        } else if table.protocol < V1_20_5 {
-            "minecraft:generic.attack_speed".encode(&mut *out)?;
-        } else {
-            VarInt(table.attack_speed).encode(&mut *out)?;
+        for (index, property) in &known {
+            let (name, old) = ATTRIBUTES[*index];
+            if protocol < V1_16 {
+                format!("generic.{old}").encode(&mut *out)?;
+            } else if protocol < V1_20_5 {
+                format!("minecraft:generic.{name}").encode(&mut *out)?;
+            } else {
+                VarInt(table.attributes[*index]).encode(&mut *out)?;
+            }
+            property.value.encode(&mut *out)?;
+            VarInt(property.modifiers.len() as i32).encode(&mut *out)?;
+            for modifier in &property.modifiers {
+                // Modifiers got names instead of UUIDs in 1.21.
+                if protocol >= V1_21 {
+                    format!("rustbed:{}", modifier.uuid).encode(&mut *out)?;
+                } else {
+                    modifier.uuid.encode(&mut *out)?;
+                }
+                modifier.amount.encode(&mut *out)?;
+                modifier.operation.encode(&mut *out)?;
+            }
         }
-        speed.value.encode(&mut *out)?;
-        VarInt(0).encode(out) // No modifiers.
+        Ok(())
     })
 }
 
-fn velocity(velocity: Velocity, out: &mut Vec<u8>) -> Result<()> {
+pub(super) fn velocity(velocity: Velocity, out: &mut Vec<u8>) -> Result<()> {
     let components = velocity.0.map(|component| f64::from(component) / 8000.0);
     let magnitude = components
         .iter()
@@ -415,6 +746,18 @@ pub(super) fn skip_lp_vector(data: &mut &[u8]) -> Result<()> {
 }
 
 fn animation(table: &Table, p: EntityAnimationS2c, encoder: &mut PacketEncoder) -> Result<()> {
+    let protocol = table.protocol;
+    if protocol < V26_3 {
+        // 1.8 has one arm to swing, and uses the number of the other for eating.
+        let animation = match p.animation {
+            3 if protocol == V1_8 => 0,
+            other => other,
+        };
+        return table.write(encoder, Out::Animation, |out| {
+            p.entity_id.encode(&mut *out)?;
+            animation.encode(out)
+        });
+    }
     let action = match p.animation {
         0 | 3 => {
             return table.write(encoder, Out::Swing, |out| {
@@ -438,7 +781,9 @@ fn animation(table: &Table, p: EntityAnimationS2c, encoder: &mut PacketEncoder) 
 /// The numbers a release gives to the metadata fields and types in use.
 struct Fields {
     /// Index of the first field that belongs to a living entity or an item.
-    first: u8,
+    base: u8,
+    /// Index of the first field after those of a living entity.
+    after_living: u8,
     skin: u8,
     arm: u8,
     arm_type: i32,
@@ -453,22 +798,27 @@ impl Fields {
     fn new(table: &Table) -> Self {
         let protocol = table.protocol;
         // Gravity took a field in 1.10, the pose in 1.14, and freezing in 1.17.
-        // Living entities gained one for bee stings in 1.15.
-        let (first, skin) = match protocol {
-            ..V1_10 => (5, 12),
-            V1_10..V1_14 => (6, 13),
-            V1_14..V1_15 => (7, 15),
-            V1_15..V1_17 => (7, 16),
-            V1_17..V1_21_9 => (8, 17),
-            _ => (8, 16),
+        // Living entities gained one for beds in 1.14 and bee stings in 1.15.
+        let (base, after_living) = match protocol {
+            ..V1_10 => (5, 10),
+            V1_10..V1_14 => (6, 11),
+            V1_14..V1_15 => (7, 13),
+            V1_15..V1_17 => (7, 14),
+            _ => (8, 15),
+        };
+        let skin = if protocol < V1_21_9 {
+            after_living + 2
+        } else {
+            16
         };
         let (float, name, slot, boolean) = match protocol {
-            ..V1_13 => (2, 3, 5, 6),
+            ..V1_13 => (2, 4, 5, 6),
             V1_13..V1_19_3 => (2, 5, 6, 7),
             _ => (3, 6, 7, 8),
         };
         Self {
-            first,
+            base,
+            after_living,
             skin,
             arm: if protocol < V1_21_9 { skin + 1 } else { 15 },
             arm_type: match protocol {
@@ -491,88 +841,342 @@ impl Fields {
     }
 }
 
+/// One translated field: the release's index and type, and the value.
+struct Field {
+    index: u8,
+    kind: i32,
+    value: Vec<u8>,
+}
+
 /// Translates the metadata Rustbed relies on and leaves out the rest, since
 /// field numbers and types differ between releases.
 fn metadata(
     table: &Table,
-    entity: EntityKind,
+    entity: &mut Entity,
     p: EntityTrackerUpdateS2c<'_>,
     encoder: &mut PacketEncoder,
 ) -> Result<()> {
+    let old = table.protocol < V1_9;
     let fields = Fields::new(table);
     let mut source = p.tracked_values.0;
-    let mut data = Vec::new();
-    let living = entity != EntityKind::ITEM;
-    let player = entity == EntityKind::PLAYER;
+    let mut translated = Vec::new();
+    let mut update_flags = false;
     while !source.is_empty() {
         let index = u8::decode(&mut source)?;
         if index == 255 {
             break;
         }
         let kind = VarInt::decode(&mut source)?.0;
-        let mut value = Vec::new();
-        // Matches the 1.20.1 field and gives this release's field and type.
-        let field = match kind {
-            0 => {
-                u8::decode(&mut source)?.encode(&mut value)?;
-                match index {
-                    0 => Some((0, 0)),
-                    8 if living => Some((fields.first, 0)),
-                    17 if player => Some((fields.skin, 0)),
-                    18 if player => Some((fields.arm, fields.arm_type)),
-                    _ => None,
-                }
+        // 1.8 keeps blocking among the flags of everyone.
+        if old && kind == 0 && (index == 0 || (index == 8 && entity.kind == EntityKind::PLAYER)) {
+            let value = u8::decode(&mut source)?;
+            if index == 0 {
+                entity.flags = value & 0x2b;
+            } else {
+                entity.blocking = value & 1 != 0;
             }
-            3 => {
-                f32::decode(&mut source)?.encode(&mut value)?;
-                (index == 9 && living).then_some((fields.first + 1, fields.float))
+            update_flags = true;
+            continue;
+        }
+        let field = if old {
+            old_field(entity.kind, index, kind, &mut source)?
+        } else {
+            field(table, &fields, entity.kind, index, kind, &mut source)?
+        };
+        match field {
+            Read::Field(field) => translated.push(field),
+            Read::Skipped => {}
+            Read::Unknown => break,
+        }
+    }
+    if update_flags {
+        translated.push(Field {
+            index: 0,
+            kind: 0,
+            value: vec![entity.flags | if entity.blocking { 0x10 } else { 0 }],
+        });
+    }
+    if translated.is_empty() {
+        return Ok(());
+    }
+    table.write(encoder, Out::Metadata, |out| {
+        p.entity_id.encode(&mut *out)?;
+        for field in &translated {
+            if old {
+                // The type and the index share one byte.
+                ((field.kind as u8) << 5 | field.index).encode(&mut *out)?;
+            } else {
+                field.index.encode(&mut *out)?;
+                VarInt(field.kind).encode(&mut *out)?;
             }
-            6 => {
-                let content = Option::<Text>::decode(&mut source)?;
-                if table.protocol < V1_13 {
-                    let plain = content.map(|name| name.to_legacy_lossy());
-                    plain.unwrap_or_default().encode(&mut value)?;
-                } else {
-                    content.is_some().encode(&mut value)?;
-                    if let Some(content) = content {
-                        table.text(&content, &mut value)?;
-                    }
+            out.extend_from_slice(&field.value);
+        }
+        (if old { 127u8 } else { 255 }).encode(out)
+    })
+}
+
+enum Read {
+    Field(Field),
+    Skipped,
+    /// A type of unknown size, after which nothing more can be read.
+    Unknown,
+}
+
+fn is_living(kind: EntityKind) -> bool {
+    [
+        EntityKind::PLAYER,
+        EntityKind::VILLAGER,
+        EntityKind::ARMOR_STAND,
+        EntityKind::IRON_GOLEM,
+        EntityKind::SILVERFISH,
+        EntityKind::ENDER_DRAGON,
+    ]
+    .contains(&kind)
+}
+
+/// Kinds whose first field of their own is the item they look like.
+fn shows_item(kind: EntityKind) -> bool {
+    [
+        EntityKind::ITEM,
+        EntityKind::FIREBALL,
+        EntityKind::SMALL_FIREBALL,
+        EntityKind::EGG,
+        EntityKind::SNOWBALL,
+        EntityKind::ENDER_PEARL,
+        EntityKind::FIREWORK_ROCKET,
+    ]
+    .contains(&kind)
+}
+
+/// Reads one 1.20.1 value and places it where a release from 1.9 has it.
+fn field(
+    table: &Table,
+    fields: &Fields,
+    entity: EntityKind,
+    index: u8,
+    kind: i32,
+    source: &mut &[u8],
+) -> Result<Read> {
+    let protocol = table.protocol;
+    let living = is_living(entity);
+    let player = entity == EntityKind::PLAYER;
+    let mut value = Vec::new();
+    let place = match kind {
+        0 => {
+            u8::decode(source)?.encode(&mut value)?;
+            match index {
+                0 => Some((0, 0)),
+                8 if living => Some((fields.base, 0)),
+                8 if entity == EntityKind::ARROW => Some((fields.base, 0)),
+                15 if entity == EntityKind::ARMOR_STAND => Some((fields.after_living, 0)),
+                17 if player => Some((fields.skin, 0)),
+                18 if player => Some((fields.arm, fields.arm_type)),
+                _ => None,
+            }
+        }
+        1 => {
+            VarInt::decode(source)?.encode(&mut value)?;
+            match index {
+                // Since 1.20.5 effects show as a list of particles instead.
+                10 if living && protocol < V1_20_5 => Some((fields.base + 2, 1)),
+                8 if entity == EntityKind::TNT => Some((fields.base, 1)),
+                16 if entity == EntityKind::ENDER_DRAGON => Some((fields.after_living + 1, 1)),
+                _ => None,
+            }
+        }
+        3 => {
+            f32::decode(source)?.encode(&mut value)?;
+            (index == 9 && living).then_some((fields.base + 1, fields.float))
+        }
+        6 => {
+            let content = Option::<Text>::decode(source)?;
+            if protocol < V1_13 {
+                let plain = content.map(|name| name.to_legacy_lossy());
+                plain.unwrap_or_default().encode(&mut value)?;
+                // A plain string until names became components.
+                (index == 2).then_some((2, 3))
+            } else {
+                content.is_some().encode(&mut value)?;
+                if let Some(content) = content {
+                    table.text(&content, &mut value)?;
                 }
                 (index == 2).then_some((2, fields.name))
             }
-            7 => {
-                items::stack(table, &ItemStack::decode(&mut source)?, &mut value)?;
-                (index == 8 && !living).then_some((fields.first, fields.slot))
-            }
-            8 => {
-                bool::decode(&mut source)?.encode(&mut value)?;
-                let last = if table.protocol < V1_10 { 4 } else { 5 };
-                (3..=last)
-                    .contains(&index)
-                    .then_some((index, fields.boolean))
-            }
-            20 => {
-                VarInt::decode(&mut source)?.encode(&mut value)?;
-                (index == 6 && table.protocol >= V1_14).then_some((6, fields.pose))
-            }
-            _ => {
-                if !skip(kind, &mut source)? {
-                    break;
-                }
-                None
-            }
-        };
-        if let Some((index, kind)) = field {
-            index.encode(&mut data)?;
-            VarInt(kind).encode(&mut data)?;
-            data.extend_from_slice(&value);
         }
-    }
-    if !data.is_empty() {
-        table.write(encoder, Out::Metadata, |out| {
-            p.entity_id.encode(&mut *out)?;
-            out.extend_from_slice(&data);
-            255u8.encode(out)
+        7 => {
+            items::stack(table, &ItemStack::decode(source)?, &mut value)?;
+            let shown = shows_item(entity)
+                && (entity == EntityKind::ITEM
+                    || protocol >= V1_14
+                    || entity == EntityKind::FIREWORK_ROCKET);
+            (index == 8 && shown).then_some((fields.base, fields.slot))
+        }
+        8 => {
+            bool::decode(source)?.encode(&mut value)?;
+            match index {
+                3 | 4 => Some((index, fields.boolean)),
+                5 if protocol >= V1_10 => Some((index, fields.boolean)),
+                11 if living => Some((fields.base + 3, fields.boolean)),
+                _ => None,
+            }
+        }
+        20 => {
+            VarInt::decode(source)?.encode(&mut value)?;
+            (index == 6 && protocol >= V1_14).then_some((6, fields.pose))
+        }
+        _ => {
+            return Ok(if skip(kind, source)? {
+                Read::Skipped
+            } else {
+                Read::Unknown
+            })
+        }
+    };
+    Ok(place.map_or(Read::Skipped, |(index, kind)| {
+        Read::Field(Field { index, kind, value })
+    }))
+}
+
+/// Reads one 1.20.1 value and places it where 1.8 has it. Its types are byte 0,
+/// int 2, float 3, string 4 and stack 5.
+fn old_field(entity: EntityKind, index: u8, kind: i32, source: &mut &[u8]) -> Result<Read> {
+    let living = is_living(entity);
+    let mut value = Vec::new();
+    let place = match kind {
+        0 => {
+            u8::decode(source)?.encode(&mut value)?;
+            match index {
+                8 if entity == EntityKind::ARROW => Some((16, 0)),
+                15 if entity == EntityKind::ARMOR_STAND => Some((10, 0)),
+                17 if entity == EntityKind::PLAYER => Some((10, 0)),
+                _ => None,
+            }
+        }
+        1 => {
+            let number = VarInt::decode(source)?.0;
+            number.encode(&mut value)?;
+            (index == 10 && living).then_some((7, 2))
+        }
+        3 => {
+            f32::decode(source)?.encode(&mut value)?;
+            (index == 9 && living).then_some((6, 3))
+        }
+        6 => {
+            let name = Option::<Text>::decode(source)?;
+            let name = name.map(|name| name.to_legacy_lossy());
+            name.unwrap_or_default().encode(&mut value)?;
+            (index == 2 && entity != EntityKind::PLAYER).then_some((2, 4))
+        }
+        7 => {
+            let stack = ItemStack::decode(source)?;
+            items::stack(&OLDEST, &stack, &mut value)?;
+            match entity {
+                EntityKind::ITEM => (index == 8).then_some((10, 5)),
+                EntityKind::FIREWORK_ROCKET => (index == 8).then_some((8, 5)),
+                _ => None,
+            }
+        }
+        8 => {
+            u8::from(bool::decode(source)?).encode(&mut value)?;
+            match index {
+                3 | 4 => Some((index, 0)),
+                11 if living => Some((8, 0)),
+                _ => None,
+            }
+        }
+        _ => {
+            return Ok(if skip(kind, source)? {
+                Read::Skipped
+            } else {
+                Read::Unknown
+            })
+        }
+    };
+    Ok(place.map_or(Read::Skipped, |(index, kind)| {
+        Read::Field(Field { index, kind, value })
+    }))
+}
+
+fn remove_entries(table: &Table, uuids: &[Uuid], encoder: &mut PacketEncoder) -> Result<()> {
+    table.write(encoder, Out::PlayerInfo, |out| {
+        VarInt(4).encode(&mut *out)?;
+        uuids.encode(out)
+    })
+}
+
+fn add_entry(
+    table: &Table,
+    uuid: Uuid,
+    listing: &Listing,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
+    let entry = player_list_s2c::PlayerListEntry {
+        player_uuid: uuid,
+        username: &listing.username,
+        properties: listing.properties.as_slice().into(),
+        chat_data: None,
+        listed: true,
+        ping: listing.ping,
+        game_mode: listing.game_mode,
+        display_name: listing
+            .display_name
+            .as_ref()
+            .map(std::borrow::Cow::Borrowed),
+    };
+    let actions = player_list_s2c::PlayerListActions::new().with_add_player(true);
+    let packet = PlayerListS2c {
+        actions,
+        entries: vec![entry].into(),
+    };
+    old_player_list(table, packet, encoder)
+}
+
+/// Writes the player list as it was until 1.19.2. The last two of those
+/// releases also expect a chat key, which Rustbed never sends.
+fn old_player_list(
+    table: &Table,
+    packet: PlayerListS2c<'_>,
+    encoder: &mut PacketEncoder,
+) -> Result<()> {
+    let actions = packet.actions;
+    for (enabled, action) in [
+        (actions.add_player(), 0),
+        (!actions.add_player() && actions.update_game_mode(), 1),
+        (!actions.add_player() && actions.update_latency(), 2),
+        (!actions.add_player() && actions.update_display_name(), 3),
+    ] {
+        if !enabled {
+            continue;
+        }
+        table.write(encoder, Out::PlayerInfo, |out| {
+            VarInt(action).encode(&mut *out)?;
+            VarInt(packet.entries.len() as i32).encode(&mut *out)?;
+            for entry in packet.entries.iter() {
+                entry.player_uuid.encode(&mut *out)?;
+                let name = |out: &mut Vec<u8>| {
+                    entry.display_name.is_some().encode(&mut *out)?;
+                    match &entry.display_name {
+                        Some(name) => table.text(name, out),
+                        None => Ok(()),
+                    }
+                };
+                match action {
+                    0 => {
+                        entry.username.encode(&mut *out)?;
+                        entry.properties.encode(&mut *out)?;
+                        VarInt(entry.game_mode as i32).encode(&mut *out)?;
+                        VarInt(entry.ping).encode(&mut *out)?;
+                        name(out)?;
+                        if table.protocol >= V1_19 {
+                            false.encode(&mut *out)?;
+                        }
+                    }
+                    1 => VarInt(entry.game_mode as i32).encode(&mut *out)?,
+                    2 => VarInt(entry.ping).encode(&mut *out)?,
+                    _ => name(out)?,
+                }
+            }
+            Ok(())
         })?;
     }
     Ok(())
@@ -636,7 +1240,8 @@ mod tests {
             tracked_values: RawBytes(fields),
         };
         let table = Table::newest();
-        metadata(table, kind, packet, &mut encoder).unwrap();
+        let mut entity = Entity::new(kind, DVec3::ZERO, ByteAngle(0), ByteAngle(0));
+        metadata(table, &mut entity, packet, &mut encoder).unwrap();
         let mut decoder = PacketDecoder::new();
         decoder.queue_bytes(encoder.take());
         let frame = decoder.try_next_packet().unwrap()?;
@@ -662,6 +1267,61 @@ mod tests {
             [7, 3, 8, 1, 255]
         );
         assert!(translated(EntityKind::ITEM, &[8, 0, 1, 255]).is_none());
+    }
+
+    #[test]
+    fn sneaking_shows_on_1_8_when_the_pose_comes_first() {
+        let mut entity = Entity::new(EntityKind::PLAYER, DVec3::ZERO, ByteAngle(0), ByteAngle(0));
+        let mut encoder = PacketEncoder::new();
+        let packet = EntityTrackerUpdateS2c {
+            entity_id: VarInt(7),
+            tracked_values: RawBytes(&[6, 20, 5, 0, 0, 2, 255]),
+        };
+        metadata(&OLDEST, &mut entity, packet, &mut encoder).unwrap();
+        let mut decoder = PacketDecoder::new();
+        decoder.queue_bytes(encoder.take());
+        let frame = decoder.try_next_packet().unwrap().unwrap();
+        assert_eq!(frame.id, 0x1c);
+        assert_eq!(&frame.body[..], [7, 0, 2, 127]);
+    }
+
+    #[test]
+    fn a_hidden_player_is_listed_until_the_skin_has_loaded() {
+        let table = Table::find(V1_9).unwrap();
+        let mut entities = Entities::new(table);
+        entities.skin_time = Duration::ZERO;
+        let mut encoder = PacketEncoder::new();
+        let uuid = Uuid::from_u128(9);
+        let entry = player_list_s2c::PlayerListEntry {
+            player_uuid: uuid,
+            username: "Shop",
+            ..Default::default()
+        };
+        let list = PlayerListS2c {
+            actions: player_list_s2c::PlayerListActions::new()
+                .with_add_player(true)
+                .with_update_listed(true),
+            entries: vec![entry].into(),
+        };
+        entities.list(list, &mut encoder).unwrap();
+        assert!(encoder.take().is_empty());
+        let spawn = PlayerSpawnS2c {
+            entity_id: VarInt(5),
+            player_uuid: uuid,
+            position: DVec3::ZERO,
+            yaw: ByteAngle(0),
+            pitch: ByteAngle(0),
+        };
+        entities.player(spawn, &mut encoder).unwrap();
+        entities.flush(&mut encoder).unwrap();
+        let mut decoder = PacketDecoder::new();
+        decoder.queue_bytes(encoder.take());
+        let ids: Vec<_> = std::iter::from_fn(|| decoder.try_next_packet().unwrap())
+            .map(|frame| frame.id)
+            .collect();
+        let list = table.clientbound(Out::PlayerInfo).unwrap();
+        let spawned = table.clientbound(Out::SpawnPlayer).unwrap();
+        assert_eq!(ids, [list, spawned, list]);
     }
 
     #[test]

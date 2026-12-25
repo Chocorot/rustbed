@@ -1,7 +1,7 @@
 # Protocol data
 
-`tools/protocol_tables.py` writes the `.nbt` files here and `../tables.rs`.
-Do not edit those by hand.
+`tools/protocol_tables.py` writes the `.nbt` and `.ids` files here and
+`../tables.rs`. Do not edit those by hand.
 
 | Source | Revision | License | Used for |
 | --- | --- | --- | --- |
@@ -20,6 +20,17 @@ corrects that to -64 to 319 from 1.18, or arenas appear 64 blocks too high.
 
 Both community sources give 1.13.1 the block and item IDs of 1.13. The official
 server uses those of 1.13.2, so the generator does too.
+
+## Blocks and items
+
+A `.ids` file holds one release's number for every block state, item, and block
+of 1.20.1, compressed. Releases with the same numbers share a file. Blocks have
+a list only from 1.13; before that, their number comes from the state's. Before
+1.13, states and items are `id:data` pairs.
+
+A release that lacks a block or item gets a stand-in, chosen by the rules and
+the `BLOCK_HAND` and `ITEM_HAND` lists in the generator, so that no client is
+sent a number it does not know. A few small decorations become air.
 
 ## Regenerate
 

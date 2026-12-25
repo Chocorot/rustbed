@@ -8,32 +8,38 @@ use valence::protocol::packets::play::client_settings_c2s::{
     ChatMode, DisplayedSkinParts, MainArm,
 };
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
-use valence::protocol::packets::play::scoreboard_objective_update_s2c::{
-    ObjectiveMode, ObjectiveRenderType,
-};
-use valence::protocol::packets::play::scoreboard_player_update_s2c::ScoreboardPlayerUpdateAction;
 use valence::protocol::packets::play::*;
-use valence::protocol::{Bounded, Decode, Encode, FixedBitSet, Packet, PacketEncoder, VarInt};
+use valence::protocol::{Bounded, Decode, Encode, Packet, PacketEncoder, VarInt};
 
 pub(super) mod entities;
-pub(super) mod inventory;
-mod sounds;
+pub(super) mod sounds;
 pub(super) mod world;
 
+use super::versions::{shared, OLDEST};
 use super::{received, write};
 
-#[derive(Default)]
 pub(super) struct Play {
     /// Teleports that the client has not answered yet, oldest first.
     teleports: VecDeque<(VarInt, DVec3)>,
     position: DVec3,
-    keepalive: Option<u64>,
     sneaking: bool,
     sequence: i32,
-    inventory: inventory::Container,
-    entities: entities::Entities,
+    pub(super) shared: shared::Shared,
     /// Where the player last tried to place a block.
     placing: Option<BlockPos>,
+}
+
+impl Default for Play {
+    fn default() -> Self {
+        Self {
+            teleports: VecDeque::new(),
+            position: DVec3::ZERO,
+            sneaking: false,
+            sequence: 0,
+            shared: shared::Shared::new(&OLDEST),
+            placing: None,
+        }
+    }
 }
 
 impl Play {
@@ -52,24 +58,11 @@ impl Play {
         match frame.id {
             0x00 => {
                 let id = VarInt::decode(&mut body)?;
-                if let Some(full_id) = self.keepalive.filter(|full_id| *full_id as i32 == id.0) {
-                    self.keepalive = None;
+                if let Some(full_id) = self.shared.answered(id.0) {
                     emit!(KeepAliveC2s { id: full_id });
                 }
             }
-            0x01 => {
-                let text = <Bounded<&str, 256>>::decode(&mut body)?.0;
-                if let Some(command) = text.strip_prefix('/') {
-                    emit!(CommandExecutionC2s {
-                        command: Bounded(command),
-                        timestamp: 0,
-                        salt: 0,
-                        argument_signatures: Vec::new(),
-                        message_count: VarInt(0),
-                        acknowledgement: FixedBitSet([0; 3]),
-                    });
-                }
-            }
+            0x01 => packets.push(shared::said(<Bounded<&str, 256>>::decode(&mut body)?.0)?),
             0x02 => {
                 let entity_id = VarInt::decode(&mut body)?;
                 let interact = match VarInt::decode(&mut body)?.0 {
@@ -206,15 +199,16 @@ impl Play {
             }
             0x0d => {
                 let window_id = i8::decode(&mut body)?;
-                self.inventory.close(window_id as u8);
+                self.shared.windows.close(window_id as u8);
                 emit!(CloseHandledScreenC2s { window_id });
             }
             0x0e => {
-                if let Some(packet) = self.inventory.click(&mut body, encoder)? {
+                if let Some(packet) = self.shared.windows.click(&mut body, encoder)? {
                     emit!(packet);
                 }
             }
-            0x14 => tab_complete(<&str>::decode(&mut body)?, 0x3a, encoder)?,
+            0x13 => packets.push(shared::flying(&mut body)?),
+            0x14 => self.shared.complete(<&str>::decode(&mut body)?, encoder)?,
             0x15 => {
                 let locale = <Bounded<&str, 16>>::decode(&mut body)?.0;
                 let view_distance = i8::decode(&mut body)?.clamp(2, crate::arena::MAX_VIEW) as u8;
@@ -236,6 +230,9 @@ impl Play {
                     allow_server_listings: true,
                 });
             }
+            0x18 => emit!(SpectatorTeleportC2s {
+                target: Uuid::decode(&mut body)?
+            }),
             _ => {}
         }
         Ok(packets)
@@ -312,36 +309,6 @@ impl Play {
                     packet.flags.encode(out)
                 })?;
             }
-            GameMessageS2c::ID => {
-                let packet = frame.decode::<GameMessageS2c<'_>>()?;
-                write(encoder, 0x02, |out| {
-                    packet.chat.encode(&mut *out)?;
-                    (if packet.overlay { 2u8 } else { 1u8 }).encode(out)
-                })?;
-            }
-            OverlayMessageS2c::ID => {
-                let packet = frame.decode::<OverlayMessageS2c<'_>>()?;
-                write(encoder, 0x02, |out| {
-                    packet.action_bar_text.encode(&mut *out)?;
-                    2u8.encode(out)
-                })?;
-            }
-            DisconnectS2c::ID => copy(encoder, 0x40, &frame)?,
-            KeepAliveS2c::ID => {
-                let packet = frame.decode::<KeepAliveS2c>()?;
-                self.keepalive = Some(packet.id);
-                write(encoder, 0x00, |out| VarInt(packet.id as i32).encode(out))?;
-            }
-            PlayerSpawnPositionS2c::ID => {
-                let packet = frame.decode::<PlayerSpawnPositionS2c>()?;
-                write(encoder, 0x05, |out| {
-                    world::block_position(packet.position, out)
-                })?;
-            }
-            HealthUpdateS2c::ID => copy(encoder, 0x06, &frame)?,
-            GameStateChangeS2c::ID => copy(encoder, 0x2b, &frame)?,
-            PlayerAbilitiesS2c::ID => copy(encoder, 0x39, &frame)?,
-            UpdateSelectedSlotS2c::ID => copy(encoder, 0x09, &frame)?,
             ChunkDataS2c::ID => world::chunk(frame.decode::<ChunkDataS2c<'_>>()?, encoder)?,
             UnloadChunkS2c::ID => {
                 let packet = frame.decode::<UnloadChunkS2c>()?;
@@ -368,107 +335,21 @@ impl Play {
                 }
                 world::changes(packet, encoder)?
             }
-            InventoryS2c::ID => {
-                self.inventory.contents(frame.decode::<InventoryS2c<'_>>()?);
-                self.inventory.window_items(encoder)?;
-            }
-            ScreenHandlerSlotUpdateS2c::ID => self
-                .inventory
-                .update(frame.decode::<ScreenHandlerSlotUpdateS2c<'_>>()?, encoder)?,
-            OpenScreenS2c::ID => {
-                let packet = frame.decode::<OpenScreenS2c<'_>>()?;
-                write(encoder, 0x2d, |out| {
-                    (packet.window_id.0 as u8).encode(&mut *out)?;
-                    "minecraft:chest".encode(&mut *out)?;
-                    packet.window_title.encode(&mut *out)?;
-                    9u8.encode(out)
-                })?;
-            }
-            CloseScreenS2c::ID => {
-                self.inventory
-                    .close(frame.decode::<CloseScreenS2c>()?.window_id);
-                copy(encoder, 0x2e, &frame)?;
-            }
-            ScoreboardObjectiveUpdateS2c::ID => {
-                let packet = frame.decode::<ScoreboardObjectiveUpdateS2c<'_>>()?;
-                write(encoder, 0x3b, |out| {
-                    packet.objective_name.encode(&mut *out)?;
-                    let (action, display) = match packet.mode {
-                        ObjectiveMode::Create {
-                            objective_display_name,
-                            render_type,
-                        } => (0u8, Some((objective_display_name, render_type))),
-                        ObjectiveMode::Remove => (1, None),
-                        ObjectiveMode::Update {
-                            objective_display_name,
-                            render_type,
-                        } => (2, Some((objective_display_name, render_type))),
-                    };
-                    action.encode(&mut *out)?;
-                    if let Some((title, render)) = display {
-                        title.to_legacy_lossy().encode(&mut *out)?;
-                        (if render == ObjectiveRenderType::Hearts {
-                            "hearts"
-                        } else {
-                            "integer"
-                        })
-                        .encode(out)?;
-                    }
-                    Ok(())
-                })?;
-            }
-            ScoreboardDisplayS2c::ID => copy(encoder, 0x3d, &frame)?,
-            ScoreboardPlayerUpdateS2c::ID => {
-                let packet = frame.decode::<ScoreboardPlayerUpdateS2c<'_>>()?;
-                write(encoder, 0x3c, |out| {
-                    packet.entity_name.encode(&mut *out)?;
-                    match packet.action {
-                        ScoreboardPlayerUpdateAction::Update {
-                            objective_name,
-                            objective_score,
-                        } => {
-                            VarInt(0).encode(&mut *out)?;
-                            objective_name.encode(&mut *out)?;
-                            objective_score.encode(out)
-                        }
-                        ScoreboardPlayerUpdateAction::Remove { objective_name } => {
-                            VarInt(1).encode(&mut *out)?;
-                            objective_name.encode(out)
-                        }
-                    }
-                })?;
-            }
-            PlaySoundS2c::ID => sounds::play(frame.decode::<PlaySoundS2c<'_>>()?, encoder)?,
-            WorldEventS2c::ID => {
-                let packet = frame.decode::<WorldEventS2c>()?;
-                write(encoder, 0x28, |out| {
-                    packet.event.encode(&mut *out)?;
-                    world::block_position(packet.location, out)?;
-                    // Rustbed only sends broken blocks, whose data is the block.
-                    let block = u16::try_from(packet.data).ok();
-                    let block = block.and_then(BlockState::from_raw);
-                    world::event_data(block.unwrap_or(BlockState::STONE)).encode(&mut *out)?;
-                    packet.disable_relative_volume.encode(out)
-                })?;
-            }
             ItemPickupAnimationS2c::ID => {
                 let packet = frame.decode::<ItemPickupAnimationS2c>()?;
-                write(encoder, 0x0d, |out| {
-                    packet.collected_entity_id.encode(&mut *out)?;
-                    packet.collector_entity_id.encode(out)
-                })?;
-                // Unlike later releases, 1.8 does not play this sound by itself.
                 let collector = packet.collector_entity_id.0;
+                self.shared.clientbound(frame, encoder)?;
+                // Unlike later releases, 1.8 does not play this sound by itself.
                 let position = if collector == 0 {
                     Some(self.position)
                 } else {
-                    self.entities.position(collector)
+                    self.shared.entities.position(collector)
                 };
                 if let Some(position) = position {
                     sounds::write_sound("random.pop", position, 0.2, 2.0, encoder)?;
                 }
             }
-            _ => self.entities.clientbound(frame, encoder)?,
+            _ => self.shared.clientbound(frame, encoder)?,
         }
         Ok(())
     }
@@ -496,37 +377,6 @@ impl Play {
             encoder,
         )
     }
-}
-
-pub(super) use sounds::pitch;
-
-fn copy(encoder: &mut PacketEncoder, id: i32, frame: &PacketFrame) -> Result<()> {
-    write(encoder, id, |out| {
-        out.extend_from_slice(&frame.body);
-        Ok(())
-    })
-}
-
-pub(super) fn tab_complete(text: &str, id: i32, encoder: &mut PacketEncoder) -> Result<()> {
-    let matching: Vec<_> = if let Some(mode) = text.strip_prefix("/play ") {
-        crate::arena::Mode::ALL
-            .into_iter()
-            .map(crate::arena::Mode::command)
-            .filter(|value| value.starts_with(mode))
-            .collect()
-    } else {
-        ["/play", "/lobby", "/shop", "/buy"]
-            .into_iter()
-            .filter(|name| name.starts_with(text))
-            .collect()
-    };
-    write(encoder, id, |out| {
-        VarInt(matching.len() as i32).encode(&mut *out)?;
-        for name in matching {
-            name.encode(&mut *out)?;
-        }
-        Ok(())
-    })
 }
 
 #[cfg(test)]

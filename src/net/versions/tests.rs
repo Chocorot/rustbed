@@ -19,6 +19,7 @@ use valence::keepalive::KeepaliveSettings;
 use valence::math::{DVec3, IVec3, Vec3};
 use valence::nbt::{self, Compound, List, Value};
 use valence::prelude::*;
+use valence::protocol::decode::PacketFrame;
 use valence::protocol::packets::play::chunk_delta_update_s2c::ChunkDeltaUpdateEntry;
 use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::entity_attributes_s2c::AttributeProperty;
@@ -43,11 +44,12 @@ use valence::CompressionThreshold;
 
 use super::super::{releases, write as frame, Network};
 use super::table::*;
-use super::tables::{In, Out, BLOCKS, IN, ITEMS};
+use super::tables::{In, Out, IN};
 use super::{items, world};
 use crate::arena::{Mode, LOBBY};
 use crate::game::GamePlugin;
 
+mod extra;
 mod pairs;
 
 /// A number by the first protocol that uses it.
@@ -85,6 +87,20 @@ mod known {
     pub const NAME: Since = &[(766, 5), (774, 6)];
     pub const LORE: Since = &[(766, 7), (768, 8), (774, 11)];
     pub const HASTE: Since = &[(766, 4), (776, 5)];
+    pub const STAND: Since = &[(393, 1), (759, 2), (766, 3), (768, 5)];
+    pub const ARROW: Since = &[(393, 2), (759, 3), (766, 4), (768, 6)];
+    pub const TNT: Since = &[(393, 55), (477, 58), (573, 59), (735, 63), (751, 64), (755, 69), (759, 72), (761, 73), (762, 101), (765, 102), (766, 106), (768, 126), (769, 125), (770, 126), (771, 127), (773, 129), (774, 132), (776, 133), (777, 136), (778, 138)];
+    pub const DRAGON: Since = &[(393, 17), (477, 18), (573, 19), (755, 20), (759, 22), (761, 23), (762, 27), (765, 28), (766, 31), (768, 42), (769, 41), (773, 42), (774, 43), (777, 44)];
+    pub const BOLT: Since = &[(393, 91), (477, 99), (573, 100), (735, 41), (755, 45), (759, 48), (761, 49), (762, 59), (765, 60), (766, 64), (768, 75), (769, 74), (771, 75), (773, 76), (774, 77), (777, 78), (778, 80)];
+    pub const FALLING: Since = &[(393, 24), (477, 25), (573, 26), (755, 27), (759, 29), (761, 30), (762, 36), (765, 37), (766, 40), (768, 50), (769, 49), (773, 50), (774, 51), (777, 52)];
+    pub const PEARL: Since = &[(393, 75), (477, 79), (573, 80), (735, 84), (751, 85), (755, 90), (759, 94), (761, 95), (762, 28), (765, 29), (766, 32), (768, 43), (769, 42), (773, 43), (774, 44), (777, 45)];
+    pub const FLAME: Since = &[(393, 23), (477, 26), (755, 28), (757, 27), (759, 28), (765, 30), (766, 31), (773, 32), (776, 39), (778, 40)];
+    pub const DUST: Since = &[(393, 11), (477, 14), (755, 15), (757, 14), (766, 13), (773, 14), (776, 21)];
+    pub const CRACK: Since = &[(393, 3), (755, 4), (757, 2), (766, 1)];
+    pub const CHEST: Since = &[(393, 142), (477, 145), (735, 147), (755, 153), (759, 162), (761, 167), (762, 176), (764, 177), (768, 185), (770, 188), (773, 200), (775, 201), (777, 245)];
+    pub const PEARL_ITEM: Since = &[(393, 619), (401, 624), (477, 682), (735, 744), (755, 858), (759, 897), (761, 925), (762, 948), (764, 952), (765, 990), (766, 993), (768, 1033), (769, 1042), (770, 1053), (771, 1070), (773, 1115), (775, 1116), (776, 1144), (777, 1265), (778, 1289)];
+    pub const SPEED: Since = &[(766, 17), (767, 21), (771, 22), (776, 26)];
+    pub const HEALTH: Since = &[(766, 16), (767, 18), (771, 19), (776, 23)];
     pub const BED: Since = &[(757, 23), (761, 24), (768, 25), (776, -1)];
 }
 
@@ -764,13 +780,12 @@ impl Peer {
                 let window = body.u8()?;
                 ensure!(body.string()? == "minecraft:container", "window kind");
                 let title = self.text(body)?;
-                ensure!(body.u8()? == 9, "window size");
-                format!("open {window} {title}")
+                format!("open {window} {title} x{}", body.u8()?)
             }
             Out::OpenWindow => {
                 let window = body.var()?;
-                ensure!(body.var()? == 0, "window kind");
-                format!("open {window} {}", self.text(body)?)
+                let size = (body.var()? + 1) * 9;
+                format!("open {window} {} x{size}", self.text(body)?)
             }
             Out::CloseWindow => format!("close {}", body.u8()?),
             Out::Transaction => {
@@ -792,10 +807,12 @@ impl Peer {
                     ensure!(body.var()? == 0, "objective kind");
                     title
                 };
-                if protocol >= V1_20_3 {
-                    ensure!(!body.bool()?, "number format");
+                let mut blank = "";
+                if protocol >= V1_20_3 && body.bool()? {
+                    ensure!(body.var()? == 0, "number format");
+                    blank = " blank";
                 }
-                format!("objective {name} {mode} {title}")
+                format!("objective {name} {mode} {title}{blank}")
             }
             Out::DisplayObjective => {
                 // A VarInt since 1.20.2, which is one byte for any position.
@@ -1014,6 +1031,7 @@ impl Peer {
             | Out::ConfigTags
             | Out::ConfigFinish
             | Out::ConfigPacks => bail!("configuration packet during play"),
+            other => extra::describe(protocol, other, body)?,
         })
     }
 
@@ -1481,21 +1499,51 @@ impl Peer {
         } else {
             body.var()?
         };
-        ensure!(count == 1, "{count} attributes");
-        if protocol >= V1_20_5 {
-            let kind = body.var()?;
-            ensure!(kind == since(known::HASTE, protocol), "attribute {kind}");
-        } else {
-            let expected = if protocol < V1_16 {
-                "generic.attackSpeed"
+        let mut found = Vec::new();
+        for _ in 0..count {
+            let name = if protocol >= V1_20_5 {
+                let kind = body.var()?;
+                [
+                    ("attack_speed", known::HASTE),
+                    ("movement_speed", known::SPEED),
+                    ("max_health", known::HEALTH),
+                ]
+                .into_iter()
+                .find(|(_, ids)| since(ids, protocol) == kind)
+                .with_context(|| format!("attribute {kind}"))?
+                .0
+                .to_owned()
             } else {
-                "minecraft:generic.attack_speed"
+                let name = body.string()?;
+                let short = if protocol < V1_16 {
+                    name.strip_prefix("generic.")
+                } else {
+                    name.strip_prefix("minecraft:generic.")
+                };
+                match short.with_context(|| format!("attribute {name}"))? {
+                    "attackSpeed" => "attack_speed".into(),
+                    "movementSpeed" => "movement_speed".into(),
+                    "maxHealth" => "max_health".into(),
+                    other => other.into(),
+                }
             };
-            ensure!(body.string()? == expected, "attribute name");
+            let mut line = format!("{name}={}", body.f64()?);
+            for _ in 0..body.count()? {
+                if protocol >= V1_21 {
+                    ensure!(body.string()?.starts_with("rustbed:"), "modifier name");
+                } else {
+                    body.uuid()?;
+                }
+                line += &format!("+{}/{}", body.f64()?, body.u8()?);
+            }
+            found.push(line);
         }
-        let value = body.f64()?;
-        ensure!(body.var()? == 0, "modifiers");
-        Ok(format!("attack speed {id} {value}"))
+        Ok(match &found[..] {
+            [only] if only.starts_with("attack_speed=") && !only.contains('+') => {
+                format!("attack speed {id} {}", &only["attack_speed=".len()..])
+            }
+            _ => format!("attributes {id} {found:?}"),
+        })
     }
 
     fn blocks(&self, body: &mut Body) -> Result<String> {
@@ -1541,7 +1589,7 @@ impl Peer {
         } else if protocol >= V1_20_2 && kind == since(known::PLAYER, protocol) {
             "player"
         } else {
-            bail!("entity kind {kind}");
+            return Ok(format!("spawn {id} #{kind} {x} {y} {z}"));
         };
         Ok(format!("spawn {id} {name} {x} {y} {z}"))
     }
@@ -1598,7 +1646,7 @@ impl Peer {
                 self.slot(body)?
             } else if kind == types(6, 7, 8) {
                 body.bool()?.to_string()
-            } else if kind == pose && protocol >= V1_14 {
+            } else if kind == 1 || kind == pose && protocol >= V1_14 {
                 body.var()?.to_string()
             } else if kind == arm {
                 body.u8()?.to_string()
@@ -1697,7 +1745,10 @@ impl Peer {
             for _ in 0..body.count()? {
                 ensure!((body.var()? as usize) < count, "child outside the tree");
             }
-            ensure!(flags & !0x07 == 0, "node flags {flags}");
+            ensure!(flags & !0x1f == 0, "node flags {flags}");
+            if flags & 8 != 0 {
+                ensure!((body.var()? as usize) < count, "redirect outside the tree");
+            }
             match flags & 3 {
                 0 => {}
                 1 => names.push(body.string()?),
@@ -1851,7 +1902,10 @@ const ALL_OUT: &[Out] = &[
     Out::PositionSync, Out::HeadYaw, Out::Velocity, Out::Animation, Out::Swing, Out::Status,
     Out::Damage, Out::Destroy, Out::PlayerInfo, Out::PlayerRemove, Out::Commands,
     Out::Suggestions, Out::ViewPosition, Out::ViewDistance, Out::SimulationDistance, Out::Tags,
-    Out::Sound, Out::Collect, Out::WorldEvent,
+    Out::Sound, Out::Collect, Out::WorldEvent, Out::OldTitle, Out::Title, Out::Subtitle,
+    Out::TitleTimes, Out::ClearTitles, Out::ListHeader, Out::Team, Out::BossBar, Out::BlockEvent,
+    Out::BlockBreak, Out::Particle, Out::Effect, Out::RemoveEffect, Out::Experience, Out::Camera,
+    Out::Passengers, Out::Cooldown, Out::Time, Out::SpawnGlobal,
     Out::ConfigRegistry, Out::ConfigFeatures, Out::ConfigTags, Out::ConfigFinish,
     Out::ConfigPacks,
 ];
@@ -2180,7 +2234,7 @@ fn translations(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<
     shop[0] = stack.clone();
     // A shop window shows its nine slots, then the player's own.
     let mut expected = vec![
-        "open 1 Item Shop".to_owned(),
+        "open 1 Item Shop x9".to_owned(),
         format!("contents 1/45 [0={named}, 36={named}, 37={named}]"),
     ];
     if before(V1_17_1) {
@@ -2241,13 +2295,20 @@ fn translations(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<
                 mode: ObjectiveMode::Remove,
             },
         ],
-        vec![
-            "objective rustbed 0 BED WARS".into(),
-            "display 1 rustbed".into(),
-            "score Red: Out rustbed 3".into(),
-            "unscore Red: Out rustbed".into(),
-            "objective rustbed removed".into(),
-        ]
+        {
+            let mut shown = vec![
+                "objective rustbed 0 BED WARS".into(),
+                "display 1 rustbed".into(),
+                "score Red: Out rustbed 3".into(),
+                "unscore Red: Out rustbed".into(),
+                "objective rustbed removed".into(),
+            ];
+            // The sidebar's red numbers are hidden where the release can.
+            if !before(V1_20_3) {
+                shown.insert(2, "objective rustbed 2 BED WARS blank".into());
+            }
+            shown
+        }
     );
 
     entities(server, peer, player, &stack, &named).context("entities")?;
@@ -3181,6 +3242,7 @@ fn play(server: &mut Server, table: &'static Table) -> Result<()> {
     let teleports = peer.teleports.clone();
     translations(server, &mut peer, player).context("clientbound")?;
     serverbound(server, &mut peer, player, &teleports).context("serverbound")?;
+    extra::overlays(server, &mut peer, player).context("overlays")?;
     arena(server, &mut peer, player).context("arena")?;
     server.send(
         player,
@@ -3276,6 +3338,11 @@ fn has_clientbound(packet: Out, protocol: i32) -> bool {
         Out::PlayerRemove => protocol >= V1_19_3,
         // 1.13 introduced the command tree and tags.
         Out::Commands | Out::Tags => protocol >= V1_13,
+        // Until 1.17 one packet did all of a title.
+        Out::OldTitle => protocol < V1_17,
+        Out::Title | Out::Subtitle | Out::TitleTimes | Out::ClearTitles => protocol >= V1_17,
+        // Lightning became an entity like any other in 1.16.
+        Out::SpawnGlobal => protocol < V1_16,
         Out::ViewPosition | Out::ViewDistance => protocol >= V1_14,
         Out::SimulationDistance => protocol >= V1_18,
         // The configuration phase, and its known packs.
@@ -3289,7 +3356,6 @@ fn has_clientbound(packet: Out, protocol: i32) -> bool {
 
 fn has_serverbound(packet: In, protocol: i32) -> bool {
     match packet {
-        In::Chat => protocol < V1_19,
         In::ChatCommand => protocol >= V1_19,
         In::SignedChatCommand => protocol >= V1_20_5,
         // Attacking left the interaction packet.
@@ -3369,111 +3435,83 @@ fn a_negative_packet_id_means_nothing() {
     assert!(failing.is_empty(), "-1 is read as {failing:?}");
 }
 
-/// The names that follow `prefix` in the sources of the game.
-fn used(prefix: &str) -> BTreeSet<&'static str> {
-    [
-        include_str!("../../arena.rs"),
-        include_str!("../../game.rs"),
-        include_str!("../../game/combat.rs"),
-        include_str!("../../game/commands.rs"),
-        include_str!("../../game/shop.rs"),
-    ]
-    .iter()
-    .flat_map(|source| source.split(prefix).skip(1))
-    .filter_map(|rest| {
-        let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')?;
-        // Methods such as `set` are not names.
-        rest.starts_with(|c: char| c.is_ascii_uppercase())
-            .then_some(&rest[..end])
-    })
-    .collect()
-}
-
-#[test]
-fn the_tables_list_every_block_and_item_of_the_game() {
-    let blocks = used("BlockState::");
-    assert!(blocks.len() > 10);
-    for block in blocks {
-        let name = block.to_ascii_lowercase();
-        assert!(BLOCKS.contains(&name.as_str()), "BLOCKS lacks {name}");
-    }
-    let items = used("ItemKind::");
-    assert!(items.len() > 10);
-    for item in items {
-        let mut name = String::new();
-        for letter in item.chars() {
-            if letter.is_ascii_uppercase() && !name.is_empty() {
-                name.push('_');
-            }
-            name.push(letter.to_ascii_lowercase());
-        }
-        assert!(ITEMS.contains(&name.as_str()), "ITEMS lacks {name}");
-    }
-}
-
 #[test]
 fn every_block_item_and_entity_has_an_id_in_every_release() {
+    for table in std::iter::once(&OLDEST).chain(Table::all()) {
+        let protocol = table.protocol;
+        let ids = table.ids.get();
+        assert_eq!(
+            ids.states.len(),
+            BlockState::max_raw() as usize + 1,
+            "{protocol}"
+        );
+        assert_eq!(ids.items.len(), ItemKind::ALL.len(), "{protocol}");
+        let blocks = if protocol < V1_13 {
+            0
+        } else {
+            BlockKind::ALL.len()
+        };
+        assert_eq!(ids.blocks.len(), blocks, "{protocol}");
+        // Air is nothing. Otherwise only a block that nothing bumps into may be
+        // left out, for a release without anything like it.
+        for raw in 0..=BlockState::max_raw() {
+            let block = BlockState::from_raw(raw).unwrap();
+            let sent = table.state(block);
+            if block == BlockState::AIR {
+                assert_eq!(sent, 0, "{protocol}: {block:?}");
+            } else if block.is_air() {
+                // Cave and void air have ids of their own since 1.13.
+            } else if sent == 0 {
+                // These are left out on purpose: a full block in their place
+                // would be worse.
+                let small = [
+                    "amethyst_cluster",
+                    "large_amethyst_bud",
+                    "medium_amethyst_bud",
+                    "small_amethyst_bud",
+                    "pointed_dripstone",
+                    "sea_pickle",
+                    "sniffer_egg",
+                    "turtle_egg",
+                ];
+                assert!(
+                    block.collision_shapes().count() == 0
+                        || small.contains(&block.to_kind().to_str()),
+                    "{protocol}: {block:?} is sent as air"
+                );
+            }
+        }
+        for kind in ItemKind::ALL {
+            let id = table.item(kind);
+            assert_eq!(id == 0, kind == ItemKind::Air, "{protocol}: {kind:?}");
+        }
+    }
     for table in Table::all() {
         let protocol = table.protocol;
-        // Before 1.13 blocks and items keep their old numbers, so there are no
-        // lists for them.
-        let listed = |count| if protocol < V1_13 { 0 } else { count };
-        assert_eq!(table.states.len(), listed(BLOCKS.len()), "{protocol}");
-        assert_eq!(table.blocks.len(), listed(BLOCKS.len()), "{protocol}");
-        assert_eq!(table.items.len(), listed(ITEMS.len()), "{protocol}");
-        for (kind, ids) in [
-            ("state", table.states),
-            ("block", table.blocks),
-            ("item", table.items),
-        ] {
-            let distinct: HashSet<_> = ids.iter().collect();
-            assert_eq!(distinct.len(), ids.len(), "{protocol}: repeated {kind}");
-            assert!(ids.iter().all(|id| *id >= 0), "{protocol}: missing {kind}");
-        }
-
-        let mut states = HashSet::new();
-        for name in BLOCKS {
-            let kind = BlockKind::from_str(name).expect(name);
-            let id = world::state_id(table, kind.to_state());
-            // Old clients have no smooth stone of their own and get stone.
-            let shared = protocol < V1_13 && *name == "stone";
-            assert!(
-                states.insert(id) || shared,
-                "{protocol}: {name} looks like another"
-            );
-            assert_eq!(id == 0, *name == "air", "{protocol}: {name} is {id}");
-        }
-        // Each facing and part of a bed is a state of its own.
-        if protocol >= V1_13 {
-            assert_eq!(table.beds.len(), 8, "{protocol}");
-            let beds: HashSet<_> = table.beds.iter().collect();
-            assert_eq!(beds.len(), 8, "{protocol}: repeated bed state");
-            assert!(table.beds.iter().all(|id| *id > 0), "{protocol}");
-        }
-
-        for name in ITEMS {
-            let kind = ItemKind::from_str(name).expect(name);
+        for kind in ItemKind::ALL
+            .into_iter()
+            .filter(|kind| *kind != ItemKind::Air)
+        {
             let mut out = Vec::new();
             items::stack(table, &ItemStack::new(kind, 1, None), &mut out).unwrap();
             let mut empty = Vec::new();
             items::stack(table, &ItemStack::EMPTY, &mut empty).unwrap();
-            assert_ne!(out, empty, "{protocol}: {name} is sent as nothing");
+            assert_ne!(out, empty, "{protocol}: {kind:?} is sent as nothing");
         }
 
-        // The adapter numbers entities itself before 1.13, has no use for the
-        // player and item numbers until 1.14, and spawns those otherwise.
-        let entities: Vec<_> = table.entities.iter().map(|id| *id >= 0).collect();
-        let expected: &[bool] = match protocol {
-            ..V1_13 => &[],
-            V1_13..V1_14 => &[false, true, false],
-            _ => &[true, true, true],
-        };
-        assert_eq!(entities, expected, "{protocol}: entities");
+        // The adapter numbers entities itself before 1.13.
+        let expected = if protocol < V1_13 { 0 } else { 17 };
+        assert_eq!(table.entities.len(), expected, "{protocol}: entities");
+        assert!(
+            table.entities.iter().skip(1).all(|id| *id >= 0),
+            "{protocol}: entities"
+        );
 
+        let component = table.components.first().copied().unwrap_or(-1);
+        let attack = table.attributes.first().copied().unwrap_or(-1);
         for (name, id, from, until) in [
-            ("custom_name", table.custom_name, V1_20_5, i32::MAX),
-            ("lore", table.lore, V1_20_5, i32::MAX),
-            ("attack_speed", table.attack_speed, V1_20_5, i32::MAX),
+            ("custom_name", component, V1_20_5, i32::MAX),
+            ("attack_speed", attack, V1_20_5, i32::MAX),
             ("string_parser", table.string_parser, V1_19, i32::MAX),
             // Beds are drawn as blocks before 1.18 names them, and after 26.1.
             ("bed_entity", table.bed_entity, V1_18, V26_2),
