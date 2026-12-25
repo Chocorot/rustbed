@@ -43,6 +43,8 @@ impl Plugin for GamePlugin {
                     combat::inputs,
                     combat::fight,
                     tick_matches,
+                    shop::close,
+                    shop::pick_up,
                     shop::drops,
                 )
                     .chain(),

@@ -35,6 +35,19 @@ two opposing bases. All arenas have a central island and diamond side islands.
 Any color of wool can be placed, from either hand. When the server refuses a
 block, for example because a player stands there, the item returns to the stack.
 
+## Moving and dropping items
+
+- All window controls work on every release: shift-click, number keys, dragging,
+  double-click, and the drop key. In a shop, a left click or shift-click buys.
+  Shop items cannot be moved out, and your own items cannot be put in.
+- Closing a window returns the item on the cursor and any in the crafting slots
+  to your inventory. What does not fit is dropped.
+- A dropped item lands up to two blocks ahead of you, and anyone can pick it up
+  after two seconds. It disappears after five minutes. A dropped shield returns
+  to you.
+
+## Upgrades
+
 Iron Forge doubles the team's iron and gold production. Sharpened Swords adds
 damage to the team's sword hits. Both upgrades last for the match.
 

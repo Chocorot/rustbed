@@ -25,6 +25,7 @@ use valence::protocol::{
 use valence::{CompressionThreshold, PROTOCOL_VERSION};
 
 mod auth;
+mod clicks;
 mod legacy;
 mod palette;
 mod versions;

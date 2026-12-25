@@ -1,20 +1,16 @@
-use std::borrow::Cow;
-
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use valence::nbt::{Compound, List, Value};
 use valence::prelude::*;
-use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::{ClickSlotC2s, InventoryS2c, ScreenHandlerSlotUpdateS2c};
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt};
 
-use super::super::legacy::inventory::{label, numbered, predict};
+use super::super::clicks::{Clicks, Outcome, Window, SHOP_SLOTS};
+use super::super::legacy::inventory::{label, numbered};
 use super::config::encode_nbt;
 use super::table::*;
 use super::tables::{Out, ITEMS};
 
-const SHOP_SLOTS: usize = 9;
 const HOTBAR_END: usize = 45;
-const OUTSIDE: i16 = -999;
 
 fn id(table: &Table, kind: ItemKind) -> Option<i32> {
     let index = ITEMS.iter().position(|name| *name == kind.to_str())?;
@@ -123,6 +119,7 @@ pub(super) struct Windows {
     player: Vec<ItemStack>,
     shop: Vec<ItemStack>,
     cursor: ItemStack,
+    clicks: Clicks,
 }
 
 impl Windows {
@@ -134,6 +131,7 @@ impl Windows {
             player: Vec::new(),
             shop: Vec::new(),
             cursor: ItemStack::EMPTY,
+            clicks: Clicks::default(),
         }
     }
 
@@ -168,10 +166,7 @@ impl Windows {
         let items: Vec<_> = if id == 0 {
             self.player.iter().collect()
         } else {
-            self.shop
-                .iter()
-                .chain(self.player.get(SHOP_SLOTS..HOTBAR_END).unwrap_or(&[]))
-                .collect()
+            self.shop_window().collect()
         };
         table.write(encoder, Out::WindowItems, |out| {
             window(table, id, out)?;
@@ -272,69 +267,56 @@ impl Windows {
         let mode = VarInt::decode(body)?.0;
         // The client's own idea of the result follows. The server already has the
         // authoritative stacks, so predict the canonical click from that state.
-        ensure!(index < 46, "invalid inventory slot");
-        let click =
-            if id == self.id && revision == self.revision && mode == 0 && (0..=1).contains(&button)
-            {
-                self.predicted(index, button)
+        let outcome = if id == self.id {
+            let mut clicks = std::mem::take(&mut self.clicks);
+            let slots = if id == 0 {
+                self.player.iter().collect()
             } else {
-                None
+                self.shop_window().collect()
             };
+            let window = Window {
+                id,
+                state: self.revision,
+                slots,
+                cursor: &self.cursor,
+            };
+            let outcome = clicks.apply(&window, index, button, mode);
+            self.clicks = clicks;
+            outcome
+        } else {
+            Outcome::Refused
+        };
+        let refused = matches!(outcome, Outcome::Refused);
         if let Some(transaction) = transaction {
             table.write(encoder, Out::Transaction, |out| {
                 id.encode(&mut *out)?;
                 transaction.encode(&mut *out)?;
-                click.is_some().encode(out)
+                (!refused).encode(out)
             })?;
         }
-        if click.is_none() {
+        let packet = match outcome {
+            Outcome::Packet(packet) => {
+                for change in packet.slot_changes.iter() {
+                    self.player[change.idx as usize] = change.stack.clone();
+                }
+                self.cursor = packet.carried_item.clone();
+                Some(packet)
+            }
+            _ => None,
+        };
+        // A client that has not seen the latest change yet may show another
+        // result than the server, so it gets the window again too.
+        if refused || revision != self.revision {
             self.send_contents(self.id, encoder)?;
         }
-        Ok(click)
+        Ok(packet)
     }
 
-    fn predicted(&mut self, index: i16, button: i8) -> Option<ClickSlotC2s<'static>> {
-        if index == OUTSIDE {
-            // Valence drops the whole stack for either button, so a right click,
-            // which should drop one item, is refused instead.
-            if button != 0 || self.cursor.is_empty() {
-                return None;
-            }
-            self.cursor = ItemStack::EMPTY;
-            return Some(ClickSlotC2s {
-                window_id: self.id,
-                state_id: self.revision,
-                slot_idx: index,
-                button,
-                mode: ClickMode::Click,
-                slot_changes: Cow::Borrowed(&[]),
-                carried_item: ItemStack::EMPTY,
-            });
-        }
-        let shop_slot = self.id != 0 && (0..SHOP_SLOTS as i16).contains(&index);
-        let storage = if shop_slot {
-            &mut self.shop
-        } else {
-            &mut self.player
-        };
-        let slot = storage.get_mut(usize::try_from(index).ok()?)?;
-        let (replacement, cursor) = predict(slot, &self.cursor, button);
-        if !shop_slot {
-            *slot = replacement.clone();
-            self.cursor = cursor.clone();
-        }
-        Some(ClickSlotC2s {
-            window_id: self.id,
-            state_id: self.revision,
-            slot_idx: index,
-            button,
-            mode: ClickMode::Click,
-            slot_changes: Cow::Owned(vec![SlotChange {
-                idx: index,
-                stack: replacement,
-            }]),
-            carried_item: cursor,
-        })
+    /// Slots from 9 on have the same number in the player's own window.
+    fn shop_window(&self) -> impl Iterator<Item = &ItemStack> {
+        self.shop
+            .iter()
+            .chain(self.player.get(SHOP_SLOTS..HOTBAR_END).unwrap_or(&[]))
     }
 }
 
@@ -342,33 +324,58 @@ impl Windows {
 mod tests {
     use super::*;
 
+    fn click(table: &Table, index: i16, button: i8, mode: i32) -> Vec<u8> {
+        let mut click = vec![0]; // Window 0 is the same byte in both encodings.
+        if table.protocol >= V1_17_1 {
+            VarInt(0).encode(&mut click).unwrap();
+        }
+        index.encode(&mut click).unwrap();
+        button.encode(&mut click).unwrap();
+        if table.protocol < V1_17 {
+            1i16.encode(&mut click).unwrap();
+        }
+        VarInt(mode).encode(&mut click).unwrap();
+        click
+    }
+
     #[test]
-    fn clicking_outside_the_window_drops_the_carried_stack() {
+    fn clicking_outside_the_window_drops_from_the_carried_stack() {
         for table in Table::all() {
-            for (button, drops) in [(0i8, true), (1, false)] {
+            for (button, left) in [(0i8, 0), (1, 15)] {
                 let mut encoder = PacketEncoder::new();
                 let mut windows = Windows::new(table);
                 windows.player = vec![ItemStack::EMPTY; 46];
                 windows.cursor = ItemStack::new(ItemKind::RedWool, 16, None);
+                let packet = windows
+                    .click(&mut click(table, -999, button, 0).as_slice(), &mut encoder)
+                    .unwrap()
+                    .expect("the click is accepted");
+                assert_eq!(packet.slot_idx, -999);
+                assert!(packet.slot_changes.is_empty());
+                assert_eq!(packet.carried_item.count.max(0), left);
+                assert_eq!(windows.cursor, packet.carried_item);
+            }
+        }
+    }
 
-                let mut click = vec![0]; // Window 0 is the same byte in both encodings.
-                if table.protocol >= V1_17_1 {
-                    VarInt(0).encode(&mut click).unwrap();
-                }
-                OUTSIDE.encode(&mut click).unwrap();
-                button.encode(&mut click).unwrap();
-                if table.protocol < V1_17 {
-                    1i16.encode(&mut click).unwrap();
-                }
-                VarInt(0).encode(&mut click).unwrap();
-
-                let translated = windows.click(&mut click.as_slice(), &mut encoder).unwrap();
-                assert_eq!(translated.is_some(), drops, "protocol {}", table.protocol);
-                assert_eq!(windows.cursor.is_empty(), drops);
-                if let Some(packet) = translated {
-                    assert_eq!(packet.slot_idx, OUTSIDE);
-                    assert!(packet.slot_changes.is_empty() && packet.carried_item.is_empty());
-                }
+    #[test]
+    fn shift_click_and_number_keys_move_items_on_every_release() {
+        for table in Table::all() {
+            let wool = ItemStack::new(ItemKind::RedWool, 16, None);
+            let mut encoder = PacketEncoder::new();
+            let mut windows = Windows::new(table);
+            windows.player = vec![ItemStack::EMPTY; 46];
+            windows.player[9] = wool.clone();
+            for (index, button, mode, target) in [(9, 0, 1, 36), (36, 4, 2, 40)] {
+                windows
+                    .click(
+                        &mut click(table, index, button, mode).as_slice(),
+                        &mut encoder,
+                    )
+                    .unwrap()
+                    .expect("the click is accepted");
+                assert_eq!(windows.player[target], wool, "protocol {}", table.protocol);
+                assert!(windows.player[index as usize].is_empty());
             }
         }
     }

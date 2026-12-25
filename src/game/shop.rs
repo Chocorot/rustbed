@@ -1,11 +1,17 @@
 use valence::entity::item::{self, ItemEntityBundle};
+use valence::event_loop::PacketEvent;
 use valence::inventory::{ClickSlotEvent, DropItemStackEvent, InventoryKind};
 use valence::nbt::{compound, List};
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
+use valence::protocol::packets::play::{ClickSlotC2s, CloseHandledScreenC2s};
 
 use crate::arena::Npc;
 
 use super::*;
+
+/// Two seconds, so that a thrown item can be left behind.
+const PICKUP_DELAY: i64 = 40;
+const LIFETIME: i64 = 6_000;
 
 const PRODUCTS: [Product; 9] = [
     Product::new(
@@ -149,7 +155,8 @@ pub(super) struct Menus {
 #[derive(Component)]
 pub(super) struct Drop {
     pub mode: Mode,
-    expires_at: Option<i64>,
+    /// When a thrown item can be picked up. Generated ones have no delay.
+    thrown_until: Option<i64>,
 }
 
 pub(super) fn setup(mut commands: Commands) {
@@ -228,7 +235,10 @@ pub(super) fn click(
     mut clients: Query<(PlayerQuery, &OpenInventory), Without<Despawned>>,
 ) {
     for event in events.read() {
-        if event.window_id == 0 || event.mode != ClickMode::Click || event.button != 0 {
+        if event.window_id == 0
+            || !matches!(event.mode, ClickMode::Click | ClickMode::ShiftClick)
+            || event.button != 0
+        {
             continue;
         }
         let Ok((mut entry, open)) = clients.get_mut(event.client) else {
@@ -310,11 +320,13 @@ pub(super) fn buy(matches: &mut Matches, entry: &mut PlayerQueryItem, id: &str) 
             entry
                 .inventory
                 .set_slot(slot, ItemStack::new(kind, 1, None));
-        } else if !store(&mut entry.inventory, kind, product.count) {
+        } else if room(&entry.inventory, kind) < i32::from(product.count) {
             entry
                 .client
                 .send_chat_message("Make room in your inventory first.");
             return;
+        } else {
+            store(&mut entry.inventory, kind, product.count);
         }
     }
     spend(&mut entry.inventory, product.currency, product.price);
@@ -351,28 +363,43 @@ fn spend(inventory: &mut Inventory, kind: ItemKind, mut amount: i8) {
     }
 }
 
-fn store(inventory: &mut Inventory, kind: ItemKind, count: i8) -> bool {
-    let max = kind.max_stack();
-    let slot = (36..=44)
-        .chain(9..36)
-        .find(|&slot| {
-            let stack = inventory.slot(slot);
-            stack.item == kind && stack.nbt.is_none() && stack.count <= max - count
-        })
-        .or_else(|| {
-            (36..=44)
-                .chain(9..36)
-                .find(|&slot| inventory.slot(slot).is_empty())
-        });
-    let Some(slot) = slot else { return false };
-    let stack = inventory.slot(slot);
-    let new_count = if stack.is_empty() {
-        count
+/// The slots that new items go to, in order of preference.
+fn storage() -> impl Iterator<Item = u16> {
+    (36..=44).chain(9..36)
+}
+
+fn room(inventory: &Inventory, kind: ItemKind) -> i32 {
+    storage()
+        .map(|slot| i32::from(fits(inventory.slot(slot), kind)))
+        .sum()
+}
+
+/// How many more items of a kind fit on a stack.
+fn fits(stack: &ItemStack, kind: ItemKind) -> i8 {
+    if stack.is_empty() {
+        kind.max_stack()
+    } else if stack.item == kind && stack.nbt.is_none() {
+        (kind.max_stack() - stack.count).max(0)
     } else {
-        stack.count + count
-    };
-    inventory.set_slot(slot, ItemStack::new(kind, new_count, None));
-    true
+        0
+    }
+}
+
+/// Adds items to stacks of the same kind first, then to free slots. Returns how
+/// many did not fit.
+fn store(inventory: &mut Inventory, kind: ItemKind, mut count: i8) -> i8 {
+    for free in [false, true] {
+        for slot in storage() {
+            let stack = inventory.slot(slot);
+            let amount = fits(stack, kind).min(count);
+            if amount > 0 && stack.is_empty() == free {
+                let total = stack.count.max(0) + amount;
+                inventory.set_slot(slot, ItemStack::new(kind, total, None));
+                count -= amount;
+            }
+        }
+    }
+    count
 }
 
 pub(super) fn generators(
@@ -413,7 +440,7 @@ pub(super) fn generators(
             );
         if let Some((entity, _, _, stack)) = drops.iter().find(|(_, drop, point, stack)| {
             drop.mode == mode
-                && drop.expires_at.is_none()
+                && drop.thrown_until.is_none()
                 && point.0 == position
                 && stack.0.item == currency
         }) {
@@ -442,7 +469,7 @@ fn spawn_drop(
     layer: Entity,
     pos: DVec3,
     stack: ItemStack,
-    expires_at: Option<i64>,
+    thrown_until: Option<i64>,
 ) {
     commands.spawn((
         ItemEntityBundle {
@@ -452,26 +479,113 @@ fn spawn_drop(
             entity_no_gravity: valence::entity::entity::NoGravity(true),
             ..Default::default()
         },
-        Drop { mode, expires_at },
+        Drop { mode, thrown_until },
     ));
 }
 
-pub(super) fn drops(
+/// Where a thrown item lands: ahead of the player, but not in a wall.
+fn landing(chunk: &ChunkLayer, position: DVec3, yaw: f32) -> DVec3 {
+    let yaw = f64::from(yaw).to_radians();
+    let step = DVec3::new(-yaw.sin(), 0.0, yaw.cos()) * 0.25;
+    let start = position + DVec3::Y * 0.2;
+    let free = (1..=8).take_while(|&steps| {
+        // Look a little further, because an item has a width.
+        let point = start + step * f64::from(steps + 1);
+        let cell = point.floor().as_ivec3();
+        chunk
+            .block([cell.x, cell.y, cell.z])
+            .is_some_and(|block| block.state == BlockState::AIR)
+    });
+    start + step * free.count() as f64
+}
+
+/// Drops what a player threw, or has no room for. The shield goes back to the
+/// offhand, because a player cannot block without it.
+fn throw(
+    commands: &mut Commands,
+    chunks: &Query<&ChunkLayer>,
+    entry: &mut PlayerQueryItem,
+    stack: ItemStack,
+    tick: i64,
+) {
+    let Some(seat) = entry.player.alive().filter(|_| !stack.is_empty()) else {
+        return;
+    };
+    if stack.item == ItemKind::Shield {
+        let slot = std::iter::once(45)
+            .chain(storage())
+            .find(|&slot| entry.inventory.slot(slot).is_empty());
+        if let Some(slot) = slot {
+            entry.inventory.set_slot(slot, stack);
+        }
+    } else if let Ok(chunk) = chunks.get(entry.layer.0) {
+        spawn_drop(
+            commands,
+            seat.mode,
+            entry.layer.0,
+            landing(chunk, entry.position.0, entry.look.yaw),
+            stack,
+            Some(tick + PICKUP_DELAY),
+        );
+    }
+}
+
+/// Puts back what the player still carries or left in the crafting slots when
+/// a window closes. Valence keeps it there, where the client no longer shows it.
+pub(super) fn close(
     mut commands: Commands,
-    mut events: EventReader<DropItemStackEvent>,
+    mut packets: EventReader<PacketEvent>,
+    server: Res<Server>,
+    chunks: Query<&ChunkLayer>,
+    mut clients: Query<PlayerQuery, Without<Despawned>>,
+) {
+    for event in packets.read() {
+        if event.decode::<CloseHandledScreenC2s>().is_none() {
+            continue;
+        }
+        let Ok(mut entry) = clients.get_mut(event.client) else {
+            continue;
+        };
+        let mut loose = Vec::new();
+        if !entry.cursor.0.is_empty() {
+            loose.push(std::mem::replace(&mut entry.cursor.0, ItemStack::EMPTY));
+        }
+        for slot in 1..=4 {
+            loose.push(entry.inventory.replace_slot(slot, ItemStack::EMPTY));
+        }
+        for mut stack in loose {
+            if stack.is_empty() {
+                continue;
+            }
+            if stack.item != ItemKind::Shield {
+                stack.count = store(&mut entry.inventory, stack.item, stack.count);
+            }
+            throw(
+                &mut commands,
+                &chunks,
+                &mut entry,
+                stack,
+                server.current_tick(),
+            );
+        }
+    }
+}
+
+pub(super) fn pick_up(
+    mut commands: Commands,
     matches: Res<Matches>,
     server: Res<Server>,
     mut clients: Query<PlayerQuery, (Without<Despawned>, Without<Drop>)>,
     mut drops: Query<(Entity, &Drop, &Position, &mut item::Stack), Without<Despawned>>,
 ) {
     let tick = server.current_tick();
-    for (entity, drop, pos, stack) in &mut drops {
-        if drop.expires_at.is_some_and(|end| tick >= end) {
+    for (entity, drop, pos, mut stack) in &mut drops {
+        if drop.thrown_until.is_some_and(|end| tick >= end + LIFETIME) {
             commands.entity(entity).insert(Despawned);
             continue;
         }
         if !matches!(matches.round(drop.mode).phase, Phase::Playing { .. })
-            || drop.expires_at.is_some_and(|end| tick < end - 5_980)
+            || drop.thrown_until.is_some_and(|end| tick < end)
         {
             continue;
         }
@@ -479,33 +593,61 @@ pub(super) fn drops(
             if entry
                 .player
                 .alive()
-                .is_some_and(|seat| seat.mode == drop.mode)
-                && entry.position.0.distance_squared(pos.0) <= 2.25
-                && store(&mut entry.inventory, stack.0.item, stack.0.count)
+                .is_none_or(|seat| seat.mode != drop.mode)
+                || entry.position.0.distance_squared(pos.0) > 2.25
             {
+                continue;
+            }
+            let count = stack.0.count;
+            let left = store(&mut entry.inventory, stack.0.item, count);
+            if left == 0 {
                 commands.entity(entity).insert(Despawned);
                 break;
             }
+            if left < count {
+                stack.0.count = left;
+            }
         }
     }
+}
+
+pub(super) fn drops(
+    mut commands: Commands,
+    mut events: EventReader<DropItemStackEvent>,
+    mut packets: EventReader<PacketEvent>,
+    server: Res<Server>,
+    chunks: Query<&ChunkLayer>,
+    mut clients: Query<PlayerQuery, Without<Despawned>>,
+) {
+    // Valence drops the whole carried stack for a right click outside the
+    // window, which should drop one item.
+    let single: HashSet<_> = packets
+        .read()
+        .filter(|event| {
+            event.decode::<ClickSlotC2s>().is_some_and(|click| {
+                click.slot_idx == -999 && click.mode == ClickMode::Click && click.button == 1
+            })
+        })
+        .map(|event| event.client)
+        .collect();
     for event in events.read() {
-        let Ok(entry) = clients.get(event.client) else {
+        let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
         };
-        let Some(seat) = entry.player.alive() else {
-            continue;
-        };
-        if matches!(matches.round(seat.mode).phase, Phase::Playing { .. })
-            && event.stack.item != ItemKind::Shield
-        {
-            spawn_drop(
-                &mut commands,
-                seat.mode,
-                entry.layer.0,
-                entry.position.0,
-                event.stack.clone(),
-                Some(tick + 6_000),
-            );
+        let mut stack = event.stack.clone();
+        if event.from_slot.is_none() && single.contains(&event.client) && stack.count > 1 {
+            entry.cursor.0 = stack.clone().with_count(stack.count - 1);
+            stack.count = 1;
         }
+        // Valence does not send a slot that the client changed, but some
+        // releases wait for that before they show the item as gone.
+        entry.inventory.changed = u64::MAX;
+        throw(
+            &mut commands,
+            &chunks,
+            &mut entry,
+            stack,
+            server.current_tick(),
+        );
     }
 }

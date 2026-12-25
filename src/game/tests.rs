@@ -4,10 +4,10 @@ use valence::entity::EntityId;
 use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 use valence::protocol::packets::play::{
-    BlockUpdateS2c, ClickSlotC2s, CommandExecutionC2s, CommandTreeS2c, GameJoinS2c, InventoryS2c,
-    PlayerActionC2s, PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s,
-    PlayerPositionLookS2c, PlayerRespawnS2c, ScreenHandlerSlotUpdateS2c, UpdateSelectedSlotC2s,
-    UpdateSelectedSlotS2c,
+    BlockUpdateS2c, ClickSlotC2s, CloseHandledScreenC2s, CommandExecutionC2s, CommandTreeS2c,
+    GameJoinS2c, InventoryS2c, PlayerActionC2s, PlayerInteractBlockC2s, PlayerInteractEntityC2s,
+    PlayerInteractItemC2s, PlayerPositionLookS2c, PlayerRespawnS2c, ScreenHandlerSlotUpdateS2c,
+    UpdateSelectedSlotC2s, UpdateSelectedSlotS2c,
 };
 use valence::protocol::{Bounded, FixedBitSet, Packet};
 use valence::testing::{self, MockClientHelper};
@@ -618,4 +618,149 @@ fn hits_reach_as_far_as_the_client_allows() {
         let hurt = player(&app, second).health < STARTING_HEALTH;
         assert_eq!(hurt, hits, "{distance} blocks away");
     }
+}
+
+fn click(
+    app: &App,
+    entity: Entity,
+    slot_idx: i16,
+    button: i8,
+    mode: ClickMode,
+) -> ClickSlotC2s<'static> {
+    let state = app
+        .world()
+        .get::<valence::inventory::ClientInventoryState>(entity);
+    let state = state.unwrap();
+    let open = app.world().get::<OpenInventory>(entity).is_some();
+    ClickSlotC2s {
+        window_id: if open { state.window_id() } else { 0 },
+        state_id: VarInt(state.state_id().0),
+        slot_idx,
+        button,
+        mode,
+        slot_changes: Cow::Borrowed(&[]),
+        carried_item: ItemStack::EMPTY,
+    }
+}
+
+fn thrown(app: &mut App) -> Vec<(DVec3, ItemKind, i8)> {
+    let world = app.world_mut();
+    let mut drops = world.query::<(&shop::Drop, &Position, &valence::entity::item::Stack)>();
+    drops
+        .iter(world)
+        .filter(|(_, _, stack)| {
+            !matches!(
+                stack.0.item,
+                ItemKind::IronIngot | ItemKind::GoldIngot | ItemKind::Diamond | ItemKind::Emerald
+            )
+        })
+        .map(|(_, position, stack)| (position.0, stack.0.item, stack.0.count))
+        .collect()
+}
+
+#[test]
+fn closing_a_window_returns_loose_items() {
+    let mut app = setup(true);
+    let [(first, mut client, base), _] = solo(&mut app);
+    let wool = base.wool().0;
+    give(&mut app, first, 40, wool, 60);
+    give(&mut app, first, 2, wool, 10);
+    app.world_mut().get_mut::<CursorItem>(first).unwrap().0 =
+        ItemStack::new(ItemKind::Obsidian, 3, None);
+    client.send(&CloseHandledScreenC2s { window_id: 0 });
+    app.update();
+    assert_eq!(item(&app, first, 2).1.max(0), 0);
+    assert_eq!(item(&app, first, 40), (wool, 64));
+    let total: i32 = (9..45)
+        .map(|slot| item(&app, first, slot))
+        .filter(|(kind, _)| *kind == wool)
+        .map(|(_, count)| i32::from(count))
+        .sum();
+    assert_eq!(total, 70);
+    assert!((9..45).any(|slot| item(&app, first, slot) == (ItemKind::Obsidian, 3)));
+    assert!(app.world().get::<CursorItem>(first).unwrap().0.is_empty());
+
+    // Without room, the item lies on the ground instead.
+    for slot in 9..45 {
+        give(&mut app, first, slot, ItemKind::OakPlanks, 64);
+    }
+    app.world_mut().get_mut::<CursorItem>(first).unwrap().0 =
+        ItemStack::new(ItemKind::Obsidian, 3, None);
+    client.send(&CloseHandledScreenC2s { window_id: 0 });
+    app.update();
+    let drops = thrown(&mut app);
+    assert_eq!(drops.len(), 1);
+    assert_eq!((drops[0].1, drops[0].2), (ItemKind::Obsidian, 3));
+}
+
+#[test]
+fn thrown_items_land_ahead_and_the_shield_comes_back() {
+    let mut app = setup(true);
+    let [(first, mut client, base), _] = solo(&mut app);
+    give(&mut app, first, 36, base.wool().0, 5);
+    app.update();
+    corrections(&mut client);
+    let drop = |action| PlayerActionC2s {
+        action,
+        position: BlockPos::new(0, 0, 0),
+        direction: Direction::Down,
+        sequence: VarInt(0),
+    };
+    client.send(&drop(PlayerAction::DropItem));
+    app.update();
+    // Clients until 1.12 wait for the new count.
+    let frames = client.collect_received();
+    assert_eq!(frames.first::<InventoryS2c>().slots[36].count, 4);
+    let drops = thrown(&mut app);
+    assert_eq!((drops[0].1, drops[0].2), (base.wool().0, 1));
+    let position = app.world().get::<Position>(first).unwrap().0;
+    assert!(drops[0].0.distance(position) > 1.9);
+
+    // It stays there while its owner stands still, and can be fetched.
+    tick(&mut app, 60);
+    assert_eq!(item(&app, first, 36).1, 4);
+    move_player(&mut app, first, drops[0].0);
+    app.update();
+    assert_eq!(item(&app, first, 36).1, 5);
+    app.update();
+    assert!(thrown(&mut app).is_empty());
+
+    client.send(&click(&app, first, 45, 1, ClickMode::DropKey));
+    app.update();
+    assert_eq!(item(&app, first, 45), (ItemKind::Shield, 1));
+    assert!(thrown(&mut app).is_empty());
+}
+
+#[test]
+fn a_right_click_outside_the_window_drops_one_item() {
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    app.world_mut().get_mut::<CursorItem>(first).unwrap().0 =
+        ItemStack::new(ItemKind::Obsidian, 3, None);
+    let mut packet = click(&app, first, -999, 1, ClickMode::Click);
+    packet.carried_item = ItemStack::new(ItemKind::Obsidian, 2, None);
+    client.send(&packet);
+    app.update();
+    assert_eq!(app.world().get::<CursorItem>(first).unwrap().0.count, 2);
+    assert_eq!(thrown(&mut app)[0].2, 1);
+}
+
+#[test]
+fn shift_click_buys_and_uses_every_free_place() {
+    let mut app = setup(true);
+    let [(first, mut client, base), _] = solo(&mut app);
+    move_player(&mut app, first, arena::feet(base.shop(false)));
+    for slot in 9..45 {
+        give(&mut app, first, slot, ItemKind::OakPlanks, 64);
+    }
+    give(&mut app, first, 9, ItemKind::IronIngot, 8);
+    give(&mut app, first, 20, base.wool().0, 55);
+    give(&mut app, first, 38, base.wool().0, 57);
+    command(&mut client, "shop");
+    app.update();
+    client.send(&click(&app, first, 0, 0, ClickMode::ShiftClick));
+    app.update();
+    assert_eq!(item(&app, first, 38), (base.wool().0, 64));
+    assert_eq!(item(&app, first, 20), (base.wool().0, 64));
+    assert_eq!(item(&app, first, 9), (ItemKind::IronIngot, 4));
 }

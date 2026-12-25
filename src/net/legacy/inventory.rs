@@ -1,15 +1,11 @@
-use std::borrow::Cow;
-
 use anyhow::Result;
 use valence::nbt::{Compound, List, Value};
 use valence::prelude::*;
-use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::{ClickSlotC2s, InventoryS2c, ScreenHandlerSlotUpdateS2c};
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt};
 
+use super::super::clicks::{Clicks, Outcome, Window, SHOP_SLOTS};
 use super::super::write;
-
-const SHOP_SLOTS: usize = 9;
 
 pub(super) fn slot(stack: &ItemStack, out: &mut Vec<u8>) -> Result<()> {
     numbered(stack, false, out)
@@ -85,6 +81,7 @@ pub(super) struct Container {
     slots: Vec<ItemStack>,
     player_slots: Vec<ItemStack>,
     cursor: ItemStack,
+    clicks: Clicks,
 }
 
 impl Container {
@@ -202,18 +199,30 @@ impl Container {
 
         // Legacy clients predict slot and cursor changes locally. Build the modern
         // click from the last container state sent by Valence.
-        let click = if window_id == self.id {
-            self.predicted_click(index, button, mode)
+        let outcome = if window_id == self.id {
+            let visible = self.slots.len().min(45); // There is no offhand.
+            let window = Window {
+                id: self.id,
+                state: self.state,
+                slots: self.slots[..visible].iter().collect(),
+                cursor: &self.cursor,
+            };
+            self.clicks.apply(&window, index, button, mode.into())
         } else {
-            None
+            Outcome::Refused
         };
         write(encoder, 0x32, |out| {
             window_id.encode(&mut *out)?;
             transaction.encode(&mut *out)?;
-            click.is_some().encode(out)
+            (!matches!(outcome, Outcome::Refused)).encode(out)
         })?;
-        if let Some(packet) = &click {
-            if self.id == 0 || index >= SHOP_SLOTS as i16 || index == -999 {
+        match outcome {
+            Outcome::Refused => {
+                self.window_items(encoder)?;
+                Ok(None)
+            }
+            Outcome::Nothing => Ok(None),
+            Outcome::Packet(packet) => {
                 for change in packet.slot_changes.iter() {
                     let index = change.idx as usize;
                     self.slots[index] = change.stack.clone();
@@ -222,95 +231,16 @@ impl Container {
                     }
                 }
                 self.cursor = packet.carried_item.clone();
+                Ok(Some(packet))
             }
-        } else {
-            self.window_items(encoder)?;
         }
-        Ok(click)
-    }
-
-    fn predicted_click(&self, index: i16, button: i8, mode: u8) -> Option<ClickSlotC2s<'static>> {
-        if !matches!(button, 0 | 1) {
-            return None;
-        }
-        let click_mode = match mode {
-            0 => ClickMode::Click,
-            _ => return None,
-        };
-        if index == -999 && !self.cursor.is_empty() {
-            let mut carried = self.cursor.clone();
-            if button == 0 || carried.count == 1 {
-                carried = ItemStack::EMPTY;
-            } else {
-                carried.count -= 1;
-            }
-            return Some(ClickSlotC2s {
-                window_id: self.id,
-                state_id: self.state,
-                slot_idx: index,
-                button,
-                mode: click_mode,
-                slot_changes: Cow::Borrowed(&[]),
-                carried_item: carried,
-            });
-        }
-        if self.id == 0 && index >= 45 {
-            return None;
-        }
-        let stack = self.slots.get(index as usize)?;
-        let (item, cursor) = predict(stack, &self.cursor, button);
-        Some(ClickSlotC2s {
-            window_id: self.id,
-            state_id: self.state,
-            slot_idx: index,
-            button,
-            mode: click_mode,
-            slot_changes: Cow::Owned(vec![SlotChange {
-                idx: index,
-                stack: item,
-            }]),
-            carried_item: cursor,
-        })
-    }
-}
-
-pub(in crate::net) fn predict(
-    stack: &ItemStack,
-    cursor: &ItemStack,
-    button: i8,
-) -> (ItemStack, ItemStack) {
-    let same_item = stack.item == cursor.item && stack.nbt == cursor.nbt;
-    if cursor.is_empty() {
-        let amount = if button == 0 {
-            stack.count
-        } else {
-            (stack.count + 1) / 2
-        };
-        (count(stack, stack.count - amount), count(stack, amount))
-    } else if stack.is_empty() || same_item {
-        let limit = cursor.item.max_stack() - stack.count.max(0);
-        let amount = if button == 0 { cursor.count } else { 1 }.min(limit.max(0));
-        (
-            count(cursor, stack.count.max(0) + amount),
-            count(cursor, cursor.count - amount),
-        )
-    } else {
-        (cursor.clone(), stack.clone())
-    }
-}
-
-fn count(stack: &ItemStack, amount: i8) -> ItemStack {
-    if amount <= 0 {
-        ItemStack::EMPTY
-    } else {
-        let mut stack = stack.clone();
-        stack.count = amount;
-        stack
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use super::*;
 
     #[test]
