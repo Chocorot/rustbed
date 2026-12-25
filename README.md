@@ -19,43 +19,26 @@ From the repository root, start a local two-player test server.
 SKYFORGE_DEV=1 cargo run --locked
 ```
 
-Direct-connect from **Minecraft Java 1.20.1** to `127.0.0.1:25565`. Both players
-must pick the same mode. Without `SKYFORGE_DEV=1`, each queue waits for a full
-roster. Valence uses offline login on loopback and Minecraft account
-authentication on other bind addresses.
+Direct-connect to `127.0.0.1:25565` from **Minecraft Java 1.8.x, 1.20, or
+1.20.1**. Both players must pick the same mode. Without `SKYFORGE_DEV=1`,
+each queue waits for a full roster.
 
-## Cross-version play
+## Native multi-version play
 
-Use a [ViaProxy 3.5.1 release jar](https://github.com/ViaVersion/ViaProxy/releases/tag/v3.5.1)
-and Java 17 or newer. Run Skyforge on a private loopback port.
+Skyforge's Rust listener accepts protocol 47 (Java 1.8.x) and protocol 763
+(Java 1.20 and 1.20.1) on the same address. Players on these releases share
+the same lobby, queues, arenas, and 1.8-style combat rules. The server runs
+from the Rust executable and uses one listener for status, login, and play.
 
-```sh
-SKYFORGE_ADDR=127.0.0.1:25566 cargo run --locked
-```
+Use 1.8.9 as the reference client for legacy combat. On the server side,
+the 1.8 adapter translates the packets Skyforge uses for Bed Wars, including
+terrain, entities, commands, inventories, and scoreboards. Other release
+families require additional protocol adapters.
 
-In a separate terminal at the repo root, place the jar and supplied configuration
-in a local directory, then launch the proxy. The first command assumes you
-downloaded the release to your Downloads folder.
-
-```sh
-mkdir -p .local/viaproxy
-cp ~/Downloads/ViaProxy-3.5.1.jar config/viaproxy.yml .local/viaproxy/
-cd .local/viaproxy
-java -jar ViaProxy-3.5.1.jar config viaproxy.yml
-```
-
-Join `127.0.0.1:25565` from the Minecraft client. The proxy targets release
-clients from Java 1.8 through 26.4.1. Native connections to the Rust server use
-1.20.1. Use 1.8.9 as the reference client for 1.8 combat.
-
-Protocol-client login checks covered the 1.8 through 26.1 release families,
-including 1.12.2 and 1.16.5's protocol. Mixed Solo rounds were checked with
-1.8.9 and 26.1, and with 1.8.9 and the 26.4.1 wire protocol through a test relay.
-
-To host for friends, change only the proxy's `frontend.bind-address` to the
-address you want players to reach. Keep `frontend.online-mode: true` and the Rust
-backend on loopback. For a private two-player smoke test, enable
-`SKYFORGE_DEV=1` on Skyforge and keep the proxy on loopback too.
+To host for friends, run `SKYFORGE_ADDR=0.0.0.0:25565 cargo run --locked`
+with `SKYFORGE_DEV` unset. Skyforge verifies Minecraft accounts with Mojang's
+session service when bound to a non-loopback address. On loopback it uses
+offline login for local testing.
 
 ## Play
 
@@ -75,5 +58,4 @@ Right-click a lobby guide or run one of these commands to join a queue.
   bed, destroy enemy beds, and be the last surviving team.
 - Use `/lobby` to leave a queue or forfeit your current match.
 
-Run `cargo test --locked game::tests` for the match and packet integration
-tests. See [gameplay details](docs/gameplay.md) for the economy and rules.
+Run `cargo test --locked --bin skyforge` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.

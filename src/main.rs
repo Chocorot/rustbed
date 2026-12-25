@@ -1,13 +1,10 @@
 mod arena;
 mod game;
+mod net;
 
 use std::env;
 use std::net::SocketAddr;
 use std::process::ExitCode;
-use std::sync::atomic::Ordering;
-
-use valence::network::{async_trait, HandshakeData, ServerListPing};
-use valence::{MINECRAFT_VERSION, PROTOCOL_VERSION};
 
 use valence::prelude::*;
 
@@ -26,46 +23,23 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let connection_mode = if address.ip().is_loopback() {
-        ConnectionMode::Offline
-    } else {
-        ConnectionMode::Online {
-            prevent_proxy_connections: false,
+    let network = match net::Network::bind(address) {
+        Ok(network) => network,
+        Err(error) => {
+            eprintln!("Could not start Skyforge on {address}: {error:#}");
+            return ExitCode::FAILURE;
         }
     };
-    println!("Skyforge | Minecraft Java 1.20.1 | {address}");
+
+    println!("Skyforge | Minecraft Java 1.8.x and 1.20–1.20.1 | {address}");
     App::new()
-        .insert_resource(NetworkSettings {
-            address,
-            max_players: game::MAX_PLAYERS,
-            connection_mode,
-            callbacks: SkyforgeStatus.into(),
-            ..Default::default()
-        })
-        .add_plugins(DefaultPlugins)
+        .add_plugins(
+            DefaultPlugins
+                .build()
+                .disable::<valence::network::NetworkPlugin>(),
+        )
+        .add_plugins(network)
         .add_plugins(game::GamePlugin { development })
         .run();
     ExitCode::SUCCESS
-}
-
-struct SkyforgeStatus;
-
-#[async_trait]
-impl NetworkCallbacks for SkyforgeStatus {
-    async fn server_list_ping(
-        &self,
-        shared: &SharedNetworkState,
-        _remote: SocketAddr,
-        _handshake: &HandshakeData,
-    ) -> ServerListPing {
-        ServerListPing::Respond {
-            online_players: shared.player_count().load(Ordering::Relaxed) as i32,
-            max_players: shared.max_players() as i32,
-            player_sample: Vec::new(),
-            description: "Skyforge | Island Bed Wars".into_text(),
-            favicon_png: &[],
-            version_name: MINECRAFT_VERSION.to_owned(),
-            protocol: PROTOCOL_VERSION,
-        }
-    }
 }

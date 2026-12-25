@@ -1,9 +1,0 @@
-frontend:
-  bind-address: 127.0.0.1:25565
-  online-mode: true
-  wildcard-domain-handling: NONE
-
-backend:
-  address: 127.0.0.1:25566
-  version: "1.20.1"
-  auth-method: NONE

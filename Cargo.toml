@@ -6,3 +6,16 @@ publish = false
 
 [dependencies]
 valence = { git = "https://github.com/valence-rs/valence.git", rev = "c4177cab47ae109c848a431756d5d7c0207c05ed", default-features = false, features = ["equipment", "inventory", "log", "network", "player_list", "testing"] }
+anyhow = "1"
+bytes = "1"
+num-bigint = "0.4"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rsa = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"

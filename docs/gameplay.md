@@ -40,8 +40,8 @@ damage to the team's sword hits. Both upgrades last for the match.
 Start each life with a wooden sword. There is no attack charge. After taking a
 hit, a player has a half-second damage window in which only the extra damage
 from a stronger hit applies. Sprint hits increase knockback. Right-click with
-a sword to block on 1.8. On modern clients, use the offhand shield while
-holding a sword. Blocking reduces damage with 1.8-style sword-blocking rules.
+a sword to block on native Java 1.8.x. On Java 1.20 and 1.20.1, use the
+offhand shield while holding a sword. Blocking reduces damage with 1.8-style sword-blocking rules.
 
 Arena structures are permanent. Players can mine placed blocks and destroy
 either half of an enemy bed. Falling far enough causes fall damage and falling
