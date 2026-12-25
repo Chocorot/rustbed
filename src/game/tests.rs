@@ -7,7 +7,7 @@ use valence::protocol::packets::play::{
     ClickSlotC2s, CommandExecutionC2s, CommandTreeS2c, GameJoinS2c, InventoryS2c, PlayerActionC2s,
     PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s, UpdateSelectedSlotC2s,
 };
-use valence::protocol::{Bounded, FixedBitSet};
+use valence::protocol::{Bounded, FixedBitSet, Packet};
 use valence::testing::{self, MockClientHelper};
 
 fn setup(development: bool) -> App {
@@ -253,6 +253,21 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
         DVec3::from(LOBBY)
     );
     assert_eq!(round(&app, Mode::Solo).phase, Phase::Waiting);
+}
+
+#[test]
+fn players_reach_the_lobby_with_full_health() {
+    let mut app = setup(true);
+    let (_, mut client) = connect(&mut app, "First");
+    tick(&mut app, 5);
+    let received = client.collect_received();
+    let health: Vec<_> = received
+        .0
+        .iter()
+        .filter(|frame| frame.id == HealthUpdateS2c::ID)
+        .map(|frame| frame.decode::<HealthUpdateS2c>().unwrap().health)
+        .collect();
+    assert_eq!(health.last(), Some(&STARTING_HEALTH), "sent {health:?}");
 }
 
 #[test]

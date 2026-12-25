@@ -1,6 +1,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use valence::entity::attributes::{EntityAttribute, EntityAttributes};
+use valence::entity::living::Health;
 use valence::entity::OnGround;
 use valence::inventory::{HeldItem, OpenInventory};
 use valence::prelude::bevy_ecs::query::QueryData;
@@ -197,6 +198,7 @@ struct JoiningClient {
     position: &'static mut Position,
     mode: &'static mut GameMode,
     attributes: &'static mut EntityAttributes,
+    health: &'static mut Health,
 }
 
 type RoundPlayers<'w, 's> =
@@ -213,6 +215,7 @@ fn join_players(
         entry.entities.0.insert(layers.lobby);
         entry.position.set(LOBBY);
         *entry.mode = GameMode::Adventure;
+        entry.health.0 = STARTING_HEALTH; // Valence starts players at 14.
         entry
             .attributes
             .set_base_value(EntityAttribute::GenericAttackSpeed, 1024.0);
