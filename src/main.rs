@@ -18,6 +18,14 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
 
+    let development = match env::var("SKYFORGE_DEV").as_deref() {
+        Ok("1") if address.ip().is_loopback() => true,
+        Ok("0") | Err(env::VarError::NotPresent) => false,
+        _ => {
+            eprintln!("SKYFORGE_DEV must be 0 or 1 and may only be enabled on loopback");
+            return ExitCode::FAILURE;
+        }
+    };
     let connection_mode = if address.ip().is_loopback() {
         ConnectionMode::Offline
     } else {
@@ -35,7 +43,7 @@ fn main() -> ExitCode {
             ..Default::default()
         })
         .add_plugins(DefaultPlugins)
-        .add_plugins(game::GamePlugin)
+        .add_plugins(game::GamePlugin { development })
         .run();
     ExitCode::SUCCESS
 }

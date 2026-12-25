@@ -1,12 +1,21 @@
 use super::*;
+use std::borrow::Cow;
 use valence::entity::EntityId;
+use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 use valence::protocol::packets::play::{
-    CommandExecutionC2s, GameJoinS2c, PlayerActionC2s, PlayerInteractBlockC2s,
-    PlayerInteractEntityC2s, UpdateSelectedSlotC2s,
+    ClickSlotC2s, CommandExecutionC2s, CommandTreeS2c, GameJoinS2c, InventoryS2c, PlayerActionC2s,
+    PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s, UpdateSelectedSlotC2s,
 };
 use valence::protocol::{Bounded, FixedBitSet};
 use valence::testing::{self, MockClientHelper};
+
+fn setup(development: bool) -> App {
+    let mut app = App::new();
+    testing::add_plugins(&mut app);
+    app.add_plugins(GamePlugin { development });
+    app
+}
 
 fn tick(app: &mut App, count: i64) {
     for _ in 0..count {
@@ -14,10 +23,37 @@ fn tick(app: &mut App, count: i64) {
     }
 }
 
-fn layer(app: &mut App) -> &ChunkLayer {
-    let world = app.world_mut();
-    let mut layers = world.query::<&ChunkLayer>();
-    layers.single(world)
+fn connect(app: &mut App, name: &str) -> (Entity, MockClientHelper) {
+    let (client, helper) = testing::create_mock_client(name);
+    (app.world_mut().spawn(client).id(), helper)
+}
+
+fn command(client: &mut MockClientHelper, command: &str) {
+    client.send(&CommandExecutionC2s {
+        command: Bounded(command),
+        timestamp: 0,
+        salt: 0,
+        argument_signatures: Vec::new(),
+        message_count: VarInt(0),
+        acknowledgement: FixedBitSet([0; 3]),
+    });
+}
+
+fn queue(client: &mut MockClientHelper, mode: Mode) {
+    command(client, &format!("play {}", mode.command()));
+}
+
+fn arena_layer(app: &App, mode: Mode) -> &ChunkLayer {
+    let layer = app.world().resource::<Layers>().arenas[mode.index()];
+    app.world().get::<ChunkLayer>(layer).unwrap()
+}
+
+fn player(app: &App, entity: Entity) -> &Player {
+    app.world().get::<Player>(entity).unwrap()
+}
+
+fn round(app: &App, mode: Mode) -> &Round {
+    app.world().resource::<Matches>().round(mode)
 }
 
 fn move_player(app: &mut App, entity: Entity, position: DVec3) {
@@ -27,7 +63,7 @@ fn move_player(app: &mut App, entity: Entity, position: DVec3) {
         .set(position);
 }
 
-fn dig_block(client: &mut MockClientHelper, pos: BlockPos) {
+fn dig_block(app: &mut App, client: &mut MockClientHelper, pos: BlockPos) {
     for (sequence, action) in [
         (2, PlayerAction::StartDestroyBlock),
         (3, PlayerAction::StopDestroyBlock),
@@ -38,114 +74,161 @@ fn dig_block(client: &mut MockClientHelper, pos: BlockPos) {
             direction: Direction::Up,
             sequence: VarInt(sequence),
         });
+        tick(app, 4);
     }
 }
 
-#[test]
-fn two_clients_play_a_round_and_start_a_rematch() {
-    let mut app = App::new();
-    testing::add_plugins(&mut app);
-    app.add_plugins(GamePlugin);
-    let (first, mut first_client) = testing::create_mock_client("First");
-    let (second, mut second_client) = testing::create_mock_client("Second");
-    let first = app.world_mut().spawn(first).id();
-    let second = app.world_mut().spawn(second).id();
-    app.update();
+fn attack(client: &mut MockClientHelper, target: i32) {
+    client.send(&PlayerInteractEntityC2s {
+        entity_id: VarInt(target),
+        interact: EntityInteraction::Attack,
+        sneaking: false,
+    });
+}
 
+#[test]
+fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
+    let mut app = setup(true);
+    let (first, mut first_client) = connect(&mut app, "First");
+    let (second, mut second_client) = connect(&mut app, "Second");
     for client in [&mut first_client, &mut second_client] {
-        client.collect_received().assert_count::<GameJoinS2c<'_>>(1);
+        queue(client, Mode::Solo);
+    }
+    app.update();
+    for client in [&mut first_client, &mut second_client] {
+        let received = client.collect_received();
+        received.assert_count::<GameJoinS2c<'_>>(1);
+        received.assert_count::<CommandTreeS2c>(1);
         client.clear_received();
     }
     tick(&mut app, START_DELAY);
+    let team = Mode::Solo.base(player(&app, first).seat.unwrap().team);
+    let enemy = Mode::Solo.base(player(&app, second).seat.unwrap().team);
+    assert_ne!(team.index, enemy.index);
     assert_eq!(
         app.world().get::<GameMode>(first),
         Some(&GameMode::Survival)
     );
-    let team = app.world().get::<Player>(first).unwrap().team.unwrap();
-    let enemy = app.world().get::<Player>(second).unwrap().team.unwrap();
-    assert_ne!(team, enemy);
 
-    let shop = team.shop();
-    let bridge = shop.get_in_direction(Direction::Up);
-    move_player(
-        &mut app,
-        first,
-        arena::center(shop) + DVec3::new(0.0, 0.5, 1.0),
-    );
+    move_player(&mut app, first, arena::feet(team.forge()));
     tick(&mut app, 80);
-    assert_eq!(app.world().get::<Player>(first).unwrap().coins, 4);
-    first_client.send(&CommandExecutionC2s {
-        command: Bounded("buy wool"),
-        timestamp: 0,
-        salt: 0,
-        argument_signatures: Vec::new(),
-        message_count: VarInt(0),
-        acknowledgement: FixedBitSet([0; 3]),
-    });
-    app.update();
-    assert_eq!(app.world().get::<Player>(first).unwrap().coins, 0);
     assert_eq!(
         app.world().get::<Inventory>(first).unwrap().slot(37).count,
-        32
+        4
+    );
+    move_player(&mut app, first, arena::feet(team.shop(false)));
+    first_client.collect_received();
+    first_client.clear_received();
+    command(&mut first_client, "shop");
+    app.update();
+    let menu = first_client.collect_received();
+    let menu = menu.first::<InventoryS2c<'_>>();
+    assert_ne!(menu.window_id, 0);
+    assert!(app.world().get::<OpenInventory>(first).is_some());
+    first_client.send(&ClickSlotC2s {
+        window_id: menu.window_id,
+        state_id: menu.state_id,
+        slot_idx: 0,
+        button: 0,
+        mode: ClickMode::Click,
+        slot_changes: Cow::Borrowed(&[SlotChange {
+            idx: 0,
+            stack: ItemStack::EMPTY,
+        }]),
+        carried_item: menu.slots[0].clone(),
+    });
+    app.update();
+    let inventory = app.world().get::<Inventory>(first).unwrap();
+    assert_eq!(inventory.slot(39).item, team.wool().0);
+    assert_eq!(inventory.slot(39).count, 16);
+    assert!(inventory.slot(37).is_empty());
+
+    move_player(&mut app, first, arena::feet(team.shop(true)));
+    app.world_mut()
+        .get_mut::<Inventory>(first)
+        .unwrap()
+        .set_slot(10, ItemStack::new(ItemKind::Diamond, 5, None));
+    command(&mut first_client, "buy forge");
+    command(&mut first_client, "buy forge");
+    app.update();
+    assert!(round(&app, Mode::Solo).teams[team.index].forge);
+    assert_eq!(
+        app.world().get::<Inventory>(first).unwrap().slot(10).count,
+        3
     );
 
-    first_client.send(&UpdateSelectedSlotC2s { slot: 1 });
+    let edge = team
+        .forge()
+        .get_in_direction(Direction::Down)
+        .get_in_direction(Direction::West);
+    let bridge = edge.get_in_direction(Direction::Up);
+    move_player(&mut app, first, arena::feet(bridge) + DVec3::Z);
+    first_client.send(&UpdateSelectedSlotC2s { slot: 3 });
     app.update();
     first_client.send(&PlayerInteractBlockC2s {
         hand: Hand::Main,
-        position: shop,
+        position: edge,
         face: Direction::Up,
         cursor_pos: Vec3::splat(0.5),
         head_inside_block: false,
         sequence: VarInt(1),
     });
     app.update();
-    assert_eq!(layer(&mut app).block(bridge).unwrap().state, team.wool().1);
     assert_eq!(
-        app.world().get::<Inventory>(first).unwrap().slot(37).count,
-        31
+        arena_layer(&app, Mode::Solo).block(bridge).unwrap().state,
+        team.wool().1
     );
 
-    move_player(&mut app, second, DVec3::new(0.0, 49.0, 0.0));
+    move_player(&mut app, second, DVec3::new(0.0, 44.0, 0.0));
     app.update();
+    assert!(matches!(player(&app, second).life, Life::Respawning(_)));
+    tick(&mut app, RESPAWN_DELAY);
     assert_eq!(
         app.world().get::<Position>(second).unwrap().0,
         DVec3::from(enemy.spawn())
     );
-    assert!(app.world().get::<Player>(second).unwrap().alive);
+    assert_eq!(player(&app, second).life, Life::Alive);
 
     let [own_bed, _] = team.bed();
-    move_player(&mut app, first, arena::center(own_bed) + DVec3::Z);
-    dig_block(&mut first_client, own_bed);
-    app.update();
-    assert!(app.world().resource::<Round>().beds[team.index()]);
-
+    move_player(&mut app, first, arena::feet(own_bed) + DVec3::Z);
+    dig_block(&mut app, &mut first_client, own_bed);
+    assert!(round(&app, Mode::Solo).teams[team.index].bed);
     let [enemy_foot, enemy_head] = enemy.bed();
-    move_player(&mut app, first, arena::center(enemy_foot) + DVec3::Z);
-    dig_block(&mut first_client, enemy_foot);
-    app.update();
-    assert!(!app.world().resource::<Round>().beds[enemy.index()]);
+    let cover = enemy_foot.get_in_direction(Direction::South);
+    let layer = app.world().resource::<Layers>().arenas[Mode::Solo.index()];
+    app.world_mut()
+        .get_mut::<ChunkLayer>(layer)
+        .unwrap()
+        .set_block(cover, BlockState::BLUE_WOOL);
+    move_player(&mut app, first, arena::feet(enemy_foot) + DVec3::Z * 2.0);
+    dig_block(&mut app, &mut first_client, enemy_foot);
+    assert!(round(&app, Mode::Solo).teams[enemy.index].bed);
+    app.world_mut()
+        .get_mut::<ChunkLayer>(layer)
+        .unwrap()
+        .set_block(cover, BlockState::AIR);
+    move_player(&mut app, first, arena::feet(enemy_foot) + DVec3::Z);
+    dig_block(&mut app, &mut first_client, enemy_foot);
+    assert!(!round(&app, Mode::Solo).teams[enemy.index].bed);
     assert_eq!(
-        layer(&mut app).block(enemy_head).unwrap().state,
+        arena_layer(&app, Mode::Solo)
+            .block(enemy_head)
+            .unwrap()
+            .state,
         BlockState::AIR
     );
 
-    let target_id = app.world().get::<EntityId>(second).unwrap().get();
-    let fight_position = DVec3::from(enemy.spawn());
-    move_player(&mut app, first, fight_position + DVec3::Z);
+    move_player(&mut app, first, DVec3::from(enemy.spawn()) + DVec3::Z);
     first_client.send(&UpdateSelectedSlotC2s { slot: 0 });
+    let target = app.world().get::<EntityId>(second).unwrap().get();
     tick(&mut app, 40);
-    for _ in 0..5 {
-        first_client.send(&PlayerInteractEntityC2s {
-            entity_id: VarInt(target_id),
-            interact: EntityInteraction::Attack,
-            sneaking: false,
-        });
-        tick(&mut app, 12);
+    for _ in 0..4 {
+        attack(&mut first_client, target);
+        tick(&mut app, 10);
     }
-    assert!(!app.world().get::<Player>(second).unwrap().alive);
+    assert_eq!(player(&app, second).life, Life::Eliminated);
     assert!(matches!(
-        app.world().resource::<Round>().phase,
+        round(&app, Mode::Solo).phase,
         Phase::Results { .. }
     ));
 
@@ -153,48 +236,124 @@ fn two_clients_play_a_round_and_start_a_rematch() {
         ItemStack::new(ItemKind::StoneSword, 1, None);
     tick(&mut app, RESET_DELAY);
     assert!(app.world().get::<CursorItem>(first).unwrap().0.is_empty());
+    assert!(app.world().get::<OpenInventory>(first).is_none());
     assert_eq!(
-        layer(&mut app).block(bridge).unwrap().state,
+        arena_layer(&app, Mode::Solo).block(bridge).unwrap().state,
         BlockState::AIR
     );
     assert_ne!(
-        layer(&mut app).block(enemy_head).unwrap().state,
+        arena_layer(&app, Mode::Solo)
+            .block(enemy_head)
+            .unwrap()
+            .state,
         BlockState::AIR
     );
     assert_eq!(
         app.world().get::<Position>(first).unwrap().0,
         DVec3::from(LOBBY)
     );
-
-    tick(&mut app, START_DELAY + 1);
-    assert!(matches!(
-        app.world().resource::<Round>().phase,
-        Phase::Playing { .. }
-    ));
-    assert_eq!(
-        app.world().get::<Inventory>(first).unwrap().slot(37).count,
-        WOOL_PER_PURCHASE
-    );
+    assert_eq!(round(&app, Mode::Solo).phase, Phase::Waiting);
 }
 
 #[test]
-fn lobby_countdown_stops_when_a_player_disconnects() {
-    let mut app = App::new();
-    testing::add_plugins(&mut app);
-    app.add_plugins(GamePlugin);
-    let (first, _) = testing::create_mock_client("First");
-    let (second, _) = testing::create_mock_client("Second");
-    app.world_mut().spawn(first);
-    let second = app.world_mut().spawn(second).id();
+fn lobby_countdown_stops_when_a_player_switches_queues_or_disconnects() {
+    let mut app = setup(true);
+    let (_, mut first_client) = connect(&mut app, "First");
+    let (second, mut second_client) = connect(&mut app, "Second");
+    queue(&mut first_client, Mode::Solo);
+    queue(&mut second_client, Mode::Solo);
     app.update();
-    assert!(matches!(
-        app.world().resource::<Round>().phase,
-        Phase::Lobby { starts_at: Some(_) }
-    ));
+    assert!(round(&app, Mode::Solo).countdown.is_some());
+    queue(&mut second_client, Mode::Doubles);
+    app.update();
+    assert!(round(&app, Mode::Solo).countdown.is_none());
+    assert_eq!(round(&app, Mode::Doubles).queue.len(), 1);
+    queue(&mut second_client, Mode::Solo);
+    app.update();
+    assert!(round(&app, Mode::Solo).countdown.is_some());
     app.world_mut().entity_mut(second).insert(Despawned);
-    tick(&mut app, START_DELAY + 1);
-    assert_eq!(
-        app.world().resource::<Round>().phase,
-        Phase::Lobby { starts_at: None }
-    );
+    app.update();
+    assert!(round(&app, Mode::Solo).countdown.is_none());
+}
+
+#[test]
+fn all_public_modes_fill_exact_rosters_and_use_separate_layers() {
+    let mut app = setup(false);
+    let mut groups = Vec::new();
+    for (mode, teams, size) in [
+        (Mode::Solo, 8, 1),
+        (Mode::Doubles, 8, 2),
+        (Mode::Threes, 4, 3),
+        (Mode::Fours, 4, 4),
+        (Mode::FourVsFour, 2, 4),
+    ] {
+        let mut group = Vec::new();
+        for i in 0..(teams * size) {
+            let (entity, mut client) = connect(&mut app, &format!("P{}_{i}", mode.index()));
+            queue(&mut client, mode);
+            group.push((entity, client));
+        }
+        groups.push((mode, teams, size, group));
+    }
+    app.update();
+    tick(&mut app, START_DELAY);
+    let layers = app.world().resource::<Layers>();
+    assert_eq!(layers.arenas.into_iter().collect::<HashSet<_>>().len(), 5);
+    for (mode, teams, size, group) in &groups {
+        let mut counts = [0; 8];
+        for (entity, _) in group {
+            let seat = player(&app, *entity).seat.unwrap();
+            assert_eq!(seat.mode, *mode);
+            counts[seat.team] += 1;
+            assert_eq!(
+                app.world().get::<EntityLayerId>(*entity).unwrap().0,
+                layers.arenas[mode.index()]
+            );
+        }
+        assert_eq!(&counts[..*teams], vec![*size; *teams].as_slice());
+        assert!(round(&app, *mode).queue.is_empty());
+    }
+}
+
+#[test]
+fn combat_checks_blocking_hurt_window_and_independent_matches() {
+    let mut app = setup(true);
+    let (first, mut attacker) = connect(&mut app, "First");
+    let (second, mut victim) = connect(&mut app, "Second");
+    let (third, mut outsider) = connect(&mut app, "Third");
+    let (_, mut fourth) = connect(&mut app, "Fourth");
+    queue(&mut attacker, Mode::Solo);
+    queue(&mut victim, Mode::Solo);
+    queue(&mut outsider, Mode::Doubles);
+    queue(&mut fourth, Mode::Doubles);
+    tick(&mut app, START_DELAY + 41);
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 0.5));
+    move_player(&mut app, second, DVec3::new(0.5, 65.0, 1.5));
+    move_player(&mut app, third, DVec3::new(0.5, 65.0, 0.5));
+
+    let entity_id = app.world().get::<EntityId>(second).unwrap().get();
+    victim.send(&PlayerInteractItemC2s {
+        hand: Hand::Off,
+        sequence: VarInt(1),
+    });
+    attack(&mut attacker, entity_id);
+    attack(&mut outsider, entity_id);
+    app.update();
+    assert_eq!(player(&app, second).health, 17.0);
+
+    victim.send(&PlayerActionC2s {
+        action: PlayerAction::ReleaseUseItem,
+        position: BlockPos::new(0, 0, 0),
+        direction: Direction::Down,
+        sequence: VarInt(2),
+    });
+    attack(&mut attacker, entity_id);
+    app.update();
+    assert_eq!(player(&app, second).health, 15.0);
+    attack(&mut attacker, entity_id);
+    tick(&mut app, 9);
+    assert_eq!(player(&app, second).health, 15.0);
+    attack(&mut attacker, entity_id);
+    app.update();
+    assert_eq!(player(&app, second).health, 10.0);
 }

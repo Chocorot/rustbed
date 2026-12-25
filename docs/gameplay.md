@@ -1,14 +1,56 @@
 # Gameplay
 
-Skyforge runs one match at a time on an original arena. Amber and Violet start across a central island. The lobby floats above the arena. Late arrivals wait there until the next round. Eliminated players enter spectator mode.
+Pick a mode from the lobby guides or use a [queue command](../README.md#play).
+Once the queue has enough players, a 10-second countdown begins. Leaving before
+the match starts cancels the countdown if the queue drops below its required
+size. Each mode runs its own arena, with one live match per mode. Arrivals during
+a match can queue for the next one.
 
-Players start each life with a wooden sword and 16 team-colored wool. The base generates one coin per second when a living teammate stands near the gold block. Coins are kept on respawn and reset between rounds. Use `/shop` to see prices and `/buy wool` or `/buy sword` at your base.
+Solo and Doubles use eight-base arenas. 3s and 4s use four-base arenas. 4v4 has
+two opposing bases. All arenas have a central island and diamond side islands.
 
-| Item | Cost | Result |
+## Resources and shops
+
+- Iron and gold spawn at each active team's forge every 1 and 4 seconds.
+- Diamonds spawn on side islands every 30 seconds. Emeralds spawn at mid every
+  60 seconds. Uncollected resources accumulate up to a limit at each site.
+- Right-click the Item Shop or Team Upgrades villager at your base. Use
+  `/shop` to open the item shop or `/buy <item>` as a shortcut at the
+  corresponding shopkeeper.
+
+| Item | Cost | Shortcut |
 | --- | --- | --- |
-| Wool | 4 coins | 16 team-colored wool |
-| Sword | 8 coins | Replaces the wooden sword with a stone sword for the current life |
+| 16 team wool | 4 iron | `/buy wool` |
+| 16 hardened clay | 12 iron | `/buy clay` |
+| 16 oak planks | 4 gold | `/buy wood` |
+| 4 obsidian | 4 emeralds | `/buy obsidian` |
+| Stone sword | 10 iron | `/buy stone_sword` |
+| Iron sword | 7 gold | `/buy iron_sword` |
+| Shears | 20 iron | `/buy shears` |
+| Wooden pickaxe | 10 iron | `/buy pickaxe` |
+| Diamond pickaxe | 12 gold | `/buy diamond_pickaxe` |
+| Iron Forge | 2 diamonds | `/buy forge` |
+| Sharpened Swords | 4 diamonds | `/buy sharpness` |
 
-The arena floor and island structures are permanent. Players can mine either team's placed wool. Enemies can destroy either half of a bed to remove it. A fall into the void counts as defeat. Disconnecting forfeits the current round.
+Iron Forge doubles the team's iron and gold production. Sharpened Swords adds
+damage to the team's sword hits. Both upgrades last for the match.
 
-The first version has simplified melee and an immediate respawn while the player's bed survives. There is no fall damage on the islands. The last surviving team wins. If both teams are eliminated together or 25 minutes pass with both teams alive, the round is a draw. After the results display, the server clears placed blocks and restores both beds for the next match.
+## Combat and results
+
+Start each life with a wooden sword. There is no attack charge. After taking a
+hit, a player has a half-second damage window in which only the extra damage
+from a stronger hit applies. Sprint hits increase knockback. Right-click with
+a sword to block on 1.8. On modern clients, use the offhand shield while
+holding a sword. Blocking reduces damage with 1.8-style sword-blocking rules.
+
+Arena structures are permanent. Players can mine placed blocks and destroy
+either half of an enemy bed. Falling far enough causes fall damage and falling
+into the void is lethal. Dying with an intact bed starts a five-second respawn.
+Dying after bed loss is a final death. A respawn already earned before the bed
+break still completes. Disconnecting or using `/lobby` forfeits the match.
+
+The scoreboard shows each team's bed state and time remaining. The last
+surviving team wins. A round ends in a draw if every team is eliminated or
+25 minutes elapse with more than one team alive. After results, the arena
+restores its beds, removes placed blocks and drops, and sends everyone back to
+the lobby to pick a mode.
