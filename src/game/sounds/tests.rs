@@ -46,10 +46,8 @@ fn players_hear_what_happens_but_nothing_twice() {
     move_player(&mut app, first, arena::feet(enemy.bed.foot) + DVec3::Z);
     dig_block(&mut app, &mut client, enemy.bed.foot);
     assert_eq!(heard(&mut client), ["entity.ender_dragon.growl"]);
-    assert_eq!(
-        heard(&mut other),
-        ["event 2001", "entity.ender_dragon.growl"]
-    );
+    // The team that lost it hears something worse.
+    assert_eq!(heard(&mut other), ["event 2001", "entity.wither.spawn"]);
 
     move_player(&mut app, first, arena::feet(base.shop));
     command(&mut client, "buy wool");
@@ -57,7 +55,7 @@ fn players_hear_what_happens_but_nothing_twice() {
     give(&mut app, first, 9, ItemKind::IronIngot, 4);
     command(&mut client, "buy wool");
     app.update();
-    let sounds = ["entity.villager.no", "entity.experience_orb.pickup"];
+    let sounds = ["entity.villager.no", "block.note_block.pling"];
     assert_eq!(heard(&mut client), sounds);
 
     let drop = PlayerActionC2s {
@@ -96,6 +94,8 @@ fn a_match_starts_and_ends_with_a_sound() {
 
     command(&mut second, "lobby");
     tick(&mut app, 3);
-    assert_eq!(heard(&mut first), ["entity.player.levelup"]);
-    assert_eq!(heard(&mut second), [""; 0]);
+    // The end of the match, and the new level that winning it brought.
+    assert_eq!(heard(&mut first), ["entity.player.levelup"; 2]);
+    // Only their own way back to the lobby.
+    assert_eq!(heard(&mut second), ["entity.enderman.teleport"]);
 }

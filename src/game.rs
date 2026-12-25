@@ -9,23 +9,30 @@ pub mod chat;
 pub mod chests;
 pub mod combat;
 pub mod commands;
+pub mod dragons;
 pub mod drops;
 pub mod effects;
 pub mod events;
+pub mod format;
 pub mod generators;
 pub mod hologram;
 pub mod items;
+pub mod leaderboard;
 pub mod matches;
 pub mod npc;
 pub mod physics;
 pub mod player;
 pub mod projectiles;
 pub mod queue;
+pub mod records;
 pub mod shop;
 pub mod signals;
 pub mod sounds;
 pub mod stats;
+pub mod tab;
+pub mod teams;
 pub mod timer;
+pub mod titles;
 pub mod ui;
 pub mod upgrades;
 
@@ -52,6 +59,17 @@ pub enum GameSet {
     Lifecycle,
     /// Shows and sounds what happened.
     Present,
+}
+
+/// The parts of `GameSet::Present`, in order.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LookSet {
+    /// Counts what happened and puts it into profiles.
+    Count,
+    /// Spawns characters and floating text, and decides what to show.
+    Build,
+    /// Sends each client what it sees and hears.
+    Show,
 }
 
 /// Whether two players are enough for a match.
@@ -85,6 +103,12 @@ impl Plugin for GamePlugin {
                 )
                     .chain(),
             )
+            .configure_sets(
+                Update,
+                (LookSet::Count, LookSet::Build, LookSet::Show)
+                    .chain()
+                    .in_set(GameSet::Present),
+            )
             .add_systems(Startup, setup_lobby)
             // The one list of features. Commands appear in the order in which
             // their plugins are added: `/shop` and `/buy` before `/play` and
@@ -114,6 +138,12 @@ impl Plugin for GamePlugin {
                 stats::plugin,
                 chat::plugin,
                 sounds::plugin,
+                records::plugin,
+                titles::plugin,
+                tab::plugin,
+                teams::plugin,
+                leaderboard::plugin,
+                dragons::plugin,
             ));
     }
 }

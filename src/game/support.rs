@@ -317,3 +317,91 @@ pub fn record<T: Event + Clone>(app: &mut App) {
 pub fn recorded<T: Event + Clone>(app: &App) -> &[T] {
     &app.world().resource::<Recorded<T>>().0
 }
+
+/// A data folder of its own, removed when dropped.
+pub struct Folder(pub std::path::PathBuf);
+
+impl Folder {
+    pub fn new(name: &str) -> Self {
+        let folder = format!("rustbed-{name}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A game that keeps its files in a folder, as a hosted server does.
+pub fn hosted(folder: &Folder) -> App {
+    let mut app = setup(true);
+    app.insert_resource(crate::server::DataDir::new(folder.0.clone()));
+    app.insert_resource(crate::server::Saver::start().unwrap());
+    app
+}
+
+/// Ticks until something that another thread does has happened.
+#[track_caller]
+pub fn tick_until(app: &mut App, what: impl Fn(&App) -> bool) {
+    for _ in 0..2000 {
+        app.update();
+        if what(app) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("it never happened");
+}
+
+/// The chat messages a client got since the last call.
+pub fn said(client: &mut MockClientHelper) -> Vec<String> {
+    use valence::protocol::packets::play::GameMessageS2c;
+    let frames = client.collect_received().0;
+    client.clear_received();
+    frames
+        .iter()
+        .filter(|frame| frame.id == GameMessageS2c::ID)
+        .map(|frame| frame.decode::<GameMessageS2c>().unwrap())
+        .filter(|packet| !packet.overlay)
+        .map(|packet| packet.chat.to_legacy_lossy())
+        .collect()
+}
+
+pub fn chat(client: &mut MockClientHelper, message: &str) {
+    client.send(&valence::protocol::packets::play::ChatMessageC2s {
+        message: Bounded(message),
+        timestamp: 0,
+        salt: 0,
+        signature: None,
+        message_count: VarInt(0),
+        acknowledgement: FixedBitSet([0; 3]),
+    });
+}
+
+/// Forgets everything that clients have been sent.
+pub fn hush<'a>(clients: impl IntoIterator<Item = &'a mut MockClientHelper>) {
+    for client in clients {
+        client.collect_received();
+        client.clear_received();
+    }
+}
+
+/// Puts a player below the island, to die.
+pub fn drop_into_void(app: &mut App, entity: Entity) {
+    move_player(app, entity, DVec3::new(0.0, -20.0, 0.0));
+}
+
+/// Moves the steps of the timeline to the given ticks of a match.
+pub fn timeline(app: &mut App, steps: &[(crate::config::TimelineStep, i64)]) {
+    let mut gameplay = app.world_mut().resource_mut::<Gameplay>();
+    for entry in &mut gameplay.timeline.events {
+        if let Some((_, seconds)) = steps.iter().find(|(step, _)| *step == entry.step) {
+            entry.at_seconds = *seconds;
+        }
+    }
+}

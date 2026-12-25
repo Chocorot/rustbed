@@ -201,7 +201,8 @@ fn team(protocol: i32, body: &mut Body) -> Result<String> {
             let flags = body.u8()?;
             let visibility = body.string()?;
             if protocol >= V1_9 {
-                ensure!(body.string()? == "never", "collision");
+                let collision = body.string()?;
+                ensure!(matches!(&*collision, "never" | "always"), "collision");
             }
             let color = body.i8()?;
             format!("{title} '{prefix}' '{suffix}' {flags} {visibility} {color}")
@@ -212,17 +213,18 @@ fn team(protocol: i32, body: &mut Body) -> Result<String> {
                 prefix = styled(protocol, body)?;
                 suffix = styled(protocol, body)?;
                 visibility = body.var()?.to_string();
-                ensure!(body.var()? == 1, "collision");
+                ensure!(body.var()? <= 1, "collision");
                 color = if body.bool()? { body.var()? } else { -1 };
                 flags = body.u8()?;
             } else {
                 flags = body.u8()?;
                 if protocol >= V1_21_5 {
                     visibility = body.var()?.to_string();
-                    ensure!(body.var()? == 1, "collision");
+                    ensure!(body.var()? <= 1, "collision");
                 } else {
                     visibility = body.string()?;
-                    ensure!(body.string()? == "never", "collision");
+                    let collision = body.string()?;
+                    ensure!(matches!(&*collision, "never" | "always"), "collision");
                 }
                 color = body.var()?;
                 prefix = styled(protocol, body)?;

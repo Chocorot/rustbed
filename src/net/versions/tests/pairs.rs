@@ -3,6 +3,9 @@
 
 use valence::entity::EntityId;
 
+use crate::game::matches::Match;
+use crate::game::player::Player;
+
 use super::*;
 
 const OLD: i32 = 47;
@@ -17,8 +20,10 @@ struct Peep {
     old: Option<Old>,
     entity: Entity,
     position: [f64; 3],
-    /// Players in the tab list, by name.
-    listed: BTreeSet<String>,
+    /// The tab entries it holds: name, whether listed, and what is shown.
+    tab: HashMap<Uuid, (String, bool, String)>,
+    /// The teams it holds, with their members.
+    teams: HashMap<String, BTreeSet<String>>,
     /// The players this client draws, by number.
     bodies: HashMap<i32, [f64; 3]>,
     /// Everything about players, for the message of a failure.
@@ -30,7 +35,15 @@ struct Old {
     stream: TcpStream,
     decoder: PacketDecoder,
     encoder: PacketEncoder,
-    names: HashMap<Uuid, String>,
+}
+
+/// What a packet is about, for those whose body a `Peep` reads itself.
+#[derive(Clone, Copy)]
+enum About {
+    Tab,
+    TabRemove,
+    Spawn,
+    Other,
 }
 
 fn poll(stream: &mut TcpStream, decoder: &mut PacketDecoder) -> Result<()> {
@@ -58,7 +71,6 @@ impl Old {
             stream,
             decoder: PacketDecoder::new(),
             encoder: PacketEncoder::new(),
-            names: HashMap::new(),
         };
         let port = server.address.port();
         old.send(0, |out| {
@@ -112,12 +124,7 @@ impl Old {
                 vec![format!("position {x} {y} {z} 0 0 flags {} #0", body.u8()?)]
             }
             0x0c => {
-                let (id, uuid) = (body.var()?, body.get::<Uuid>()?);
-                // The real client crashes without a tab entry.
-                ensure!(
-                    self.names.contains_key(&uuid),
-                    "spawn of an unlisted player"
-                );
+                let (id, _) = (body.var()?, body.get::<Uuid>()?);
                 let [x, y, z] = fixed(body)?;
                 vec![format!("spawn {id} player {x} {y} {z}")]
             }
@@ -132,30 +139,24 @@ impl Old {
                     .collect::<Result<_>>()?;
                 vec![format!("destroy {ids:?}")]
             }
-            0x38 => {
-                let action = body.var()?;
-                let mut lines = Vec::new();
-                for _ in 0..body.count()? {
-                    let uuid = body.get::<Uuid>()?;
-                    match action {
-                        0 => {
-                            let name = body.string()?;
-                            ensure!(body.count()? == 0, "offline players have no skin");
-                            let (mode, ping) = (body.var()?, body.var()?);
-                            ensure!(!body.bool()?, "display name");
-                            lines.push(format!("listed {name} {mode} {ping}"));
-                            self.names.insert(uuid, name);
-                        }
-                        1 | 2 => {
-                            body.var()?;
-                        }
-                        4 => {
-                            self.names.remove(&uuid);
-                        }
-                        other => bail!("player list action {other}"),
+            0x3e => {
+                let name = body.string()?;
+                let mode = body.i8()?;
+                if matches!(mode, 0 | 2) {
+                    for _ in 0..3 {
+                        body.string()?;
+                    }
+                    body.u8()?; // Flags.
+                    body.string()?; // Visibility.
+                    body.i8()?; // Color.
+                }
+                let mut members = Vec::new();
+                if matches!(mode, 0 | 3 | 4) {
+                    for _ in 0..body.count()? {
+                        members.push(body.string()?);
                     }
                 }
-                lines
+                vec![format!("team {name} {mode} {members:?}")]
             }
             _ => Vec::new(),
         })
@@ -199,7 +200,8 @@ impl Peep {
             old,
             entity,
             position: [0.0; 3],
-            listed: BTreeSet::new(),
+            tab: HashMap::new(),
+            teams: HashMap::new(),
             bodies: HashMap::new(),
             log: Vec::new(),
         })
@@ -261,14 +263,7 @@ impl Peep {
                 }
                 self.report()?;
             }
-            "listed" => {
-                for entry in line.split("; ") {
-                    let name = entry.split(' ').nth(1).unwrap_or_default();
-                    if !name.is_empty() {
-                        self.listed.insert(name.into());
-                    }
-                }
-            }
+            "team" => self.team(line)?,
             "spawn" if line.contains(" player ") => {
                 let found: Vec<f64> = numbers(rest);
                 self.bodies
@@ -301,21 +296,150 @@ impl Peep {
         Ok(())
     }
 
+    /// Keeps the teams as a client does, and fails where one would.
+    fn team(&mut self, line: &str) -> Result<()> {
+        let mut words = line.split(' ').skip(1);
+        let name = words.next().context("team name")?.to_owned();
+        let mode = words.next().context("team mode")?;
+        let members = line.rfind('[').map_or("", |at| &line[at..]);
+        let members = members.split('"').skip(1).step_by(2).map(str::to_owned);
+        let known = self.teams.contains_key(&name);
+        ensure!(known != (mode == "0"), "{}: {line}", self.name);
+        match mode {
+            "0" | "3" => {
+                let members: Vec<String> = members.collect();
+                for team in self.teams.values_mut() {
+                    team.retain(|member| !members.contains(member));
+                }
+                self.teams.entry(name).or_default().extend(members);
+            }
+            "1" => {
+                self.teams.remove(&name);
+            }
+            "4" => {
+                let team = self.teams.get_mut(&name).context("no team")?;
+                for member in members {
+                    ensure!(team.remove(&member), "{member} is not in {name}");
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The tab entries, as the release of this client writes them.
+    fn entries(&mut self, body: &mut Body) -> Result<()> {
+        let protocol = self.protocol;
+        if protocol < V1_19_3 {
+            let action = body.var()?;
+            for _ in 0..body.count()? {
+                let uuid = body.get::<Uuid>()?;
+                match action {
+                    0 => {
+                        let name = body.string()?;
+                        ensure!(body.count()? == 0, "offline players have no skin");
+                        body.var()?;
+                        body.var()?;
+                        let mut shown = String::new();
+                        if body.bool()? {
+                            shown = body.string()?;
+                        }
+                        if protocol >= V1_19 {
+                            body.bool()?; // Chat key.
+                        }
+                        self.tab.insert(uuid, (name, true, shown));
+                    }
+                    1 | 2 => {
+                        body.var()?;
+                    }
+                    3 => {
+                        if body.bool()? {
+                            let shown = body.string()?;
+                            self.tab.get_mut(&uuid).context("unknown entry")?.2 = shown;
+                        }
+                    }
+                    4 => {
+                        self.tab.remove(&uuid);
+                    }
+                    other => bail!("player list action {other}"),
+                }
+            }
+            return Ok(());
+        }
+        let actions = body.u8()?;
+        let peer = self.new.as_ref().context("a new release")?;
+        for _ in 0..body.count()? {
+            let uuid = body.get::<Uuid>()?;
+            if actions & 1 != 0 {
+                let name = body.string()?;
+                ensure!(body.count()? == 0, "offline players have no skin");
+                self.tab.insert(uuid, (name, false, String::new()));
+            }
+            let entry = self.tab.get_mut(&uuid).context("unknown entry")?;
+            if actions & 2 != 0 {
+                body.bool()?;
+            }
+            if actions & 4 != 0 {
+                body.var()?;
+            }
+            if actions & 8 != 0 {
+                entry.1 = body.bool()?;
+            }
+            if actions & 16 != 0 {
+                body.var()?;
+            }
+            if actions & 32 != 0 && body.bool()? {
+                entry.2 = peer.text(body)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Handles what has arrived.
     fn update(&mut self) -> Result<()> {
-        let mut lines = Vec::new();
+        let mut arrived = Vec::new();
         if let Some(old) = &mut self.old {
             poll(&mut old.stream, &mut old.decoder)?;
             while let Some(packet) = old.decoder.try_next_packet()? {
-                lines.extend(old.describe(packet.id, &mut Body(&packet.body))?);
+                let about = match packet.id {
+                    0x38 => About::Tab,
+                    0x0c => About::Spawn,
+                    _ => About::Other,
+                };
+                let lines = old.describe(packet.id, &mut Body(&packet.body))?;
+                let line = lines.concat();
+                arrived.push((about, packet.body.to_vec(), line));
             }
         } else if let Some(peer) = &mut self.new {
             poll(&mut peer.stream, &mut peer.decoder)?;
             while let Some(packet) = peer.decoder.try_next_packet()? {
-                lines.push(peer.read(packet.id, &packet.body)?.1);
+                let (kind, line) = peer.read(packet.id, &packet.body)?;
+                let about = match kind {
+                    Out::PlayerInfo => About::Tab,
+                    Out::PlayerRemove => About::TabRemove,
+                    _ if line.starts_with("spawn ") && line.contains(" player ") => About::Spawn,
+                    _ => About::Other,
+                };
+                arrived.push((about, packet.body.to_vec(), line));
             }
         }
-        for line in lines {
+        for (about, data, line) in arrived {
+            let mut body = Body(&data);
+            match about {
+                About::Tab => self.entries(&mut body)?,
+                About::TabRemove => {
+                    for _ in 0..body.count()? {
+                        self.tab.remove(&body.get::<Uuid>()?);
+                    }
+                }
+                // The real client crashes without a tab entry.
+                About::Spawn => {
+                    body.var()?;
+                    let uuid = body.get::<Uuid>()?;
+                    ensure!(self.tab.contains_key(&uuid), "spawn without a tab entry");
+                }
+                About::Other => {}
+            }
             self.see(&line)?;
         }
         Ok(())
@@ -363,9 +487,34 @@ fn check(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> 
             real.distance(own) < 0.1,
             problem(format!("the game has it at {real}, it is at {own}"))
         );
+        let entry = viewer
+            .tab
+            .values()
+            .find(|(name, listed, _)| *listed && *name == other.name);
+        let Some((_, _, shown)) = entry else {
+            return Err(problem("not listed".into()));
+        };
         ensure!(
-            viewer.listed.contains(&other.name),
-            problem("not listed".into())
+            shown.contains(&other.name),
+            problem(format!("listed as {shown}"))
+        );
+        let player = world.get::<Player>(other.entity).context("gone")?;
+        let color = player.match_id.and_then(|id| {
+            let game = world.get::<Match>(id)?;
+            Some(game.base(player.team?).color.name())
+        });
+        let team = viewer
+            .teams
+            .iter()
+            .find(|(_, members)| members.contains(&other.name))
+            .map(|(team, _)| team.as_str());
+        let right = match (team, color) {
+            (Some(team), Some(color)) => team.ends_with(color),
+            (team, color) => team.is_none() && color.is_none(),
+        };
+        ensure!(
+            right,
+            problem(format!("in team {team:?}, not of color {color:?}"))
         );
         let Some(body) = viewer.bodies.get(&id) else {
             return Err(problem("no body".into()));
@@ -404,7 +553,17 @@ fn play_match(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result
         walk(server, pair, delay).context("walking after a death")?;
     }
     pair[0].command("lobby")?;
-    run(server, pair, 140, delay)?;
+    run(server, pair, 40, delay)?;
+    // One is back and the other still sees the results: neither lists the other.
+    for index in 0..2 {
+        let other = &pair[1 - index].name;
+        let listed = pair[index]
+            .tab
+            .values()
+            .any(|(name, listed, _)| *listed && name == other);
+        ensure!(!listed, "{other} is still listed in another world");
+    }
+    run(server, pair, 100, delay)?;
     check(server, pair, delay).context("back in the lobby")?;
     walk(server, pair, delay).context("walking in the lobby again")
 }
