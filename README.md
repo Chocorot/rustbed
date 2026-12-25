@@ -61,6 +61,11 @@ at the top of `src/net/clicks.rs`. Login differs too: releases 1.19 to 1.19.2 si
 and 26.4 replaced the older RSA encryption with a new key exchange
 (`secure.rs`).
 
+Signs, heads, banners and beds carry data that each release reads differently
+(`block_entities.rs`). From 1.21, enchanted items show their enchantments as
+lore with a glint: true enchantments need a registry that Rustbed does not send,
+so those clients do not foresee the speed of an Efficiency tool.
+
 By default the server listens on `127.0.0.1`, which only this computer can
 reach, and lets players in by name without checking accounts. On any other
 address it verifies Minecraft accounts with Mojang's session service. From
@@ -82,7 +87,9 @@ For releases newer than the ones above.
      PicoLimbo folder with the registries and tags. Reuse the previous one only
      if they did not change; if they did, you need a PicoLimbo revision that has
      the new ones.
-   - If the bed's block entity number changed, add it to `BED_ENTITY`.
+   - If the bed's block entity number changed, add it to `BED_ENTITY`, and
+     check the other numbers in `type_id` of
+     `src/net/versions/block_entities.rs`.
 3. Run the generator. In `tables.rs`, a new `-1` in the packet lists can mean
    that a packet was renamed; add the new name to `CLIENTBOUND` or
    `SERVERBOUND` and run it again.

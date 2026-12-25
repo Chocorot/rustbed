@@ -301,6 +301,12 @@ impl Entities {
         Ok(())
     }
 
+    /// Starts the wait anew, so that no earlier removal cuts it short.
+    fn hide_later(&mut self, uuid: Uuid) {
+        self.hiding.retain(|(_, waiting)| *waiting != uuid);
+        self.hiding.push((Instant::now() + self.skin_time, uuid));
+    }
+
     /// Takes hidden entries off the list once their skins had time to load.
     pub fn flush(&mut self, encoder: &mut PacketEncoder) -> Result<()> {
         if self.hiding.is_empty() {
@@ -329,7 +335,7 @@ impl Entities {
         let uuid = p.player_uuid;
         if let Some(listing) = self.listings.get(&uuid).filter(|listing| !listing.listed) {
             add_entry(table, uuid, listing, encoder)?;
-            self.hiding.push((Instant::now() + self.skin_time, uuid));
+            self.hide_later(uuid);
         }
         if table.protocol >= V1_20_2 {
             let entity = EntitySpawnS2c {
@@ -465,7 +471,7 @@ impl Entities {
             match (was, listing.listed) {
                 (true, true) => shown.push(entry.clone()),
                 (false, true) => add_entry(table, uuid, listing, encoder)?,
-                (true, false) => self.hiding.push((Instant::now() + self.skin_time, uuid)),
+                (true, false) => self.hide_later(uuid),
                 (false, false) => {}
             }
         }
@@ -1322,6 +1328,37 @@ mod tests {
         let list = table.clientbound(Out::PlayerInfo).unwrap();
         let spawned = table.clientbound(Out::SpawnPlayer).unwrap();
         assert_eq!(ids, [list, spawned, list]);
+    }
+
+    #[test]
+    fn a_hidden_player_who_comes_back_gets_the_whole_wait_again() {
+        let mut entities = Entities::new(Table::find(V1_9).unwrap());
+        let mut encoder = PacketEncoder::new();
+        let uuid = Uuid::from_u128(9);
+        let entry = player_list_s2c::PlayerListEntry {
+            player_uuid: uuid,
+            username: "Shop",
+            ..Default::default()
+        };
+        let list = PlayerListS2c {
+            actions: player_list_s2c::PlayerListActions::new()
+                .with_add_player(true)
+                .with_update_listed(true),
+            entries: vec![entry].into(),
+        };
+        entities.list(list, &mut encoder).unwrap();
+        for _ in 0..2 {
+            let spawn = PlayerSpawnS2c {
+                entity_id: VarInt(5),
+                player_uuid: uuid,
+                position: DVec3::ZERO,
+                yaw: ByteAngle(0),
+                pitch: ByteAngle(0),
+            };
+            entities.player(spawn, &mut encoder).unwrap();
+        }
+        // An older removal would take the entry away before the skin loaded.
+        assert_eq!(entities.hiding.len(), 1);
     }
 
     #[test]

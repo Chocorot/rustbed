@@ -49,6 +49,7 @@ use super::{items, world};
 use crate::arena::{Mode, LOBBY};
 use crate::game::GamePlugin;
 
+mod checked;
 mod extra;
 mod pairs;
 
