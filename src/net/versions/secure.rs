@@ -17,6 +17,7 @@ use super::super::{
 use super::table::Table;
 
 const SERVER_NAME: &str = "server";
+const WRITE_LIMIT: usize = 8 * 1024;
 const SPKI_PREFIX: [u8; 12] = [
     0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00,
 ];
@@ -82,6 +83,9 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for Writer<W> {
         let Some(cipher) = &self.cipher else {
             return Pin::new(&mut self.inner).poll_write(cx, bytes);
         };
+        // TCP often accepts only part of a world's worth of chunks. Encrypting all
+        // that is left on every attempt stalls the join, so offer a little at a time.
+        let bytes = &bytes[..bytes.len().min(WRITE_LIMIT)];
         let mut next = cipher.clone();
         let mut ciphertext = bytes.to_vec();
         encrypt(&mut next, &mut ciphertext);
@@ -342,5 +346,14 @@ mod tests {
         reader.read_exact(&mut received).await.unwrap();
         task.await.unwrap();
         assert_eq!(received, message);
+    }
+
+    #[tokio::test]
+    async fn encryption_takes_large_writes_in_pieces() {
+        let (near, _far) = tokio::io::duplex(4 * WRITE_LIMIT);
+        let mut writer = Writer::new(near);
+        writer.cipher = Some(Encryptor::new(&[3; 16].into(), &[9; 16].into()));
+        let written = writer.write(&vec![0; 3 * WRITE_LIMIT]).await.unwrap();
+        assert_eq!(written, WRITE_LIMIT);
     }
 }
