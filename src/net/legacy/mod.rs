@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use anyhow::{ensure, Result};
 use valence::client::ReceivedPacket;
 use valence::prelude::*;
@@ -21,7 +23,8 @@ use super::{received, write};
 
 #[derive(Default)]
 pub(super) struct Play {
-    teleport: Option<(VarInt, DVec3)>,
+    /// Teleports that the client has not answered yet, oldest first.
+    teleports: VecDeque<(VarInt, DVec3)>,
     position: DVec3,
     keepalive: Option<u64>,
     sneaking: bool,
@@ -241,11 +244,17 @@ impl Play {
 
     fn moving(&mut self, position: DVec3, packets: &mut Vec<ReceivedPacket>) -> Result<()> {
         ensure!(position.is_finite(), "invalid player position");
-        if let Some((teleport_id, expected)) = self.teleport {
-            if expected.distance_squared(position) <= 0.0625 {
-                self.teleport = None;
-                packets.push(received(&TeleportConfirmC2s { teleport_id })?);
-            }
+        // The client answers a teleport with its new position. Valence wants all
+        // confirmations in order, so an answer also counts for the ones before.
+        let answered = self
+            .teleports
+            .iter()
+            .position(|(_, expected)| expected.distance_squared(position) <= 0.0625);
+        for (teleport_id, _) in self
+            .teleports
+            .drain(..answered.map_or(0, |index| index + 1))
+        {
+            packets.push(received(&TeleportConfirmC2s { teleport_id })?);
         }
         self.position = position;
         Ok(())
@@ -281,16 +290,17 @@ impl Play {
             PlayerPositionLookS2c::ID => {
                 let packet = frame.decode::<PlayerPositionLookS2c>()?;
                 let mut expected = packet.position;
+                let from = self.teleports.back().map_or(self.position, |last| last.1);
                 if packet.flags.x() {
-                    expected.x += self.position.x;
+                    expected.x += from.x;
                 }
                 if packet.flags.y() {
-                    expected.y += self.position.y;
+                    expected.y += from.y;
                 }
                 if packet.flags.z() {
-                    expected.z += self.position.z;
+                    expected.z += from.z;
                 }
-                self.teleport = Some((packet.teleport_id, expected));
+                self.teleports.push_back((packet.teleport_id, expected));
                 write(encoder, 0x08, |out| {
                     packet.position.encode(&mut *out)?;
                     packet.yaw.encode(&mut *out)?;
@@ -455,7 +465,8 @@ mod tests {
         let mut play = Play::default();
         let mut encoder = PacketEncoder::new();
         let position = DVec3::new(-3.5, 65.0, 4.5);
-        play.teleport = Some((VarInt(12), position));
+        // A respawn follows the first one, and the client may skip its answer.
+        play.teleports = [(VarInt(11), position + DVec3::Y), (VarInt(12), position)].into();
         let mut body = Vec::new();
         position.encode(&mut body).unwrap();
         true.encode(&mut body).unwrap();
@@ -470,16 +481,18 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(packets.len(), 2);
-        assert_eq!(packets[0].id, TeleportConfirmC2s::ID);
-        assert_eq!(
-            TeleportConfirmC2s::decode(&mut packets[0].body.as_ref())
-                .unwrap()
-                .teleport_id,
-            VarInt(12)
-        );
-        assert_eq!(packets[1].id, PositionAndOnGroundC2s::ID);
-        assert!(play.teleport.is_none());
+        assert_eq!(packets.len(), 3);
+        for (packet, id) in packets.iter().zip([11, 12]) {
+            assert_eq!(packet.id, TeleportConfirmC2s::ID);
+            assert_eq!(
+                TeleportConfirmC2s::decode(&mut packet.body.as_ref())
+                    .unwrap()
+                    .teleport_id,
+                VarInt(id)
+            );
+        }
+        assert_eq!(packets[2].id, PositionAndOnGroundC2s::ID);
+        assert!(play.teleports.is_empty());
     }
 
     #[test]
