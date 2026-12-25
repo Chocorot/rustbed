@@ -94,8 +94,8 @@ The lobby is a map too, in `maps/lobby/`. It has these signs:
 | --- | --- | --- |
 | `[lobby]` | | Where players arrive (required) |
 | `[play]` | `solo`, `doubles`, `3v3v3v3`, `4v4v4v4` or `4v4` | A guide for that mode |
-| `[stats]` | | Where a player's numbers can be shown (not used yet) |
-| `[board]` | | Where a leaderboard can be shown (not used yet) |
+| `[stats]` | | Where players see their own numbers |
+| `[board]` | | A leaderboard. Three of them: wins, final kills, level |
 
 A changed lobby applies after a restart.
 

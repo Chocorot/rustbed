@@ -279,7 +279,7 @@ pub fn lobby() -> Lobby {
     let mut blocks = Blocks::default();
     island(&mut blocks, 0, 0, 13, BlockState::STONE_BRICKS);
     let guides = Mode::ALL.map(|mode| {
-        let pos = BlockPos::new((mode.index() as i32 - 2) * 4, FLOOR + 1, 0);
+        let pos = BlockPos::new((mode.index() as i32 - 2) * 4, FLOOR + 1, -3);
         (mode, pos, 0.0)
     });
     Lobby {
@@ -287,8 +287,8 @@ pub fn lobby() -> Lobby {
         yaw: 0.0,
         void_height: VOID_HEIGHT,
         guides: guides.to_vec(),
-        stats: Vec::new(),
-        boards: Vec::new(),
+        stats: vec![BlockPos::new(4, FLOOR + 1, 4)],
+        boards: [-8, 0, 8].map(|x| BlockPos::new(x, FLOOR + 1, -8)).to_vec(),
         blocks,
         block_entities: Default::default(),
         chunks: Chunks::default(),

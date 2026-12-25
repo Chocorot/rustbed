@@ -32,13 +32,19 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `effects` | `ApplyEffect`, and the potion effects each player has |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
-| `ui`, `chat`, `sounds` | Sidebar and action bar; chat lines; sounds |
+| `ui`, `titles` | Sidebar and action bar (`ShowActionBar`); titles (`ShowTitle`) |
+| `tab`, `teams` | Tab list; name colors, health under names |
+| `chat`, `sounds` | Chat, routing and announcements; sounds, particles, fireworks |
 | `npc` | Lobby guides and shop keepers |
 | `map_menu` | Map chooser, map vote, leave item |
+| `hologram`, `leaderboard` | Floating text; the lobby boards |
+| `dragons` | Sudden death dragons and their boss bar |
+| `format` | Color codes, cleaning of names and text, clock and date |
 | `commands` | The command registry |
-| `stats` | `Profile`, kept per player |
+| `stats` | `Profile`, kept per player; `/stats`, `/title`, `/forget` |
+| `records` | `MatchLog` of each match, one line per finished match, `/report` |
 | `timer` | `Timer`, a deadline in ticks |
-| `projectiles`, `chests`, `hologram` | Empty plugins, to be filled |
+| `projectiles`, `chests` | Empty plugins, to be filled |
 
 Each module has a `plugin` function. `GamePlugin` adds them all in one list.
 
@@ -53,7 +59,10 @@ Systems in `Update` go into one of the `GameSet`s, which run in this order.
 | `Simulate` | Generators, items, falls, timeline |
 | `Damage` | `combat` applies every `Hurt` |
 | `Lifecycle` | Arrivals and respawns (`player::LifeSystems`), then match phases |
-| `Present` | Sidebar, chat, sounds, keepers |
+| `Present` | Counting, then everything that players see and hear |
+
+`Present` runs in three steps, `LookSet`: `Count` (match log, profiles), `Build`
+(characters, holograms, what to show) and `Show` (packets to clients).
 
 Systems of one set run in any order unless you say `.before` or `.after`.
 Placing and digging run in `EventLoopUpdate`, once for each packet, before
@@ -87,6 +96,33 @@ change `Player::health` to damage someone. Spawn protection, the hurt window,
 void credit, the health packet and death follow from it (`Cause::Void` ignores
 protection). `player::die` is the only way to die.
 
+## Showing things
+
+- `titles::ShowTitle::new(player, title, subtitle)`, sent as an event.
+- `ui::ShowActionBar { player, priority, text, ticks }`: a lower `Priority`
+  does not replace a higher one that still shows.
+- `hologram::spawn(commands, layer, bottom, lines)` returns an entity; change
+  its `Hologram::lines`, or `hologram::remove` it. One in a match goes with the
+  match. `hologram::personal::{show, rename, hide}` is for one client only and
+  must be sent again after a world change.
+- `hologram::generator_status` is the one place that works out a generator's
+  tier and countdown.
+- Send packets only when something changed. The release tests compare what
+  arrives exactly.
+
+### Tab list and characters
+
+- Valence's own player list is off (`manage_clients = false`); `tab` sends each
+  client the entries of its world only. A client draws no player without an
+  entry, so characters are listed with `listed: false`, which `net` turns into
+  an add and a later removal before 1.19.3. Entries are written in `Update`, so
+  they arrive before the entity.
+- `teams` mirrors the teams each client holds and sends only differences; 1.8
+  fails on removing a member from a team it is not in.
+- `npc` characters are `Player` entities without a `textures` property. A client
+  picks a default skin from the UUID, so `npc::skin_uuid` chooses it. The table
+  of the eighteen skins since 1.19.3 is not verified against a client.
+
 ## Events
 
 Read these instead of editing the code that causes them (`game/signals.rs`):
@@ -95,8 +131,8 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 `PlayerDied` (killer, assists, final kill), `PlayerRespawned`, `BedBroken`,
 `TeamEliminated`, `MatchEnded`, `Purchased`, `UpgradeBought`,
 `PurchaseRefused`, `ItemPickedUp`, `BlockPlaced`, `BlockBroken`,
-`TimelineReached`, `TrapTriggered` and `ProjectileLanded` (nothing sends these yet), `Reloaded`,
-`Stopping`.
+`TimelineReached`, `TrapTriggered` and `ProjectileLanded` (nothing sends these
+yet), `Reloaded`, `Stopping`.
 
 `PlayerRespawned` is only for coming back after a death. `PlayerLeft` covers
 `/lobby`, switching queues and disconnecting, not the return after results.
@@ -211,8 +247,12 @@ Each module's tests are in `src/game/<module>/tests.rs`. Start with
 | `give`, `item`, `move_player` | Inventory and position |
 | `place`, `dig_block`, `attack`, `click` | What a client does |
 | `record::<E>(app)`, `recorded::<E>(app)` | Keep events of a type |
-| `heard`, `corrections`, `thrown` | What a client got; thrown items |
+| `heard`, `said`, `corrections`, `thrown` | What a client got; thrown items |
+| `chat`, `hush`, `drop_into_void`, `timeline` | Say something; forget packets; die; move timeline steps |
+| `Folder`, `hosted`, `tick_until` | A data folder, a game that saves into it, waiting for its threads |
 
 A mock client never confirms a teleport, so move players with `move_player`.
 
-Run `cargo test --locked --bin rustbed <name>` for one test.
+Run `cargo test --locked --bin rustbed <name>` for one test. The tick time of
+eight full matches, with and without what players see:
+`cargo test --release --locked --bin rustbed -- --ignored --nocapture tick_time`.

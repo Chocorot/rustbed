@@ -74,7 +74,7 @@ fn every_included_map_passes_the_check_without_findings() {
         assert_eq!(fitting, 2, "{mode:?}");
     }
     let lobby = reports[0].lobby.as_ref().unwrap();
-    assert_eq!((lobby.guides.len(), lobby.boards.len()), (5, 2));
+    assert_eq!((lobby.guides.len(), lobby.boards.len()), (5, 3));
 }
 
 #[test]

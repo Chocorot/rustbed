@@ -100,3 +100,16 @@ pub(super) fn write_sound(
         pitch(tone).encode(out)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sounds_of_the_game_exist_on_the_oldest_release() {
+        for (sound, _) in crate::game::sounds::ALL {
+            let name = sound.to_ident();
+            assert!(old_name(name.as_str()).is_some(), "{name} is silent on 1.8");
+        }
+    }
+}

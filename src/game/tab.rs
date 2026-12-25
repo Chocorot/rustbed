@@ -1,0 +1,256 @@
+//! The tab list. Each client lists only the players of the world it is in: the
+//! lobby or its match. Characters that are not players are listed too, unseen,
+//! because clients draw nobody that they have no entry for.
+//!
+//! The entries are written in `Update`, so they always reach a client before
+//! the entity does, which is sent after it.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use valence::keepalive::Ping;
+use valence::player_list::PlayerList;
+use valence::prelude::bevy_ecs::query::QueryData;
+use valence::prelude::*;
+use valence::protocol::packets::play::player_list_s2c::{PlayerListActions, PlayerListEntry};
+use valence::protocol::packets::play::{PlayerListHeaderS2c, PlayerListS2c, PlayerRemoveS2c};
+use valence::protocol::WritePacket;
+
+use super::format;
+use super::matches::Match;
+use super::npc::Npc;
+use super::player::Player;
+use super::records::MatchLog;
+use super::stats::Profile;
+
+/// How often pings are refreshed, in ticks.
+const PING_TICKS: i64 = 100;
+
+#[derive(Clone, PartialEq)]
+struct Entry {
+    name: String,
+    display: Option<String>,
+    mode: GameMode,
+    ping: i32,
+    listed: bool,
+}
+
+/// What a client's tab list holds.
+#[derive(Component, Default)]
+pub struct TabList {
+    entries: HashMap<Uuid, Entry>,
+    header: (String, String),
+}
+
+impl TabList {
+    /// The names a client lists, with what it shows for them.
+    #[cfg(test)]
+    pub fn listed(&self) -> Vec<(String, String)> {
+        let mut all: Vec<_> = self
+            .entries
+            .values()
+            .filter(|entry| entry.listed)
+            .map(|e| (e.name.clone(), e.display.clone().unwrap_or_default()))
+            .collect();
+        all.sort();
+        all
+    }
+
+    /// All entries, hidden ones too.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+#[derive(QueryData)]
+struct Someone {
+    layer: &'static EntityLayerId,
+    uuid: &'static UniqueId,
+    name: &'static Username,
+    mode: &'static GameMode,
+    ping: &'static Ping,
+    player: Option<&'static Player>,
+    profile: Option<&'static Profile>,
+}
+
+fn display(who: &SomeoneItem, matches: &Query<&Match>) -> String {
+    let team = who.player.and_then(|player| {
+        let game = matches.get(player.match_id?).ok()?;
+        Some(game.base(player.team?).color)
+    });
+    let title = who
+        .profile
+        .and_then(Profile::title)
+        .map_or_else(String::new, |title| format!("{}§r ", title.shown));
+    match team {
+        Some(color) => {
+            let code = format::code(color);
+            let letter = &color.name()[..1];
+            format!("§{code}§l{letter} §r{title}§{code}{}", who.name.0)
+        }
+        None => {
+            let prefix = who
+                .profile
+                .map_or_else(String::new, |profile| profile.prefix());
+            format!("{prefix}§7{}", who.name.0)
+        }
+    }
+}
+
+fn add_lists(mut commands: Commands, clients: Query<Entity, Added<Client>>) {
+    for client in &clients {
+        commands.entity(client).insert(TabList::default());
+    }
+}
+
+/// Keeps each client's entries equal to who is in its world.
+fn entries(
+    server: Res<Server>,
+    matches: Query<&Match>,
+    people: Query<Someone, Without<Despawned>>,
+    npcs: Query<(&EntityLayerId, &UniqueId, &Npc), Without<Despawned>>,
+    mut viewers: Query<(&mut Client, &EntityLayerId, &mut TabList), Without<Despawned>>,
+) {
+    let refresh = server.current_tick() % PING_TICKS == 0;
+    // Who is in each world, worked out once for all its viewers.
+    let mut worlds: HashMap<Entity, Vec<(Uuid, Entry)>> = HashMap::new();
+    for who in &people {
+        let entry = Entry {
+            name: who.name.0.clone(),
+            display: Some(display(&who, &matches)),
+            mode: *who.mode,
+            ping: who.ping.0.max(0),
+            listed: true,
+        };
+        worlds
+            .entry(who.layer.0)
+            .or_default()
+            .push((who.uuid.0, entry));
+    }
+    for (layer, uuid, npc) in &npcs {
+        let entry = Entry {
+            name: npc.profile_name(),
+            display: None,
+            mode: GameMode::Survival,
+            ping: 0,
+            listed: false,
+        };
+        worlds.entry(layer.0).or_default().push((uuid.0, entry));
+    }
+    for (mut client, layer, mut tab) in &mut viewers {
+        let here = worlds.get(&layer.0).map_or(&[][..], Vec::as_slice);
+        let gone: Vec<Uuid> = tab
+            .entries
+            .keys()
+            .filter(|uuid| !here.iter().any(|(id, _)| id == *uuid))
+            .copied()
+            .collect();
+        if !gone.is_empty() {
+            for uuid in &gone {
+                tab.entries.remove(uuid);
+            }
+            client.write_packet(&PlayerRemoveS2c {
+                uuids: Cow::Borrowed(&gone),
+            });
+        }
+        for (uuid, entry) in here {
+            let old = tab.entries.get(uuid);
+            let same = old.is_some_and(|old| {
+                (!refresh || old.ping == entry.ping)
+                    && Entry {
+                        ping: entry.ping,
+                        ..old.clone()
+                    } == *entry
+            });
+            if same {
+                continue;
+            }
+            let actions = match old {
+                None => PlayerListActions::new()
+                    .with_add_player(true)
+                    .with_update_game_mode(true)
+                    .with_update_listed(true)
+                    .with_update_latency(true)
+                    .with_update_display_name(true),
+                Some(old) => PlayerListActions::new()
+                    .with_update_game_mode(old.mode != entry.mode)
+                    .with_update_latency(old.ping != entry.ping)
+                    .with_update_display_name(old.display != entry.display),
+            };
+            let display = entry.display.clone().map(|d| Cow::Owned(d.into_text()));
+            client.write_packet(&PlayerListS2c {
+                actions,
+                entries: Cow::Borrowed(&[PlayerListEntry {
+                    player_uuid: *uuid,
+                    username: &entry.name,
+                    properties: Cow::Borrowed(&[]),
+                    chat_data: None,
+                    listed: entry.listed,
+                    ping: entry.ping,
+                    game_mode: entry.mode,
+                    display_name: display,
+                }]),
+            });
+            tab.entries.insert(*uuid, entry.clone());
+        }
+    }
+}
+
+fn headers(
+    matches: Query<(&Match, Option<&MatchLog>)>,
+    online: Query<(), With<Client>>,
+    mut viewers: Query<(Entity, &mut Client, &Player, &mut TabList), Without<Despawned>>,
+) {
+    let online = online.iter().count();
+    for (entity, mut client, player, mut tab) in &mut viewers {
+        let game = player.match_id.and_then(|id| matches.get(id).ok());
+        let text = match game {
+            None => (
+                "§e§lRUSTBED\n§7Bed Wars".to_owned(),
+                format!("§7Players online: §a{online}"),
+            ),
+            Some((game, log)) => {
+                let header = format!(
+                    "§e§lBED WARS §r§7{} on §a{}",
+                    game.mode.name(),
+                    game.map.name
+                );
+                let footer = match log.and_then(|log| log.of(entity)) {
+                    Some(t) => format!(
+                        "§7Kills: §a{} §7Final kills: §a{} §7Beds: §a{}",
+                        t.kills, t.final_kills, t.beds
+                    ),
+                    None => format!("§7Players: §a{}", game.roster.len()),
+                };
+                (header, footer)
+            }
+        };
+        if tab.header != text {
+            client.write_packet(&PlayerListHeaderS2c {
+                header: text.0.clone().into_cow_text(),
+                footer: text.1.clone().into_cow_text(),
+            });
+            tab.header = text;
+        }
+    }
+}
+
+/// Valence would list everyone for everyone.
+fn take_over(list: Option<ResMut<PlayerList>>) {
+    if let Some(mut list) = list {
+        list.manage_clients = false;
+    }
+}
+
+pub(super) fn plugin(app: &mut App) {
+    app.add_systems(PreStartup, take_over).add_systems(
+        Update,
+        (add_lists, entries, headers)
+            .chain()
+            .in_set(super::LookSet::Show),
+    );
+}
+
+#[cfg(test)]
+mod tests;

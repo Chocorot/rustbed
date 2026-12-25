@@ -104,9 +104,31 @@ with the file, the line and what is wrong.
   speeds in blocks per second.
 - `[combat]` health, damage, reach, knockback; `[generators]` how often
   resources appear and the most that pile up; `[rounds]` respawn and result
-  times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` when a
-  match ends in a draw.
+  times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` the second
+  of a match at which generators improve, beds go, dragons come and it ends.
 - `[healing]` and `[projectiles]` are not used yet.
+
+## Player data
+
+Everything stays on this computer; the server sends none of it anywhere.
+
+| File | Holds |
+| --- | --- |
+| `data/players/<uuid>.json` | One player: last name, games, wins, losses, streaks, kills, deaths, final kills and deaths, beds, assists, damage, resources, time played, the same per mode, experience, title, daily challenges, quick buy slots |
+| `data/matches/<year>-<month>.jsonl` | One line per finished match: time, map, mode, length, players (ID, name, team, kills, final kills, deaths, beds), winner, how it ended, purchases by item, beds and eliminations, most players online, average tick time |
+| `data/bans.json`, `data/ops.json` | Names of banned players and of admins |
+| `logs/` | Who joined and left, commands and chat |
+
+- Profiles are saved when a match ends, when a player leaves and at `stop`. A
+  match cut off by `stop` counts for nobody.
+- A profile that cannot be read, or comes from a newer version, is never written
+  over.
+- `report [days]` sums up the matches of the last days (30 if not given):
+  number, average length, popular maps, modes and items, most players, win rate
+  by team color.
+- `forget <player>` (the player must be offline) deletes their profile and
+  replaces their name and ID in the match files. Ban and admin lists and logs are
+  not changed: edit or delete those yourself. Backups keep their copies.
 
 ## Port forwarding and firewall
 
@@ -123,6 +145,8 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `help` | List the commands |
 | `list` | Who is online, and the matches with their numbers |
 | `say <message>` | Tell everyone |
+| `report [days]` | What was played lately |
+| `forget <player>` | Delete a player's data |
 | `kick <player> [reason]` | Disconnect a player |
 | `ban <player> [reason]` | Disconnect and keep out. Works for players who are away |
 | `unban <player>` | Lift a ban |

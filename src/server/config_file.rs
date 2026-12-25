@@ -266,7 +266,12 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
     check_prices(file, "upgrades", &gameplay.upgrades.0, &upgrades);
     for (index, entry) in gameplay.timeline.events.iter().enumerate() {
         let key = format!("timeline.events.{index}.at_seconds");
-        file.range(&key, entry.at_seconds as f64, 0.0, MAX_TICKS / 20.0);
+        file.range(&key, entry.at_seconds as f64, 1.0, MAX_TICKS / 20.0);
+        let before = &gameplay.timeline.events[..index];
+        if before.iter().any(|other| other.step == entry.step) {
+            let key = format!("timeline.events.{index}.step");
+            file.error(&key, "is listed twice. Keep one of them.");
+        }
     }
 }
 

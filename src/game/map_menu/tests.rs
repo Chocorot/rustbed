@@ -1,6 +1,6 @@
 use super::{MapMenu, Purpose};
 use crate::game::matches::Maps;
-use crate::game::npc::Npc;
+use crate::game::npc::{Kind, Npc};
 use crate::game::support::*;
 
 /// A game with a second Solo map, called "other".
@@ -136,8 +136,8 @@ fn ask_guide(app: &mut App, player: Entity, client: &mut MockClientHelper, mode:
     let mut guides = world.query::<(&Npc, &EntityId, &Position)>();
     let (id, position) = guides
         .iter(world)
-        .find_map(|(npc, id, position)| match npc {
-            Npc::Queue(found) if *found == mode => Some((id.get(), position.0)),
+        .find_map(|(npc, id, position)| match npc.kind {
+            Kind::Queue(found) if found == mode => Some((id.get(), position.0)),
             _ => None,
         })
         .expect("a guide for the mode");

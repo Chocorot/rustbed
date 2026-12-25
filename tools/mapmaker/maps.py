@@ -199,10 +199,10 @@ def lobby():
     # Leaderboards on a wall to the west, and a player's own numbers near spawn.
     b.fill(-24, UP, 2, -24, UP + 5, 16, "quartz_bricks")
     b.fill(-24, UP + 6, 2, -24, UP + 6, 16, "quartz_slab[type=bottom]")
-    for z in (2, 9, 16):
+    for z in (2, 16):
         b.fill(-24, UP, z, -24, UP + 7, z, "quartz_pillar[axis=y]")
         b.set(-24, UP + 8, z, "sea_lantern")
-    for z in (5, 12):
+    for z in (4, 9, 14):
         b.fill(-24, UP + 1, z - 1, -24, UP + 4, z + 1, "black_concrete")
         b.sign(-22, UP, z, EAST, "[board]")
     b.sign(-6, UP, 14, EAST, "[stats]")

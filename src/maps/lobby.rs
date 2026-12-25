@@ -18,10 +18,8 @@ pub struct Lobby {
     /// A guide for each mode: where it stands and where it looks.
     pub guides: Vec<(Mode, BlockPos, f32)>,
     /// Where a player's own numbers can be shown.
-    #[allow(dead_code)] // For the statistics.
     pub stats: Vec<BlockPos>,
     /// Where leaderboards can be shown.
-    #[allow(dead_code)] // For the statistics.
     pub boards: Vec<BlockPos>,
     pub blocks: Blocks,
     pub block_entities: BlockEntities,

@@ -1720,6 +1720,13 @@ impl Peer {
                     body.var()?;
                     continue;
                 }
+                // A changed name in the tab list.
+                if self.lenient && action == 3 {
+                    if body.bool()? {
+                        self.text(body)?;
+                    }
+                    continue;
+                }
                 ensure!(action == 0, "player list action {action}");
                 let name = profile(body)?;
                 let (mode, ping) = (body.var()?, body.var()?);
@@ -1796,7 +1803,8 @@ impl Peer {
                     }
                     // Only `brigadier:string` says which kind of string it is.
                     if protocol < V26_4 {
-                        ensure!(body.var()? == 0, "not a single word");
+                        // A single word, or all the rest of the line.
+                        ensure!(matches!(body.var()?, 0 | 2), "not a string argument");
                     }
                 }
                 _ => bail!("node flags {flags}"),
@@ -2028,10 +2036,11 @@ fn join(server: &mut Server, peer: &mut Peer, name: &str) -> Result<Entity> {
             .filter(|line| line.starts_with("spawn ") && line.contains(kind))
             .count()
     };
-    ensure!(spawns(" player ") == 1, "the other player is missing");
-    ensure!(spawns(" villager ") > 0, "no lobby guides");
+    // The other player and the five lobby guides, who look like players.
+    ensure!(spawns(" player ") == 6, "a player or a guide is missing");
     for (from, line) in [
-        (V1_13, "commands shop buy play lobby <item>"),
+        // The commands of the game come first, then those of other features.
+        (V1_13, "commands shop buy play lobby "),
         (V1_20_3, "event 13 0"),
     ] {
         ensure!(

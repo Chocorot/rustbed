@@ -338,11 +338,23 @@ pub struct Timeline {
 
 impl Default for Timeline {
     fn default() -> Self {
+        use TimelineStep::*;
+        let events = [
+            (6, DiamondTwo),
+            (12, EmeraldTwo),
+            (18, DiamondThree),
+            (24, EmeraldThree),
+            (30, BedsGone),
+            (40, SuddenDeath),
+            (50, TimeUp),
+        ];
         Self {
-            events: vec![TimelineEntry {
-                at_seconds: 25 * 60,
-                step: TimelineStep::TimeUp,
-            }],
+            events: events
+                .map(|(minute, step)| TimelineEntry {
+                    at_seconds: minute * 60,
+                    step,
+                })
+                .to_vec(),
         }
     }
 }
@@ -425,8 +437,34 @@ diamond_pickaxe = { currency = "gold", amount = 12 }
 forge = { currency = "diamond", amount = 2 }
 sharpness = { currency = "diamond", amount = 4 }
 
+# What happens in a match and when, in seconds after its start. Listing any
+# replaces the whole list. A match without "time_up" can go on for ever.
 [[timeline.events]]
-at_seconds = 1500
+at_seconds = 360
+step = "diamond_two"
+
+[[timeline.events]]
+at_seconds = 720
+step = "emerald_two"
+
+[[timeline.events]]
+at_seconds = 1080
+step = "diamond_three"
+
+[[timeline.events]]
+at_seconds = 1440
+step = "emerald_three"
+
+[[timeline.events]]
+at_seconds = 1800
+step = "beds_gone"
+
+[[timeline.events]]
+at_seconds = 2400
+step = "sudden_death"
+
+[[timeline.events]]
+at_seconds = 3000
 step = "time_up"
 "#;
 

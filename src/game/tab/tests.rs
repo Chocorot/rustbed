@@ -1,0 +1,78 @@
+use super::TabList;
+use crate::game::support::*;
+
+fn names(app: &App, player: Entity) -> Vec<String> {
+    let tab = app.world().get::<TabList>(player).unwrap();
+    tab.listed().into_iter().map(|(name, _)| name).collect()
+}
+
+#[test]
+fn only_those_in_the_same_world_are_listed() {
+    let mut app = setup(true);
+    let players = ["First", "Second", "Third"].map(|name| connect(&mut app, name));
+    let [(first, mut a), (second, mut b), (third, _c)] = players;
+    tick(&mut app, 3);
+    for player in [first, second, third] {
+        assert_eq!(names(&app, player), ["First", "Second", "Third"]);
+    }
+    // The guides have entries that nobody sees, or clients would not draw them.
+    assert_eq!(app.world().get::<TabList>(third).unwrap().len(), 3 + 5);
+
+    queue(&mut a, Mode::Solo);
+    queue(&mut b, Mode::Solo);
+    tick(&mut app, START_DELAY + 5);
+    assert_eq!(names(&app, first), ["First", "Second"]);
+    assert_eq!(names(&app, third), ["Third"]);
+    // Two players and sixteen keepers.
+    assert_eq!(app.world().get::<TabList>(first).unwrap().len(), 2 + 16);
+    let tab = app.world().get::<TabList>(first).unwrap();
+    for (name, shown) in tab.listed() {
+        let entity = if name == "First" { first } else { second };
+        let team = player(&app, entity).team.unwrap();
+        let color = round(&app, Mode::Solo).base(team).color.name();
+        assert!(
+            shown.contains(&color[..1]) && shown.contains(&name),
+            "{shown}"
+        );
+    }
+
+    command(&mut a, "lobby");
+    tick(&mut app, RESET_DELAY + 8);
+    assert_eq!(names(&app, first), ["First", "Second", "Third"]);
+}
+
+/// Eight matches of sixteen. Run with
+/// `cargo test --release --locked --bin rustbed -- --ignored --nocapture tick_time`.
+#[test]
+#[ignore = "a measurement, for release builds"]
+fn tick_time_of_eight_full_matches() {
+    for shown in [false, true] {
+        let mut app = setup(false);
+        if !shown {
+            app.configure_sets(Update, crate::game::LookSet::Show.run_if(|| false));
+            app.configure_sets(Update, crate::game::LookSet::Build.run_if(|| false));
+        }
+        let mut clients: Vec<_> = (0..8 * 16)
+            .map(|number| connect(&mut app, &format!("p{number}")).1)
+            .collect();
+        tick(&mut app, 3);
+        for client in &mut clients {
+            queue(client, Mode::Fours);
+        }
+        tick(&mut app, 500);
+        let playing = app
+            .world()
+            .iter_entities()
+            .filter(|e| e.get::<Match>().is_some_and(Match::playing))
+            .count();
+        assert_eq!(playing, 8);
+        let mut spent = std::time::Duration::ZERO;
+        for _ in 0..600 {
+            hush(&mut clients);
+            let start = std::time::Instant::now();
+            app.update();
+            spent += start.elapsed();
+        }
+        println!("look and sound {shown}: {:?} a tick", spent / 600);
+    }
+}
