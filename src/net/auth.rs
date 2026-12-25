@@ -95,10 +95,14 @@ impl Online {
             .chain_update(&self.public_key)
             .finalize();
         let server_id = BigInt::from_signed_bytes_be(&digest).to_str_radix(16);
+        self.authenticate(username, &server_id).await
+    }
+
+    pub async fn authenticate(&self, username: &str, server_id: &str) -> Result<Profile> {
         let profile = self
             .http
             .get("https://sessionserver.mojang.com/session/minecraft/hasJoined")
-            .query(&[("username", username), ("serverId", server_id.as_str())])
+            .query(&[("username", username), ("serverId", server_id)])
             .send()
             .await?
             .error_for_status()?

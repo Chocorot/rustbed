@@ -1743,11 +1743,14 @@ dependencies = [
 name = "skyforge"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "anyhow",
  "bytes",
+ "cfb8",
  "num-bigint",
  "rand 0.8.8",
  "reqwest",
+ "ring",
  "rsa",
  "serde",
  "serde_json",

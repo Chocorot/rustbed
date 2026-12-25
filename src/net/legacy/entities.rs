@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use valence::protocol::decode::PacketFrame;
 
 use anyhow::Result;
+use valence::nbt;
 use valence::prelude::*;
 use valence::protocol::packets::play::*;
 use valence::protocol::{ByteAngle, Decode, Encode, Packet, PacketEncoder, VarInt};
@@ -46,10 +47,6 @@ impl Entity {
 }
 
 impl Entities {
-    pub fn clear(&mut self) {
-        self.visible.clear();
-    }
-
     pub fn clientbound(&mut self, frame: PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
         match frame.id {
             PlayerListS2c::ID => player_list(frame.decode::<PlayerListS2c<'_>>()?, encoder)?,
@@ -228,21 +225,6 @@ fn metadata(
                     update_flags = true;
                 }
             }
-            1 => {
-                VarInt::decode(&mut data)?;
-            }
-            2 => {
-                valence::protocol::VarLong::decode(&mut data)?;
-            }
-            3 => {
-                f32::decode(&mut data)?;
-            }
-            4 => {
-                <&str>::decode(&mut data)?;
-            }
-            5 => {
-                Text::decode(&mut data)?;
-            }
             6 => {
                 let value = Option::<Text>::decode(&mut data)?;
                 if index == 2 && entity.kind == EntityKind::VILLAGER {
@@ -267,7 +249,11 @@ fn metadata(
                     u8::from(value).encode(&mut mapped)?;
                 }
             }
-            _ => break,
+            kind => {
+                if !skip(kind, &mut data)? {
+                    break;
+                }
+            }
         }
     }
     if update_flags {
@@ -282,6 +268,59 @@ fn metadata(
         })?;
     }
     Ok(())
+}
+
+/// Steps over a 1.20.1 metadata value. Returns false for a type whose size is
+/// unknown, after which the remaining fields cannot be read.
+pub(in crate::net) fn skip(kind: i32, source: &mut &[u8]) -> Result<bool> {
+    match kind {
+        0 | 8 => {
+            u8::decode(source)?;
+        }
+        3 => {
+            f32::decode(source)?;
+        }
+        6 => {
+            Option::<Text>::decode(source)?;
+        }
+        7 => {
+            ItemStack::decode(source)?;
+        }
+        1 | 12 | 14 | 15 | 19 | 20 | 21 | 22 | 24 | 25 => {
+            VarInt::decode(source)?;
+        }
+        2 => {
+            valence::protocol::VarLong::decode(source)?;
+        }
+        4 => {
+            <&str>::decode(source)?;
+        }
+        5 => {
+            Text::decode(source)?;
+        }
+        9 => {
+            Vec3::decode(source)?;
+        }
+        10 => {
+            BlockPos::decode(source)?;
+        }
+        11 => {
+            Option::<BlockPos>::decode(source)?;
+        }
+        13 => {
+            Option::<Uuid>::decode(source)?;
+        }
+        16 => {
+            nbt::Compound::decode(source)?;
+        }
+        18 => {
+            for _ in 0..3 {
+                VarInt::decode(source)?;
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 fn player_list(packet: PlayerListS2c<'_>, encoder: &mut PacketEncoder) -> Result<()> {
@@ -317,4 +356,26 @@ fn player_list(packet: PlayerListS2c<'_>, encoder: &mut PacketEncoder) -> Result
         })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use valence::protocol::{PacketDecoder, RawBytes};
+
+    #[test]
+    fn sneaking_shows_when_the_pose_comes_first() {
+        let mut entity = Entity::new(EntityKind::PLAYER, DVec3::ZERO, ByteAngle(0), ByteAngle(0));
+        let mut encoder = PacketEncoder::new();
+        let packet = EntityTrackerUpdateS2c {
+            entity_id: VarInt(7),
+            tracked_values: RawBytes(&[6, 20, 5, 0, 0, 2, 255]),
+        };
+        metadata(&mut entity, packet, &mut encoder).unwrap();
+        let mut decoder = PacketDecoder::new();
+        decoder.queue_bytes(encoder.take());
+        let frame = decoder.try_next_packet().unwrap().unwrap();
+        assert_eq!(frame.id, 0x1c);
+        assert_eq!(&frame.body[..], [7, 0, 2, 127]);
+    }
 }

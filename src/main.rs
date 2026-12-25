@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         }
     };
 
-    println!("Skyforge | Minecraft Java 1.8.x and 1.20–1.20.1 | {address}");
+    println!("Skyforge | Minecraft Java 1.8.x, 1.20–1.20.1, and 26.4.1 | {address}");
     App::new()
         .add_plugins(
             DefaultPlugins

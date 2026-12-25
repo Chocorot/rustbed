@@ -1,9 +1,9 @@
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use valence::prelude::*;
 use valence::protocol::packets::play::{ChunkDataS2c, ChunkDeltaUpdateS2c};
 use valence::protocol::{Decode, Encode, PacketEncoder, VarInt};
 
-use super::super::write;
+use super::super::{palette::Palette, write};
 
 const SECTION_BLOCKS: usize = 4096;
 const LIGHT_BYTES: usize = 2048;
@@ -71,68 +71,6 @@ fn raw_state(raw: u64) -> u16 {
         .ok()
         .and_then(BlockState::from_raw)
         .map_or(16, state)
-}
-
-struct Palette {
-    bits: u8,
-    values: Vec<u64>,
-    words: Vec<u64>,
-}
-
-impl Palette {
-    fn read(body: &mut &[u8], max_indirect: u8, entries: usize) -> Result<Self> {
-        let bits = u8::decode(body)?;
-        ensure!(bits <= 32, "invalid chunk palette bit width");
-        let values = if bits == 0 {
-            vec![VarInt::decode(body)?.0 as u64]
-        } else if bits <= max_indirect {
-            let size = VarInt::decode(body)?.0;
-            ensure!(
-                (1..=(1 << bits)).contains(&size),
-                "invalid chunk palette size"
-            );
-            (0..size)
-                .map(|_| Ok(VarInt::decode(body)?.0 as u64))
-                .collect::<Result<_>>()?
-        } else {
-            Vec::new()
-        };
-        let word_count = VarInt::decode(body)?.0;
-        let expected = if bits == 0 {
-            0
-        } else {
-            entries.div_ceil(64 / usize::from(bits))
-        };
-        ensure!(
-            usize::try_from(word_count).ok() == Some(expected),
-            "invalid chunk palette length"
-        );
-        let words = (0..expected)
-            .map(|_| u64::decode(body))
-            .collect::<Result<_>>()?;
-        Ok(Self {
-            bits,
-            values,
-            words,
-        })
-    }
-
-    fn at(&self, index: usize) -> Result<u64> {
-        if self.bits == 0 {
-            return Ok(self.values[0]);
-        }
-        let per_word = 64 / usize::from(self.bits);
-        let offset = index % per_word * usize::from(self.bits);
-        let raw = (self.words[index / per_word] >> offset) & ((1 << self.bits) - 1);
-        if self.values.is_empty() {
-            Ok(raw)
-        } else {
-            self.values
-                .get(raw as usize)
-                .copied()
-                .ok_or_else(|| anyhow::anyhow!("invalid palette index"))
-        }
-    }
 }
 
 pub(super) fn chunk(packet: ChunkDataS2c<'_>, encoder: &mut PacketEncoder) -> Result<()> {

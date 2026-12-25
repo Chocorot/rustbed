@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use anyhow::Result;
+use valence::nbt::{Compound, List, Value};
 use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
 use valence::protocol::packets::play::{ClickSlotC2s, InventoryS2c, ScreenHandlerSlotUpdateS2c};
@@ -43,9 +44,32 @@ pub(super) fn slot(stack: &ItemStack, out: &mut Vec<u8>) -> Result<()> {
     stack.count.encode(&mut *out)?;
     damage.encode(&mut *out)?;
     match &stack.nbt {
-        Some(nbt) => nbt.encode(out),
+        Some(nbt) => plain_names(nbt).encode(out),
         None => 0u8.encode(out),
     }
+}
+
+/// Turns the JSON text used for item names since 1.13 into plain text with
+/// formatting codes.
+pub(in crate::net) fn label(value: &str) -> String {
+    serde_json::from_str::<Text>(value)
+        .map_or_else(|_| value.to_owned(), |text| text.to_legacy_lossy())
+}
+
+/// Older clients show JSON names as they are written, so send plain text.
+fn plain_names(nbt: &Compound) -> Compound {
+    let mut nbt = nbt.clone();
+    if let Some(Value::Compound(display)) = nbt.get_mut("display") {
+        if let Some(Value::String(name)) = display.get_mut("Name") {
+            *name = label(name);
+        }
+        if let Some(Value::List(List::String(lines))) = display.get_mut("Lore") {
+            for line in lines {
+                *line = label(line);
+            }
+        }
+    }
+    nbt
 }
 
 #[derive(Default)]
@@ -244,7 +268,11 @@ impl Container {
     }
 }
 
-fn predict(stack: &ItemStack, cursor: &ItemStack, button: i8) -> (ItemStack, ItemStack) {
+pub(in crate::net) fn predict(
+    stack: &ItemStack,
+    cursor: &ItemStack,
+    button: i8,
+) -> (ItemStack, ItemStack) {
     let same_item = stack.item == cursor.item && stack.nbt == cursor.nbt;
     if cursor.is_empty() {
         let amount = if button == 0 {
@@ -278,6 +306,28 @@ fn count(stack: &ItemStack, amount: i8) -> ItemStack {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn item_names_and_prices_are_plain_text() {
+        let mut display = Compound::new();
+        display.insert("Name", r#"{"text":"16 Team Wool","italic":false}"#);
+        display.insert(
+            "Lore",
+            List::String(vec![r#"{"text":"4 iron","italic":false}"#.into()]),
+        );
+        let mut nbt = Compound::new();
+        nbt.insert("display", display);
+
+        let Some(Value::Compound(display)) = plain_names(&nbt).remove("display") else {
+            panic!("display is kept");
+        };
+        assert!(
+            matches!(display.get("Name"), Some(Value::String(name)) if name.ends_with("16 Team Wool"))
+        );
+        assert!(
+            matches!(display.get("Lore"), Some(Value::List(List::String(lines))) if lines[0].ends_with("4 iron") && !lines[0].contains('{'))
+        );
+    }
 
     #[test]
     fn closing_a_shop_transfers_the_latest_hotbar_to_the_player_window() {

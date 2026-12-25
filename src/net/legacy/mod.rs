@@ -1,5 +1,4 @@
 use anyhow::{ensure, Result};
-use bytes::Bytes;
 use valence::client::ReceivedPacket;
 use valence::prelude::*;
 use valence::protocol::decode::PacketFrame;
@@ -14,11 +13,11 @@ use valence::protocol::packets::play::scoreboard_player_update_s2c::ScoreboardPl
 use valence::protocol::packets::play::*;
 use valence::protocol::{Bounded, Decode, Encode, FixedBitSet, Packet, PacketEncoder, VarInt};
 
-mod entities;
-mod inventory;
+pub(super) mod entities;
+pub(super) mod inventory;
 mod world;
 
-use super::write;
+use super::{received, write};
 
 #[derive(Default)]
 pub(super) struct Play {
@@ -269,16 +268,15 @@ impl Play {
             }
             PlayerRespawnS2c::ID => {
                 let packet = frame.decode::<PlayerRespawnS2c<'_>>()?;
-                self.entities.clear();
-                // Legacy clients only clear their world on a dimension change.
-                for dimension in [-1i32, 0] {
-                    write(encoder, 0x07, |out| {
-                        dimension.encode(&mut *out)?;
-                        1u8.encode(&mut *out)?;
-                        (packet.game_mode as u8).encode(&mut *out)?;
-                        "flat".encode(out)
-                    })?;
-                }
+                // The new layer's chunks and entities arrive before this packet and
+                // the old ones are unloaded one by one. A dimension change would make
+                // the client throw all of them away, so stay in the overworld.
+                write(encoder, 0x07, |out| {
+                    0i32.encode(&mut *out)?;
+                    1u8.encode(&mut *out)?;
+                    (packet.game_mode as u8).encode(&mut *out)?;
+                    "flat".encode(out)
+                })?;
             }
             PlayerPositionLookS2c::ID => {
                 let packet = frame.decode::<PlayerPositionLookS2c>()?;
@@ -416,16 +414,6 @@ impl Play {
         }
         Ok(())
     }
-}
-
-fn received<P: Packet + Encode>(packet: &P) -> Result<ReceivedPacket> {
-    let mut bytes = Vec::new();
-    packet.encode(&mut bytes)?;
-    Ok(ReceivedPacket {
-        timestamp: std::time::Instant::now(),
-        id: P::ID,
-        body: Bytes::from(bytes),
-    })
 }
 
 fn copy(encoder: &mut PacketEncoder, id: i32, frame: &PacketFrame) -> Result<()> {

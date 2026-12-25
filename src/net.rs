@@ -18,7 +18,6 @@ use valence::client::{
     ClientBundle, ClientBundleArgs, ClientConnection, ReceivedPacket, SpawnClientsSet,
 };
 use valence::prelude::*;
-use valence::protocol::packets::handshaking::handshake_c2s::{HandshakeC2s, HandshakeNextState};
 use valence::protocol::packets::login::{LoginDisconnectS2c, LoginHelloC2s, LoginSuccessS2c};
 use valence::protocol::{
     Bounded, Decode, Encode, Packet, PacketDecoder, PacketEncoder, PacketSide, PacketState, VarInt,
@@ -26,7 +25,9 @@ use valence::protocol::{
 use valence::{CompressionThreshold, PROTOCOL_VERSION};
 
 mod auth;
+mod latest;
 mod legacy;
+mod palette;
 
 const LEGACY_PROTOCOL: i32 = 47;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(12);
@@ -36,6 +37,7 @@ const PACKET_QUEUE: usize = 128;
 enum Version {
     Legacy,
     Modern,
+    Latest,
 }
 
 impl Version {
@@ -43,6 +45,7 @@ impl Version {
         match protocol {
             LEGACY_PROTOCOL => Some(Self::Legacy),
             PROTOCOL_VERSION => Some(Self::Modern),
+            latest::PROTOCOL => Some(Self::Latest),
             _ => None,
         }
     }
@@ -161,14 +164,21 @@ async fn connect(
     pending: OwnedSemaphorePermit,
 ) -> Result<()> {
     stream.set_nodelay(true)?;
-    let (mut reader, mut writer) = stream.into_split();
+    let (reader, writer) = stream.into_split();
+    let mut reader = latest::secure::Reader::new(reader);
+    let mut writer = latest::secure::Writer::new(writer);
     let mut decoder = PacketDecoder::new();
     let mut encoder = PacketEncoder::new();
     let session = timeout(HANDSHAKE_TIMEOUT, async {
         let frame = read_packet(&mut reader, &mut decoder).await?;
-        let handshake = frame.decode::<HandshakeC2s>()?;
-        let protocol = handshake.protocol_version.0;
-        if handshake.next_state == HandshakeNextState::Status {
+        ensure!(frame.id == 0, "expected handshake");
+        let mut body = frame.body.as_ref();
+        let protocol = VarInt::decode(&mut body)?.0;
+        <Bounded<&str, 1024>>::decode(&mut body)?;
+        u16::decode(&mut body)?;
+        let next_state = VarInt::decode(&mut body)?.0;
+        ensure!(matches!(next_state, 1 | 2), "unsupported handshake state");
+        if next_state == 1 {
             status(
                 &mut reader,
                 &mut writer,
@@ -184,7 +194,7 @@ async fn connect(
             disconnect(
                 &mut writer,
                 &mut encoder,
-                "Supported Java versions: 1.8.x and 1.20–1.20.1.",
+                "Supported Java versions: 1.8.x, 1.20–1.20.1, and 26.4.1.",
             )
             .await?;
             return Ok(None);
@@ -195,6 +205,13 @@ async fn connect(
             let mut body = frame.body.as_ref();
             let name = <Bounded<&str, 16>>::decode(&mut body)?.0;
             ensure!(body.is_empty(), "unexpected legacy login data");
+            name
+        } else if version == Version::Latest {
+            ensure!(frame.id == 0, "expected login start");
+            let mut body = frame.body.as_ref();
+            let name = <Bounded<&str, 16>>::decode(&mut body)?.0;
+            Uuid::decode(&mut body)?;
+            ensure!(body.is_empty(), "unexpected login data");
             name
         } else {
             frame.decode::<LoginHelloC2s<'_>>()?.username.0
@@ -212,6 +229,17 @@ async fn connect(
             return Ok(None);
         };
         let profile = match &server.auth {
+            Some(auth) if version == Version::Latest => {
+                latest::secure::login(
+                    auth,
+                    name,
+                    &mut reader,
+                    &mut writer,
+                    &mut decoder,
+                    &mut encoder,
+                )
+                .await?
+            }
             Some(auth) => {
                 auth.verify(name, &mut reader, &mut writer, &mut decoder, &mut encoder)
                     .await?
@@ -234,7 +262,7 @@ async fn connect(
             _permit: permit,
         };
 
-        if server.compression.0 >= 0 {
+        if version != Version::Latest && server.compression.0 >= 0 {
             send(&mut writer, &mut encoder, 3, |out| {
                 VarInt(server.compression.0).encode(out)
             })
@@ -242,7 +270,17 @@ async fn connect(
             encoder.set_compression(server.compression);
             decoder.set_compression(server.compression);
         }
-        if version == Version::Legacy {
+        if version == Version::Latest {
+            latest::config::finish_login(
+                &profile,
+                &mut reader,
+                &mut writer,
+                &mut decoder,
+                &mut encoder,
+            )
+            .await?;
+            latest::config::configure(&mut reader, &mut writer, &mut decoder, &mut encoder).await?;
+        } else if version == Version::Legacy {
             send(&mut writer, &mut encoder, 2, |mut out| {
                 profile.id.to_string().encode(&mut out)?;
                 name.encode(out)
@@ -296,28 +334,34 @@ async fn connect(
         .map_err(|_| anyhow!("game stopped"))?;
 
     let mut legacy = legacy::Play::default();
+    let mut latest = latest::Play::new(server.auth.is_some());
     let mut internal = PacketDecoder::new();
     internal.set_compression(server.compression);
     loop {
         tokio::select! {
             received = read_packet(&mut reader, &mut decoder) => {
                 let packet = received?;
-                if version == Version::Legacy {
-                    for packet in legacy.serverbound(packet, &mut encoder)? {
-                        to_game.try_send(packet).map_err(|_| anyhow!("incoming packet queue is full or closed"))?;
-                    }
-                    let reply = encoder.take();
-                    timeout(HANDSHAKE_TIMEOUT, writer.write_all(&reply)).await??;
-                } else {
-                    to_game.try_send(to_received(packet)).map_err(|_| anyhow!("incoming packet queue is full or closed"))?;
+                let packets = match version {
+                    Version::Legacy => legacy.serverbound(packet, &mut encoder)?,
+                    Version::Latest => latest.serverbound(packet, &mut encoder)?,
+                    Version::Modern => vec![to_received(packet)],
+                };
+                for packet in packets {
+                    to_game.try_send(packet).map_err(|_| anyhow!("incoming packet queue is full or closed"))?;
                 }
+                let reply = encoder.take();
+                timeout(HANDSHAKE_TIMEOUT, writer.write_all(&reply)).await??;
             }
             batch = from_game.recv() => {
                 let Some(batch) = batch else { break };
-                let bytes = if version == Version::Legacy {
+                let bytes = if version != Version::Modern {
                     internal.queue_bytes(batch);
                     while let Some(packet) = internal.try_next_packet()? {
-                        legacy.clientbound(packet, &mut encoder)?;
+                        match version {
+                            Version::Legacy => legacy.clientbound(packet, &mut encoder)?,
+                            Version::Latest => latest.clientbound(packet, &mut encoder)?,
+                            Version::Modern => unreachable!(),
+                        }
                     }
                     encoder.take()
                 } else {
@@ -368,6 +412,16 @@ fn to_received(packet: PacketFrame) -> ReceivedPacket {
     }
 }
 
+fn received<P: Packet + Encode>(packet: &P) -> Result<ReceivedPacket> {
+    let mut bytes = Vec::new();
+    packet.encode(&mut bytes)?;
+    Ok(ReceivedPacket {
+        timestamp: std::time::Instant::now(),
+        id: P::ID,
+        body: bytes::Bytes::from(bytes),
+    })
+}
+
 async fn read_packet(
     reader: &mut (impl AsyncRead + Unpin),
     decoder: &mut PacketDecoder,
@@ -399,11 +453,11 @@ async fn status(
     let protocol = if Version::from_protocol(protocol).is_some() {
         protocol
     } else {
-        PROTOCOL_VERSION
+        latest::PROTOCOL
     };
     let online = server.active.lock().unwrap().len();
     let response = json!({
-        "version": { "name": "Skyforge 1.8.x / 1.20.1", "protocol": protocol },
+        "version": { "name": "Skyforge 1.8.x / 1.20.1 / 26.4.1", "protocol": protocol },
         "players": { "max": crate::game::MAX_PLAYERS, "online": online, "sample": [] },
         "description": { "text": "Skyforge | Island Bed Wars" }
     })
