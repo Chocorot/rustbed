@@ -49,6 +49,8 @@ pub mod upgrades;
 pub mod utility;
 
 #[cfg(test)]
+mod soak;
+#[cfg(test)]
 pub mod support;
 
 /// The default of `Settings::max_players`, which is the limit. Old clients are

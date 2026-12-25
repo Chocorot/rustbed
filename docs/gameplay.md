@@ -36,8 +36,8 @@ All of these are settings in `gameplay.toml`, as are all prices below.
 ## Item shop
 
 Right-click the Item Shop keeper at your base, or use `/shop` near it.
-`/buy <item>` buys without the menu, also near the keeper. Prices show green if you can afford them,
-red with what you still need otherwise.
+`/buy <item>` buys without the menu, also near the keeper. Prices show green if
+you can afford them, red with what you still need otherwise.
 
 | Click | Does |
 | --- | --- |
@@ -91,9 +91,8 @@ Where two prices are given, they are for Solo and Doubles, then for 3s, 4s and
 | Compact pop-up tower | 24 iron | `popup_tower` |
 | Player tracker | 2 emeralds | `compass` |
 
-Arrows, bows, fireballs, TNT, ender pearls, bridge eggs and thrown snowballs are
-sold here; their flight and blasts belong to the combat side. A bed bug only
-hatches once a snowball can land.
+[Things that fly](#things-that-fly) tells how bows, fireballs, TNT, pearls and
+bridge eggs behave.
 
 ## Gear
 
@@ -288,7 +287,7 @@ On every release, blocking reduces melee damage by the 1.8 sword-blocking rules.
 | TNT | Place it: it is lit at once and explodes after 2.6 seconds |
 | Ender pearl | Takes you where it lands, for some health |
 | Bridge egg (egg) | Lays a bridge of your wool along its flight |
-| Snowball | Pushes who it hits |
+| Bed bug (snowball) | Pushes who it hits, and a silverfish hatches |
 
 Explosions throw players and break only blocks that players placed; beds and
 glass stay, and glass shields what is behind it. Your own explosion hurts you
@@ -307,9 +306,9 @@ The fall after it does half damage.
   flying speed setting, play again, and back to the lobby.
 - If you disconnect while your bed stands, you have three minutes to come back:
   join again or use `/rejoin`. You keep your armor, tools (one tier less), ender
-  chest and statistics. Not coming back counts as a loss, unless your team wins. A team whose players are all away that long is
-  out. Disconnecting during a fight counts as being killed. `/lobby` gives up your
-  place for good.
+  chest and statistics. Not coming back counts as a loss, unless your team wins.
+  A team whose players are all away that long is out. Disconnecting during a
+  fight counts as being killed. `/lobby` gives up your place for good.
 
 ## Blocks and falls
 

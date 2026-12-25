@@ -106,7 +106,8 @@ with the file, the line and what is wrong.
   resources appear and the most that pile up; `[rounds]` respawn and result
   times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` the second
   of a match at which generators improve, beds go, dragons come and it ends.
-- `[healing]` and `[projectiles]` are not used yet.
+- `[healing]` how fast health comes back; `[projectiles]` thrown items, arrows,
+  fireballs, TNT and explosions; `[speeds]` flying and attack speed.
 
 ## Player data
 

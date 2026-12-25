@@ -295,6 +295,10 @@ Each module's tests are in `src/game/<module>/tests.rs`. Start with
 | `chat`, `hush`, `drop_into_void`, `timeline` | Say something; forget packets; die; move timeline steps |
 | `Folder`, `hosted`, `tick_until` | A data folder, a game that saves into it, waiting for its threads |
 
+`src/game/soak.rs` lets eight players do anything on an included map and checks
+that nothing panics or stays behind. To time a tick with it, run
+`cargo test --release --bin rustbed soak -- --ignored --nocapture`.
+
 A mock client never confirms a teleport, so move players with `move_player`.
 
 Run `cargo test --locked --bin rustbed <name>` for one test. The tick time of
