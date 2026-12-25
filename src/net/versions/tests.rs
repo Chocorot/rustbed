@@ -45,7 +45,7 @@ use super::super::{releases, write as frame, Network};
 use super::table::*;
 use super::tables::{In, Out, BLOCKS, IN, ITEMS};
 use super::{items, world};
-use crate::arena::{Layers, Mode, LOBBY};
+use crate::arena::{Mode, LOBBY};
 use crate::game::GamePlugin;
 
 mod pairs;
@@ -3120,8 +3120,9 @@ fn click(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<()> {
 /// Moves to an arena, whose chunks hold beds.
 fn arena(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<()> {
     let protocol = peer.protocol;
-    let layer = server.app.world().resource::<Layers>().arenas[0];
-    let base = Mode::ALL[0].base(0);
+    let layer = crate::game::matches::create(server.app.world_mut(), Mode::ALL[0]);
+    let game = server.app.world().get::<crate::game::matches::Match>(layer);
+    let spawn = game.context("match")?.base(0).spawn;
     let world = server.app.world_mut();
     world.get_mut::<EntityLayerId>(player).context("layer")?.0 = layer;
     world
@@ -3136,7 +3137,7 @@ fn arena(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<()> {
     world
         .get_mut::<Position>(player)
         .context("position")?
-        .set(base.spawn());
+        .set(spawn);
     peer.seen.states.clear();
     peer.seen.beds.clear();
     peer.seen.chunks = 0;

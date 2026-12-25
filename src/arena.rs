@@ -1,14 +1,21 @@
-use valence::entity::{entity, villager::VillagerEntityBundle};
+//! The maps that Rustbed generates, the modes played on them, and the lobby.
+
+use std::collections::HashSet;
+
 use valence::prelude::*;
+
+use crate::map::{Base, Bed, Blocks, GeneratorSite, Map, Region};
 
 pub const FLOOR: i32 = 64;
 pub const VOID_HEIGHT: f64 = 45.0;
 pub const LOBBY: [f64; 3] = [0.5, 65.0, 4.5];
-/// How far from the middle players can build.
+/// The height of the platform that queued players wait on.
+const WAITING_FLOOR: i32 = 100;
+const WAITING_RADIUS: i32 = 6;
+/// How far from the middle players can build on a generated map.
 const REACH: i32 = 73;
-/// Clients draw a chunk only once they have all eight chunks around it, and from
-/// 1.18 on they do not draw players in other chunks either. So there is an empty
-/// chunk around everything that players can reach.
+/// The chunks from the middle of a generated map to its edge, with the empty
+/// one around everything that players can reach (see `Map::chunk_bounds`).
 const ARENA_CHUNKS: i32 = REACH / 16 + 2;
 /// The view distance that shows an arena from one end to the other.
 pub const MAX_VIEW: i8 = 2 * ARENA_CHUNKS as i8;
@@ -75,227 +82,224 @@ impl Mode {
     pub fn capacity(self) -> usize {
         self.team_count() * self.team_size()
     }
-
-    pub fn bases(self) -> impl Iterator<Item = Base> {
-        let offsets = [
-            (0, -60),
-            (43, -43),
-            (60, 0),
-            (43, 43),
-            (0, 60),
-            (-43, 43),
-            (-60, 0),
-            (-43, -43),
-        ];
-        offsets
-            .into_iter()
-            .step_by(8 / self.team_count())
-            .enumerate()
-            .map(|(index, (x, z))| Base { index, x, z })
-    }
-
-    pub fn base(self, team: usize) -> Base {
-        self.bases().nth(team).expect("team belongs to this mode")
-    }
 }
 
-#[derive(Clone, Copy)]
-pub struct Base {
-    pub index: usize,
-    x: i32,
-    z: i32,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TeamColor {
+    Red,
+    Blue,
+    Green,
+    Yellow,
+    Aqua,
+    White,
+    Pink,
+    Gray,
 }
 
-impl Base {
+impl TeamColor {
+    pub const ALL: [Self; 8] = [
+        Self::Red,
+        Self::Blue,
+        Self::Green,
+        Self::Yellow,
+        Self::Aqua,
+        Self::White,
+        Self::Pink,
+        Self::Gray,
+    ];
+
     pub fn name(self) -> &'static str {
-        [
-            "Red", "Blue", "Green", "Yellow", "Aqua", "White", "Pink", "Gray",
-        ][self.index]
+        match self {
+            Self::Red => "Red",
+            Self::Blue => "Blue",
+            Self::Green => "Green",
+            Self::Yellow => "Yellow",
+            Self::Aqua => "Aqua",
+            Self::White => "White",
+            Self::Pink => "Pink",
+            Self::Gray => "Gray",
+        }
     }
 
     pub fn wool(self) -> (ItemKind, BlockState) {
-        [
-            (ItemKind::RedWool, BlockState::RED_WOOL),
-            (ItemKind::BlueWool, BlockState::BLUE_WOOL),
-            (ItemKind::LimeWool, BlockState::LIME_WOOL),
-            (ItemKind::YellowWool, BlockState::YELLOW_WOOL),
-            (ItemKind::CyanWool, BlockState::CYAN_WOOL),
-            (ItemKind::WhiteWool, BlockState::WHITE_WOOL),
-            (ItemKind::PinkWool, BlockState::PINK_WOOL),
-            (ItemKind::GrayWool, BlockState::GRAY_WOOL),
-        ][self.index]
-    }
-
-    pub fn spawn(self) -> [f64; 3] {
-        [
-            f64::from(self.x) + 0.5,
-            f64::from(FLOOR + 1),
-            f64::from(self.z) + 0.5,
-        ]
-    }
-
-    pub fn shop(self, upgrades: bool) -> BlockPos {
-        BlockPos::new(
-            self.x + if upgrades { 4 } else { -4 },
-            FLOOR + 1,
-            self.z + 2,
-        )
-    }
-
-    pub fn forge(self) -> BlockPos {
-        BlockPos::new(self.x, FLOOR + 1, self.z - 3)
-    }
-
-    pub fn bed(self) -> [BlockPos; 2] {
-        [
-            BlockPos::new(self.x + 3, FLOOR + 1, self.z - 3),
-            BlockPos::new(self.x + 3, FLOOR + 1, self.z - 4),
-        ]
-    }
-
-    pub fn restore_bed(self, layer: &mut ChunkLayer) {
-        let [foot, head] = self.bed();
-        let state = BlockState::RED_BED.set(PropName::Facing, PropValue::North);
-        layer.set_block(foot, state.set(PropName::Part, PropValue::Foot));
-        layer.set_block(head, state.set(PropName::Part, PropValue::Head));
+        match self {
+            Self::Red => (ItemKind::RedWool, BlockState::RED_WOOL),
+            Self::Blue => (ItemKind::BlueWool, BlockState::BLUE_WOOL),
+            Self::Green => (ItemKind::LimeWool, BlockState::LIME_WOOL),
+            Self::Yellow => (ItemKind::YellowWool, BlockState::YELLOW_WOOL),
+            Self::Aqua => (ItemKind::CyanWool, BlockState::CYAN_WOOL),
+            Self::White => (ItemKind::WhiteWool, BlockState::WHITE_WOOL),
+            Self::Pink => (ItemKind::PinkWool, BlockState::PINK_WOOL),
+            Self::Gray => (ItemKind::GrayWool, BlockState::GRAY_WOOL),
+        }
     }
 }
 
-#[derive(Clone, Copy, Component)]
-pub enum Npc {
-    Queue(Mode),
-    Shop { team: usize, upgrades: bool },
+/// The maps that are built in: one for each number of teams.
+pub fn maps() -> Vec<Map> {
+    vec![
+        generate(
+            "eight",
+            &[Mode::Solo, Mode::Doubles],
+            &[(22, -48), (48, 22), (-22, 48), (-48, -22)],
+        ),
+        generate(
+            "four",
+            &[Mode::Threes, Mode::Fours],
+            &[(28, -28), (28, 28), (-28, 28), (-28, -28)],
+        ),
+        generate(
+            "two",
+            &[Mode::FourVsFour],
+            &[(22, -30), (-22, -30), (22, 30), (-22, 30)],
+        ),
+    ]
 }
 
-#[derive(Resource)]
-pub struct Layers {
-    pub lobby: Entity,
-    pub arenas: [Entity; 5],
-}
-
-pub fn setup(
-    mut commands: Commands,
-    server: Res<Server>,
-    dimensions: Res<DimensionTypeRegistry>,
-    biomes: Res<BiomeRegistry>,
-) {
-    let new_layer = |radius: i32| {
-        let mut layer = LayerBundle::new(ident!("overworld"), &dimensions, &biomes, &server);
-        for x in -radius..radius {
-            for z in -radius..radius {
-                layer.chunk.insert_chunk([x, z], UnloadedChunk::new());
-            }
-        }
-        layer
-    };
-    let mut lobby = new_layer(2);
-    island(&mut lobby.chunk, 0, 0, 13, BlockState::STONE_BRICKS);
-    let lobby = commands.spawn(lobby).id();
-    for mode in Mode::ALL {
-        npc(
-            &mut commands,
-            lobby,
-            BlockPos::new((mode.index() as i32 - 2) * 4, FLOOR + 1, 0),
-            mode.name(),
-            Npc::Queue(mode),
-        );
+fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
+    const ISLANDS: [(i32, i32); 8] = [
+        (0, -60),
+        (43, -43),
+        (60, 0),
+        (43, 43),
+        (0, 60),
+        (-43, 43),
+        (-60, 0),
+        (-43, -43),
+    ];
+    let mut blocks = Blocks::default();
+    island(&mut blocks, 0, 0, 13, BlockState::STONE_BRICKS);
+    let mut generators = Vec::new();
+    for &(x, z) in diamonds {
+        island(&mut blocks, x, z, 5, BlockState::STONE_BRICKS);
+        blocks.set([x, FLOOR, z], BlockState::DIAMOND_BLOCK);
+        generators.push(GeneratorSite {
+            pos: BlockPos::new(x, FLOOR + 1, z),
+            item: ItemKind::Diamond,
+        });
     }
-    let arenas = Mode::ALL.map(|mode| {
-        let mut layer = new_layer(ARENA_CHUNKS);
-        island(&mut layer.chunk, 0, 0, 13, BlockState::STONE_BRICKS);
-        for (pos, item, _, _) in neutral_generators(mode) {
-            let (radius, surface) = if item == ItemKind::Diamond {
-                (5, BlockState::STONE_BRICKS)
-            } else {
-                (0, BlockState::EMERALD_BLOCK)
-            };
-            if radius > 0 {
-                island(&mut layer.chunk, pos.x, pos.z, radius, surface);
-            }
-            layer.chunk.set_block(
-                [pos.x, FLOOR, pos.z],
-                if item == ItemKind::Diamond {
-                    BlockState::DIAMOND_BLOCK
-                } else {
-                    surface
-                },
-            );
-        }
-        for base in mode.bases() {
-            island(
-                &mut layer.chunk,
-                base.x,
-                base.z,
-                8,
-                BlockState::SMOOTH_STONE,
-            );
-            for x in -5..=5 {
-                layer
-                    .chunk
-                    .set_block([base.x + x, FLOOR, base.z + 5], base.wool().1);
-            }
-            let forge = base.forge();
-            layer
-                .chunk
-                .set_block([forge.x, FLOOR, forge.z], BlockState::GOLD_BLOCK);
-            base.restore_bed(&mut layer.chunk);
-        }
-        let layer = commands.spawn(layer).id();
-        for base in mode.bases() {
-            for (upgrades, name) in [(false, "Item Shop"), (true, "Team Upgrades")] {
-                npc(
-                    &mut commands,
-                    layer,
-                    base.shop(upgrades),
-                    name,
-                    Npc::Shop {
-                        team: base.index,
-                        upgrades,
-                    },
-                );
-            }
-        }
-        layer
-    });
-    commands.insert_resource(Layers { lobby, arenas });
-}
+    for x in [-5, 5] {
+        blocks.set([x, FLOOR, 0], BlockState::EMERALD_BLOCK);
+        generators.push(GeneratorSite {
+            pos: BlockPos::new(x, FLOOR + 1, 0),
+            item: ItemKind::Emerald,
+        });
+    }
 
-pub fn neutral_generators(mode: Mode) -> impl Iterator<Item = (BlockPos, ItemKind, i64, i8)> {
-    let diamond_sites = match mode.team_count() {
-        8 => [(22, -48), (48, 22), (-22, 48), (-48, -22)],
-        4 => [(28, -28), (28, 28), (-28, 28), (-28, -28)],
-        _ => [(22, -30), (-22, -30), (22, 30), (-22, 30)],
-    };
-    diamond_sites
+    let teams = modes[0].team_count();
+    let mut protected = HashSet::new();
+    let bases: Vec<_> = ISLANDS
         .into_iter()
-        .map(|(x, z)| (BlockPos::new(x, FLOOR + 1, z), ItemKind::Diamond, 600, 8))
-        .chain(
-            [(-5, 0), (5, 0)]
-                .into_iter()
-                .map(|(x, z)| (BlockPos::new(x, FLOOR + 1, z), ItemKind::Emerald, 1_200, 4)),
-        )
-}
+        .step_by(ISLANDS.len() / teams)
+        .zip(TeamColor::ALL)
+        .enumerate()
+        .map(|(index, ((x, z), color))| {
+            let base = base(index, color, x, z);
+            island(&mut blocks, x, z, 8, BlockState::SMOOTH_STONE);
+            for dx in -5..=5 {
+                blocks.set([x + dx, FLOOR, z + 5], color.wool().1);
+            }
+            blocks.set([x, FLOOR, z - 3], BlockState::GOLD_BLOCK);
+            let bed = BlockState::RED_BED.set(PropName::Facing, base.bed.facing);
+            blocks.set(base.bed.foot, bed.set(PropName::Part, PropValue::Foot));
+            blocks.set(base.bed.head, bed.set(PropName::Part, PropValue::Head));
+            for site in [base.shop, base.upgrades, base.forge] {
+                protected.extend([site, site.get_in_direction(Direction::Up)]);
+            }
+            base
+        })
+        .collect();
 
-fn npc(commands: &mut Commands, layer: Entity, pos: BlockPos, name: &str, npc: Npc) {
-    commands.spawn((
-        VillagerEntityBundle {
-            position: Position::new(feet(pos)),
-            layer: EntityLayerId(layer),
-            entity_custom_name: entity::CustomName(Some(name.to_owned().into_text())),
-            entity_name_visible: entity::NameVisible(true),
-            entity_silent: entity::Silent(true),
-            ..Default::default()
+    Map {
+        name: name.into(),
+        modes: modes.to_vec(),
+        bases,
+        generators,
+        waiting_spawn: [0.5, f64::from(WAITING_FLOOR + 1), 0.5],
+        waiting_area: waiting_platform(&mut blocks),
+        spectator_spawn: [0.5, f64::from(FLOOR + 16), 0.5],
+        build: Region {
+            min: BlockPos::new(-REACH, 58, -REACH),
+            max: BlockPos::new(REACH, 82, REACH),
         },
-        npc,
-    ));
+        void_height: VOID_HEIGHT,
+        protected,
+        blocks,
+    }
 }
 
-fn island(layer: &mut ChunkLayer, x: i32, z: i32, radius: i32, surface: BlockState) {
+fn base(index: usize, color: TeamColor, x: i32, z: i32) -> Base {
+    let at = |dx, dz| BlockPos::new(x + dx, FLOOR + 1, z + dz);
+    let spawn = [f64::from(x) + 0.5, f64::from(FLOOR + 1), f64::from(z) + 0.5];
+    Base {
+        index,
+        color,
+        spawn,
+        // Towards the middle.
+        yaw: spawn[0].atan2(-spawn[2]).to_degrees() as f32,
+        bed: Bed {
+            foot: at(3, -3),
+            head: at(3, -4),
+            facing: PropValue::North,
+        },
+        shop: at(-4, 2),
+        upgrades: at(4, 2),
+        forge: at(0, -3),
+        team_chest: at(-3, -2),
+        ender_chest: at(-3, -4),
+    }
+}
+
+/// A floor with a low rim, high above the middle of the arena.
+fn waiting_platform(blocks: &mut Blocks) -> Region {
+    let range = -WAITING_RADIUS..=WAITING_RADIUS;
+    for x in range.clone() {
+        for z in range.clone() {
+            blocks.set([x, WAITING_FLOOR, z], BlockState::SMOOTH_STONE);
+            if x.abs() == WAITING_RADIUS || z.abs() == WAITING_RADIUS {
+                blocks.set([x, WAITING_FLOOR + 1, z], BlockState::STONE_BRICKS);
+            }
+        }
+    }
+    Region {
+        min: BlockPos::new(-WAITING_RADIUS, WAITING_FLOOR, -WAITING_RADIUS),
+        max: BlockPos::new(WAITING_RADIUS, WAITING_FLOOR + 1, WAITING_RADIUS),
+    }
+}
+
+/// The lobby's blocks, in a new world.
+pub fn lobby(
+    dimensions: &DimensionTypeRegistry,
+    biomes: &BiomeRegistry,
+    server: &Server,
+) -> LayerBundle {
+    let mut layer = LayerBundle::new(ident!("overworld"), dimensions, biomes, server);
+    for x in -2..2 {
+        for z in -2..2 {
+            layer.chunk.insert_chunk([x, z], UnloadedChunk::new());
+        }
+    }
+    let mut blocks = Blocks::default();
+    island(&mut blocks, 0, 0, 13, BlockState::STONE_BRICKS);
+    let area = Region {
+        min: BlockPos::new(-13, FLOOR - 1, -13),
+        max: BlockPos::new(13, FLOOR, 13),
+    };
+    for pos in area.positions() {
+        let state = blocks.get(pos);
+        if state != BlockState::AIR {
+            layer.chunk.set_block(pos, state);
+        }
+    }
+    layer
+}
+
+fn island(blocks: &mut Blocks, x: i32, z: i32, radius: i32, surface: BlockState) {
     for dx in -radius..=radius {
         for dz in -radius..=radius {
             if dx.abs() + dz.abs() <= radius + radius / 2 {
-                layer.set_block([x + dx, FLOOR, z + dz], surface);
-                layer.set_block([x + dx, FLOOR - 1, z + dz], BlockState::COBBLESTONE);
+                blocks.set([x + dx, FLOOR, z + dz], surface);
+                blocks.set([x + dx, FLOOR - 1, z + dz], BlockState::COBBLESTONE);
             }
         }
     }
@@ -311,8 +315,4 @@ pub fn feet(pos: BlockPos) -> DVec3 {
         f64::from(pos.y),
         f64::from(pos.z) + 0.5,
     )
-}
-
-pub fn buildable(pos: BlockPos) -> bool {
-    pos.x.abs() <= REACH && pos.z.abs() <= REACH && (58..=82).contains(&pos.y)
 }

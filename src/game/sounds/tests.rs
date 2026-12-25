@@ -1,0 +1,101 @@
+use crate::game::support::*;
+
+#[test]
+fn players_hear_what_happens_but_nothing_twice() {
+    let mut app = setup(true);
+    let [(first, mut client, base), (second, mut other, enemy)] = solo(&mut app);
+    // Away from the forges.
+    let floor = BlockPos::new(0, 64, 6);
+    let wool = floor.get_in_direction(Direction::Up);
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 9.5));
+    move_player(&mut app, second, DVec3::new(2.5, 65.0, 9.5));
+    give(&mut app, first, 36, base.wool().0, 1);
+    tick(&mut app, 2);
+    heard(&mut client);
+    heard(&mut other);
+
+    place(&mut client, Hand::Main, floor, Direction::Up);
+    app.update();
+    assert_eq!(heard(&mut client), [""; 0]);
+    assert_eq!(heard(&mut other), ["block.wool.place"]);
+
+    client.send(&PlayerActionC2s {
+        action: PlayerAction::StartDestroyBlock,
+        position: wool,
+        direction: Direction::Up,
+        sequence: VarInt(2),
+    });
+    tick(&mut app, 12);
+    client.send(&PlayerActionC2s {
+        action: PlayerAction::StopDestroyBlock,
+        position: wool,
+        direction: Direction::Up,
+        sequence: VarInt(3),
+    });
+    app.update();
+    assert_eq!(heard(&mut client), [""; 0]);
+    assert_eq!(heard(&mut other), ["event 2001"]);
+
+    let target = app.world().get::<EntityId>(second).unwrap().get();
+    move_player(&mut app, second, DVec3::new(1.5, 65.0, 9.5));
+    attack(&mut client, target);
+    app.update();
+    assert_eq!(heard(&mut client), ["entity.player.hurt"]);
+    assert_eq!(heard(&mut other), [""; 0]);
+
+    move_player(&mut app, first, arena::feet(enemy.bed.foot) + DVec3::Z);
+    dig_block(&mut app, &mut client, enemy.bed.foot);
+    assert_eq!(heard(&mut client), ["entity.ender_dragon.growl"]);
+    assert_eq!(
+        heard(&mut other),
+        ["event 2001", "entity.ender_dragon.growl"]
+    );
+
+    move_player(&mut app, first, arena::feet(base.shop));
+    command(&mut client, "buy wool");
+    app.update();
+    give(&mut app, first, 9, ItemKind::IronIngot, 4);
+    command(&mut client, "buy wool");
+    app.update();
+    let sounds = ["entity.villager.no", "entity.experience_orb.pickup"];
+    assert_eq!(heard(&mut client), sounds);
+
+    let drop = PlayerActionC2s {
+        action: PlayerAction::DropAllItems,
+        position: BlockPos::new(0, 0, 0),
+        direction: Direction::Down,
+        sequence: VarInt(0),
+    };
+    give(&mut app, first, 36, ItemKind::Obsidian, 3);
+    client.send(&drop);
+    app.update();
+    let [(landed, _, _)] = thrown(&mut app)[..] else {
+        panic!("one item on the ground");
+    };
+    tick(&mut app, 45);
+    heard(&mut client);
+    heard(&mut other);
+    move_player(&mut app, first, landed);
+    app.update();
+    assert!(heard(&mut client).contains(&"pickup x3 own true".to_owned()));
+    assert!(heard(&mut other).contains(&"pickup x3 own false".to_owned()));
+}
+
+#[test]
+fn a_match_starts_and_ends_with_a_sound() {
+    let mut app = setup(true);
+    let players = ["First", "Second"].map(|name| connect(&mut app, name));
+    let [(_, mut first), (_, mut second)] = players;
+    queue(&mut first, Mode::Solo);
+    queue(&mut second, Mode::Solo);
+    tick(&mut app, START_DELAY + 3);
+    let mut expected = vec!["block.note_block.hat"; 5];
+    expected.push("entity.player.levelup");
+    assert_eq!(heard(&mut first), expected);
+    assert_eq!(heard(&mut second), expected);
+
+    command(&mut second, "lobby");
+    tick(&mut app, 3);
+    assert_eq!(heard(&mut first), ["entity.player.levelup"]);
+    assert_eq!(heard(&mut second), [""; 0]);
+}

@@ -1,223 +1,279 @@
-use std::borrow::Cow;
+//! The one list of commands. A module registers a command with `add_command`
+//! and reads the `CommandInvoked` events that carry its name. Players and the
+//! console come in through `ConsoleCommand`.
 
 use valence::event_loop::PacketEvent;
+use valence::prelude::*;
 use valence::protocol::packets::play::command_tree_s2c::{Node, NodeData, Parser, StringArg};
-use valence::protocol::packets::play::scoreboard_display_s2c::ScoreboardPosition;
-use valence::protocol::packets::play::scoreboard_objective_update_s2c::{
-    ObjectiveMode, ObjectiveRenderType,
-};
-use valence::protocol::packets::play::scoreboard_player_update_s2c::ScoreboardPlayerUpdateAction;
-use valence::protocol::packets::play::{
-    CommandExecutionC2s, CommandTreeS2c, ScoreboardDisplayS2c, ScoreboardObjectiveUpdateS2c,
-    ScoreboardPlayerUpdateS2c,
-};
+use valence::protocol::packets::play::{CommandExecutionC2s, CommandTreeS2c};
+use valence::protocol::{VarInt, WritePacket};
 
-use super::*;
+use super::GameSet;
+use crate::config::Settings;
 
-const OBJECTIVE: &str = "rustbed";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sender {
+    #[allow(dead_code)] // For the server console.
+    Console,
+    Player(Entity),
+}
 
-pub(super) fn advertise(client: &mut Client) {
-    let literal = |name: &str, executable, children| Node {
-        data: NodeData::Literal { name: name.into() },
-        executable,
-        children,
-        redirect_node: None,
-    };
-    let mut nodes = vec![
-        Node {
+impl Sender {
+    pub fn player(self) -> Option<Entity> {
+        match self {
+            Self::Player(player) => Some(player),
+            Self::Console => None,
+        }
+    }
+}
+
+/// A command line to run, without the slash.
+#[derive(Event, Clone, Debug)]
+pub struct ConsoleCommand {
+    pub sender: Sender,
+    pub text: String,
+}
+
+/// A registered command that the sender may run.
+#[derive(Event, Clone, Debug)]
+pub struct CommandInvoked {
+    pub sender: Sender,
+    pub name: &'static str,
+    pub args: Vec<String>,
+}
+
+/// A line for the sender of a command.
+#[derive(Event, Clone, Debug)]
+pub struct Reply {
+    pub to: Sender,
+    pub text: String,
+}
+
+impl Reply {
+    pub fn new(to: Sender, text: impl Into<String>) -> Self {
+        Self {
+            to,
+            text: text.into(),
+        }
+    }
+
+    pub fn to_player(player: Entity, text: impl Into<String>) -> Self {
+        Self::new(Sender::Player(player), text)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    Everyone,
+    /// The console, and the players in `Settings::admins`.
+    #[allow(dead_code)] // For admin commands.
+    Admin,
+    #[allow(dead_code)] // For commands such as `stop`.
+    Console,
+}
+
+/// What may follow the name of a command, which is also what clients complete.
+#[derive(Clone, Debug)]
+pub enum Args {
+    Nothing,
+    /// One word of the client's choosing.
+    Word(&'static str),
+    /// One word or more, such as a message. The handler gets the words.
+    #[allow(dead_code)] // For commands such as `say` and `kick`.
+    Text(&'static str),
+    /// One of these words. The handler gets whatever was typed.
+    Choices(Vec<&'static str>),
+}
+
+#[derive(Clone, Debug)]
+pub struct CommandSpec {
+    pub name: &'static str,
+    /// How to type it, such as "/buy <item>".
+    pub usage: &'static str,
+    pub permission: Permission,
+    pub args: Args,
+}
+
+impl CommandSpec {
+    pub fn simple(name: &'static str, usage: &'static str, permission: Permission) -> Self {
+        Self {
+            name,
+            usage,
+            permission,
+            args: Args::Nothing,
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct CommandRegistry(Vec<CommandSpec>);
+
+pub trait CommandAppExt {
+    fn add_command(&mut self, spec: CommandSpec) -> &mut Self;
+}
+
+impl CommandAppExt for App {
+    fn add_command(&mut self, spec: CommandSpec) -> &mut Self {
+        self.init_resource::<CommandRegistry>();
+        let mut registry = self.world_mut().resource_mut::<CommandRegistry>();
+        assert!(
+            registry.0.iter().all(|other| other.name != spec.name),
+            "/{} is registered twice",
+            spec.name
+        );
+        registry.0.push(spec);
+        self
+    }
+}
+
+impl CommandRegistry {
+    fn allowed(permission: Permission, sender: Sender, admin: bool) -> bool {
+        match permission {
+            Permission::Everyone => true,
+            Permission::Admin => admin || sender == Sender::Console,
+            Permission::Console => sender == Sender::Console,
+        }
+    }
+
+    /// The command tree for a client, with the commands that it may run.
+    fn tree(&self, player: Sender, admin: bool) -> CommandTreeS2c {
+        let commands: Vec<_> = self
+            .0
+            .iter()
+            .filter(|spec| Self::allowed(spec.permission, player, admin))
+            .collect();
+        let literal = |name: &str, executable| Node {
+            data: NodeData::Literal { name: name.into() },
+            executable,
+            children: Vec::new(),
+            redirect_node: None,
+        };
+        let mut nodes = vec![Node {
             data: NodeData::Root,
             executable: false,
-            children: (1..=4).map(VarInt).collect(),
+            children: (1..=commands.len() as i32).map(VarInt).collect(),
             redirect_node: None,
-        },
-        literal("shop", true, vec![]),
-        literal("buy", false, vec![VarInt(5)]),
-        literal("play", true, (6..=10).map(VarInt).collect()),
-        literal("lobby", true, vec![]),
-        Node {
-            data: NodeData::Argument {
-                name: "item".into(),
-                parser: Parser::String(StringArg::SingleWord),
-                suggestion: None,
-            },
-            executable: true,
-            children: vec![],
-            redirect_node: None,
-        },
-    ];
-    nodes.extend(Mode::ALL.map(|mode| literal(mode.command(), true, vec![])));
-    client.write_packet(&CommandTreeS2c {
-        commands: nodes,
-        root_index: VarInt(0),
-    });
-}
-
-pub(super) fn dispatch(
-    mut commands: Commands,
-    mut packets: EventReader<PacketEvent>,
-    server: Res<Server>,
-    layers: Res<Layers>,
-    menus: Res<shop::Menus>,
-    mut matches: ResMut<Matches>,
-    mut clients: Query<PlayerQuery, Without<Despawned>>,
-) {
-    for event in packets.read() {
-        let Some(packet) = event.decode::<CommandExecutionC2s>() else {
-            continue;
-        };
-        let Ok(mut entry) = clients.get_mut(event.client) else {
-            continue;
-        };
-        let mut args = packet.command.0.split_whitespace();
-        match (args.next(), args.next(), args.next()) {
-            (Some("play"), Some(name), None) => {
-                if let Some(mode) = Mode::ALL.into_iter().find(|mode| mode.command() == name) {
-                    queue(&mut matches, event.client, &mut entry, mode);
-                } else {
-                    play_help(&mut entry.client);
+        }];
+        nodes.extend(commands.iter().map(|spec| {
+            literal(
+                spec.name,
+                !matches!(spec.args, Args::Word(_) | Args::Text(_)),
+            )
+        }));
+        for (index, spec) in commands.iter().enumerate() {
+            let first = nodes.len() as i32;
+            let argument = |name: &str, kind| Node {
+                data: NodeData::Argument {
+                    name: name.into(),
+                    parser: Parser::String(kind),
+                    suggestion: None,
+                },
+                executable: true,
+                children: Vec::new(),
+                redirect_node: None,
+            };
+            match &spec.args {
+                Args::Nothing => {}
+                Args::Word(name) => nodes.push(argument(name, StringArg::SingleWord)),
+                Args::Text(name) => nodes.push(argument(name, StringArg::GreedyPhrase)),
+                Args::Choices(words) => {
+                    nodes.extend(words.iter().map(|word| literal(word, true)));
                 }
             }
-            (Some("play"), _, _) => play_help(&mut entry.client),
-            (Some("lobby"), None, None) => {
-                matches.leave_queue(event.client);
-                return_to_lobby(
-                    &mut commands,
-                    event.client,
-                    &mut entry,
-                    layers.lobby,
-                    server.current_tick(),
-                );
-                entry
-                    .client
-                    .send_chat_message("Returned to the Bed Wars lobby.");
-            }
-            (Some("shop"), None, None) => {
-                if shop::at_shop(&entry, &matches, false).is_some() {
-                    shop::open(&mut commands, event.client, &mut entry, menus.items);
-                } else {
-                    entry
-                        .client
-                        .send_chat_message("Use /shop at your base's item shop.");
-                }
-            }
-            (Some("buy"), Some("sword"), None) => {
-                shop::buy(&mut matches, &mut entry, "stone_sword");
-            }
-            (Some("buy"), Some(item), None) => shop::buy(&mut matches, &mut entry, item),
-            _ => entry
-                .client
-                .send_chat_message("Commands: /play, /lobby, /shop, /buy <item>."),
+            nodes[index + 1].children = (first..nodes.len() as i32).map(VarInt).collect();
+        }
+        CommandTreeS2c {
+            commands: nodes,
+            root_index: VarInt(0),
         }
     }
 }
 
-fn play_help(client: &mut Client) {
-    for mode in Mode::ALL {
-        client.send_chat_message(format!("{}: /play {}", mode.name(), mode.command()));
+fn is_admin(settings: &Settings, name: Option<&Username>) -> bool {
+    name.is_some_and(|name| settings.admins.iter().any(|admin| admin == &name.0))
+}
+
+fn advertise(
+    registry: Res<CommandRegistry>,
+    settings: Res<Settings>,
+    mut clients: Query<(Entity, &mut Client, Option<&Username>), Added<Client>>,
+) {
+    for (player, mut client, name) in &mut clients {
+        let tree = registry.tree(Sender::Player(player), is_admin(&settings, name));
+        client.write_packet(&tree);
     }
 }
 
-pub(super) fn queue(
-    matches: &mut Matches,
-    entity: Entity,
-    entry: &mut PlayerQueryItem,
-    mode: Mode,
-) {
-    if entry.player.seat.is_some() {
-        entry
-            .client
-            .send_chat_message("Use /lobby to leave your match first.");
-        return;
-    }
-    let target = matches.round(mode);
-    if target.queue.contains(&entity) {
-        entry
-            .client
-            .send_chat_message("You are already in this queue.");
-        return;
-    }
-    if target.queue.len() >= mode.capacity() {
-        entry
-            .client
-            .send_chat_message("This queue is full. Try again once it starts.");
-        return;
-    }
-    matches.leave_queue(entity);
-    let round = matches.round_mut(mode);
-    round.queue.push_back(entity);
-    entry.client.send_chat_message(format!(
-        "Queued for {} ({}/{}). Use /lobby to leave.",
-        mode.name(),
-        round.queue.len(),
-        mode.capacity()
-    ));
-}
-
-pub(super) fn sidebar(
-    entry: &mut PlayerQueryItem,
-    mode: Mode,
-    round: &Round,
-    alive: &[bool; 8],
-    elapsed: i64,
-) {
-    let seconds = (PLAY_TIMEOUT - elapsed + 19) / 20;
-    let mut lines = vec![format!(
-        "{} | {:02}:{:02}",
-        mode.name(),
-        seconds / 60,
-        seconds % 60
-    )];
-    lines.extend(mode.bases().map(|base| {
-        let state = if !alive[base.index] {
-            "Out"
-        } else if round.teams[base.index].bed {
-            "Bed intact"
-        } else {
-            "Bed gone"
-        };
-        format!("{}: {state}", base.name())
-    }));
-    if entry.player.sidebar.is_empty() {
-        entry.client.write_packet(&ScoreboardObjectiveUpdateS2c {
-            objective_name: OBJECTIVE,
-            mode: ObjectiveMode::Create {
-                objective_display_name: Cow::Owned("BED WARS".into_text()),
-                render_type: ObjectiveRenderType::Integer,
-            },
-        });
-        entry.client.write_packet(&ScoreboardDisplayS2c {
-            position: ScoreboardPosition::Sidebar,
-            score_name: OBJECTIVE,
-        });
-    }
-    for (index, line) in lines.iter().enumerate() {
-        if let Some(old) = entry.player.sidebar.get(index) {
-            if old == line {
-                continue;
-            }
-            entry.client.write_packet(&ScoreboardPlayerUpdateS2c {
-                entity_name: old,
-                action: ScoreboardPlayerUpdateAction::Remove {
-                    objective_name: OBJECTIVE,
-                },
+fn packets(mut packets: EventReader<PacketEvent>, mut commands: EventWriter<ConsoleCommand>) {
+    for event in packets.read() {
+        if let Some(packet) = event.decode::<CommandExecutionC2s>() {
+            commands.send(ConsoleCommand {
+                sender: Sender::Player(event.client),
+                text: packet.command.0.to_owned(),
             });
         }
-        entry.client.write_packet(&ScoreboardPlayerUpdateS2c {
-            entity_name: line,
-            action: ScoreboardPlayerUpdateAction::Update {
-                objective_name: OBJECTIVE,
-                objective_score: VarInt((lines.len() - index) as i32),
-            },
-        });
     }
-    entry.player.sidebar = lines;
 }
 
-pub(super) fn clear_sidebar(entry: &mut PlayerQueryItem) {
-    if !entry.player.sidebar.is_empty() {
-        entry.client.write_packet(&ScoreboardObjectiveUpdateS2c {
-            objective_name: OBJECTIVE,
-            mode: ObjectiveMode::Remove,
-        });
+/// Matches each line with a command, or says what there is.
+fn dispatch(
+    registry: Res<CommandRegistry>,
+    settings: Res<Settings>,
+    names: Query<&Username>,
+    mut lines: EventReader<ConsoleCommand>,
+    mut invoked: EventWriter<CommandInvoked>,
+    mut replies: EventWriter<Reply>,
+) {
+    for line in lines.read() {
+        let sender = line.sender;
+        let name = sender.player().and_then(|player| names.get(player).ok());
+        let admin = is_admin(&settings, name);
+        let allowed = || {
+            registry
+                .0
+                .iter()
+                .filter(|spec| CommandRegistry::allowed(spec.permission, sender, admin))
+        };
+        let mut words = line.text.split_whitespace();
+        let command = words.next();
+        let args: Vec<_> = words.map(str::to_owned).collect();
+        let spec = allowed()
+            .find(|spec| Some(spec.name) == command)
+            .filter(|spec| match spec.args {
+                Args::Nothing => args.is_empty(),
+                Args::Word(_) => args.len() == 1,
+                Args::Text(_) => !args.is_empty(),
+                Args::Choices(_) => true,
+            });
+        match spec {
+            Some(spec) => {
+                invoked.send(CommandInvoked {
+                    sender,
+                    name: spec.name,
+                    args,
+                });
+            }
+            None => {
+                let usages: Vec<_> = allowed().map(|spec| spec.usage).collect();
+                let text = format!("Commands: {}.", usages.join(", "));
+                replies.send(Reply::new(sender, text));
+            }
+        }
     }
 }
+
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<CommandRegistry>()
+        .add_event::<ConsoleCommand>()
+        .add_event::<CommandInvoked>()
+        .add_event::<Reply>()
+        .add_systems(
+            Update,
+            (advertise, packets, dispatch)
+                .chain()
+                .in_set(GameSet::Input),
+        );
+}
+
+#[cfg(test)]
+mod tests;

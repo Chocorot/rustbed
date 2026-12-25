@@ -1,10 +1,14 @@
 # Gameplay
 
 Pick a mode from the lobby guides or use a [queue command](../README.md#play).
-Once the queue has enough players, a 10-second countdown begins. Leaving before
-the match starts cancels the countdown if the queue drops below its required
-size. Each mode runs its own arena, with one live match per mode. Arrivals during
-a match can queue for the next one.
+You join the open match of that mode, or a new one, and wait on a platform above
+its arena. You cannot fall from it for good: you are put back. `/lobby` leaves.
+
+Once the match has enough players, a 10-second countdown begins. Leaving before
+the start cancels it if too few remain. At the start the platform disappears and
+everyone in the match is sent to their base. Several matches of a mode can run at
+once. A match that is full or has started takes no one else; the next player
+starts a new one.
 
 Solo and Doubles use eight-base arenas. 3s and 4s use four-base arenas. 4v4 has
 two opposing bases. All arenas have a central island and diamond side islands.
@@ -87,6 +91,6 @@ break still completes. Disconnecting or using `/lobby` forfeits the match.
 
 The scoreboard shows each team's bed state and time remaining. The last
 surviving team wins. A round ends in a draw if every team is eliminated or
-25 minutes elapse with more than one team alive. After results, the arena
-restores its beds, removes placed blocks and drops, and sends everyone back to
-the lobby to pick a mode.
+25 minutes elapse with more than one team alive. After results, everyone returns
+to the lobby to pick a mode, and the match and its arena are removed. Falling
+into the void within 10 seconds of a hit counts as a kill for the attacker.

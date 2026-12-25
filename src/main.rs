@@ -1,5 +1,7 @@
 mod arena;
+mod config;
 mod game;
+mod map;
 mod net;
 
 use std::env;

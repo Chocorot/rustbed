@@ -104,3 +104,4 @@ Right-click a lobby guide or run one of these commands to join a queue.
 - Use `/lobby` to leave a queue or forfeit your current match.
 
 Run `cargo test --locked --bin rustbed` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.
+[The architecture guide](docs/architecture.md) is for changing the code.
