@@ -120,6 +120,14 @@ change `Player::health` to damage someone. Spawn protection, the hurt window,
 void credit, the health packet and death follow from it. `Cause::Void` and
 `Cause::Operator` ignore protection. `player::die` is the only way to die.
 
+Two things learned the hard way:
+
+- A client that hits while sprinting stops sprinting at once, often in the same
+  tick. `combat::swings` therefore notes the sprint in `EventLoopUpdate`, packet
+  by packet. Reading sprint events in `Update` loses it.
+- Rays count a block's face as part of the block. The middle of an explosion must
+  be a little in front of what it hit, or `exposure` is zero and nobody is pushed.
+
 ## Showing things
 
 - `titles::ShowTitle::new(player, title, subtitle)`, sent as an event.

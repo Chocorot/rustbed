@@ -1,6 +1,6 @@
 //! Hitting, blocking and damage. Everything that hurts sends a `Hurt`.
 
-use valence::event_loop::PacketEvent;
+use valence::event_loop::{EventLoopUpdate, PacketEvent};
 use valence::keepalive::Ping;
 use valence::layer::Layer;
 use valence::prelude::*;
@@ -61,18 +61,51 @@ impl Hurt {
     }
 }
 
-/// Notes sprinting and raising or lowering a sword.
+/// An attack as the client made it. A client that hits while it sprints stops
+/// sprinting at once, often within the same tick, so what counts is noted when
+/// the attack arrives.
+#[derive(Event, Clone, Copy, Debug)]
+struct Swing {
+    attacker: Entity,
+    target: Entity,
+    sprinting: bool,
+}
+
+/// Runs for every packet, so that sprinting and attacks stay in the order in
+/// which the client sent them.
+fn swings(
+    mut sprint: EventReader<SprintEvent>,
+    mut attacks: EventReader<InteractEntityEvent>,
+    mut players: Query<&mut Player, Without<Despawned>>,
+    mut swings: EventWriter<Swing>,
+) {
+    for event in sprint.read() {
+        if let Ok(mut player) = players.get_mut(event.client) {
+            player.sprinting = event.state == SprintState::Start;
+            player.sprint_renewed = player.sprinting;
+        }
+    }
+    for event in attacks.read() {
+        if event.interact != EntityInteraction::Attack {
+            continue;
+        }
+        if let Ok(mut player) = players.get_mut(event.client) {
+            player.sprint_renewed = false;
+            swings.send(Swing {
+                attacker: event.client,
+                target: event.entity,
+                sprinting: player.sprinting,
+            });
+        }
+    }
+}
+
+/// Notes raising or lowering a sword.
 fn inputs(
     matches: Query<&Match, Without<Despawned>>,
     mut packets: EventReader<PacketEvent>,
-    mut sprint: EventReader<SprintEvent>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
 ) {
-    for event in sprint.read() {
-        if let Ok(mut entry) = clients.get_mut(event.client) {
-            entry.player.sprinting = event.state == SprintState::Start;
-        }
-    }
     for event in packets.read() {
         let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
@@ -192,17 +225,15 @@ fn melee(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
     matches: Query<(&Match, &ChunkLayer), Without<Despawned>>,
-    mut events: EventReader<InteractEntityEvent>,
+    mut swings: EventReader<Swing>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
     mut world: Melee,
 ) {
     let tick = server.current_tick();
     let rules = &gameplay.combat;
-    for event in events.read() {
-        if event.interact != EntityInteraction::Attack {
-            continue;
-        }
-        let Ok([mut attacker, victim]) = clients.get_many_mut([event.client, event.entity]) else {
+    for swing in swings.read() {
+        let Ok([mut attacker, victim]) = clients.get_many_mut([swing.attacker, swing.target])
+        else {
             continue;
         };
         let (Some(attacking), Some(defending)) = (attacker.player.alive(), victim.player.alive())
@@ -223,8 +254,8 @@ fn melee(
         }
         let eye = physics::eye(attacker.position.0, attacker.entity_flags.sneaking());
         let sneaking = victim.entity_flags.sneaking();
-        let ping = world.pings.get(event.client).map_or(0, |ping| ping.0);
-        let trail = world.trails.get(event.entity).ok();
+        let ping = world.pings.get(swing.attacker).map_or(0, |ping| ping.0);
+        let trail = world.trails.get(swing.target).ok();
         let past = (1..=rewind(rules, ping)).filter_map(|ago| Some(trail?.back(ago)));
         let reached = std::iter::once(victim.position.0)
             .chain(past)
@@ -237,7 +268,7 @@ fn melee(
         attacker.player.protected_until = attacker.player.protected_until.min(tick);
         let held = attacker.inventory.slot(attacker.held.slot());
         let item = held.item;
-        let effects = world.effects.get(event.client).ok();
+        let effects = world.effects.get(swing.attacker).ok();
         let level = |effect| effects.map_or(0, |effects| effects.level(effect));
         let mut damage = weapon_damage(&gameplay, item);
         damage *= 1.0 + rules.strength_per_level * f32::from(level(StatusEffect::Strength));
@@ -264,15 +295,15 @@ fn melee(
             damage += rules.sharpness_bonus * f32::from(team.max(own));
         }
         let extra = items::enchantment(held, "knockback").clamp(0, 10) as u8;
-        let levels = extra + u8::from(attacker.player.sprinting);
+        let levels = extra + u8::from(swing.sprinting);
         let motion = trail.map_or(DVec3::ZERO, Trail::velocity);
         let mut away = victim.position.0 - attacker.position.0;
         if away.x == 0.0 && away.z == 0.0 {
             away = attacker.look.vec().as_dvec3();
         }
         world.hurts.send(Hurt {
-            victim: event.entity,
-            attacker: Some(event.client),
+            victim: swing.target,
+            attacker: Some(swing.attacker),
             cause: Cause::Melee,
             amount: damage,
             knockback: Some(knockback(rules, motion, away, attacker.look.yaw, levels)),
@@ -528,7 +559,7 @@ fn damage(
         if let Some(Ok((_, mut entry))) =
             hurt.attacker.filter(|_| melee).map(|a| clients.get_mut(a))
         {
-            entry.player.sprinting = false;
+            entry.player.sprinting &= entry.player.sprint_renewed;
         }
     }
 }
@@ -553,15 +584,18 @@ fn heal(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_event::<Hurt>().add_systems(
-        Update,
-        (
-            inputs.in_set(GameSet::Input),
-            melee.in_set(GameSet::Act),
-            heal.in_set(GameSet::Simulate),
-            damage.in_set(GameSet::Damage),
-        ),
-    );
+    app.add_event::<Hurt>()
+        .add_event::<Swing>()
+        .add_systems(EventLoopUpdate, swings)
+        .add_systems(
+            Update,
+            (
+                inputs.in_set(GameSet::Input),
+                melee.in_set(GameSet::Act),
+                heal.in_set(GameSet::Simulate),
+                damage.in_set(GameSet::Damage),
+            ),
+        );
 }
 
 #[cfg(test)]

@@ -2,6 +2,8 @@ use valence::inventory::InventoryKind;
 
 use super::{defence, knockback, reduce, Cause, Defence};
 use crate::game::support::*;
+use valence::protocol::packets::play::client_command_c2s::ClientCommand;
+use valence::protocol::packets::play::ClientCommandC2s;
 
 #[test]
 fn combat_checks_blocking_hurt_window_and_independent_matches() {
@@ -100,6 +102,46 @@ fn a_sprint_counts_for_one_hit() {
     attack(&mut client, target);
     app.update();
     assert!(!player(&app, first).sprinting);
+}
+
+fn sprint(client: &mut MockClientHelper, action: ClientCommand) {
+    client.send(&ClientCommandC2s {
+        entity_id: VarInt(0),
+        action,
+        jump_boost: VarInt(0),
+    });
+}
+
+#[test]
+fn a_hit_has_the_sprint_that_the_client_ends_right_after_it() {
+    let mut app = setup(true);
+    let [(first, mut client, _), (second, _, _)] = solo(&mut app);
+    record::<super::Hurt>(&mut app);
+    let target = app.world().get::<EntityId>(second).unwrap().get();
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 0.5));
+    move_player(&mut app, second, DVec3::new(0.5, 65.0, 2.0));
+    tick(&mut app, 3);
+    // All in one tick, as clients send it.
+    sprint(&mut client, ClientCommand::StartSprinting);
+    attack(&mut client, target);
+    sprint(&mut client, ClientCommand::StopSprinting);
+    app.update();
+    tick(&mut app, 12);
+    attack(&mut client, target);
+    // A sprint that starts after the hit is for the next one.
+    sprint(&mut client, ClientCommand::StartSprinting);
+    app.update();
+    assert!(player(&app, first).sprinting);
+    tick(&mut app, 12);
+    attack(&mut client, target);
+    app.update();
+    let rules = Gameplay::default().combat;
+    let pushed: Vec<_> = recorded::<super::Hurt>(&app)
+        .iter()
+        .map(|hurt| hurt.knockback.unwrap().z.round())
+        .collect();
+    let far = rules.knockback + rules.sprint_knockback;
+    assert_eq!(pushed, [far, rules.knockback, far]);
 }
 
 #[test]

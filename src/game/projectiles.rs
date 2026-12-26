@@ -733,11 +733,13 @@ fn flight(
         });
         if fireball {
             commands.entity(entity).insert(Despawned);
+            // In front of the block, whose face would hide it from everyone.
+            let back = flight.velocity.normalize_or_zero() * 0.06;
             landing_events.blasts.0.push_back(Blast {
                 id: flight.id,
                 owner: Some(flight.owner),
                 team: Some(flight.team),
-                position: reached,
+                position: reached - back,
                 item: flight.item,
             });
             continue;

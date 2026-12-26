@@ -133,7 +133,9 @@ pub fn broken(
 
 /// The part of a player's body that the middle of an explosion can see.
 pub fn exposure(world: &impl physics::Solids, center: DVec3, feet: DVec3) -> f64 {
-    let size = DVec3::new(0.6, 1.8, 0.6);
+    // A little inside the body, or the floor that it stands on would hide it.
+    let size = DVec3::new(0.598, 1.798, 0.598);
+    let feet = feet + DVec3::Y * 0.001;
     let step = DVec3::ONE / (size * 2.0 + DVec3::ONE);
     let (mut seen, mut all) = (0, 0);
     let mut x = 0.0;

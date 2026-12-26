@@ -307,3 +307,55 @@ fn stress_of_many_things_in_the_air() {
         tick(&mut app, 60);
     }
 }
+
+/// Shoots a fireball and says how fast the one who shot it is thrown.
+fn fireball_jump(app: &mut App, entity: Entity, client: &mut MockClientHelper, at: DVec3) -> Vec3 {
+    use valence::protocol::packets::play::EntityVelocityUpdateS2c;
+    move_player(app, entity, at);
+    give(app, entity, 36, ItemKind::FireCharge, 1);
+    client.send(&UpdateSelectedSlotC2s { slot: 0 });
+    tick(app, 12);
+    hush([&mut *client]);
+    right_click(client);
+    tick(app, 8);
+    let frames = client.collect_received().0;
+    let push = frames
+        .iter()
+        .filter(|frame| frame.id == EntityVelocityUpdateS2c::ID)
+        .map(|frame| frame.decode::<EntityVelocityUpdateS2c>().unwrap())
+        .find(|packet| packet.entity_id.0 == 0)
+        .unwrap_or_else(|| panic!("no push at {at}"));
+    Vec3::from(push.velocity.0.map(|part| f32::from(part) / 400.0))
+}
+
+#[test]
+fn a_fireball_at_a_block_always_pushes() {
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    app.world_mut().get_mut::<Player>(first).unwrap().health = 1000.0;
+    // On the floor, at many places and angles, as each rounds differently.
+    for step in 0..24 {
+        let offset = f64::from(step) * 0.037;
+        aim(&mut app, first, 0.0, 60.0 + step as f32 * 1.25);
+        let at = DVec3::new(0.3 + offset, 65.0, 2.2 + offset);
+        let push = fireball_jump(&mut app, first, &mut client, at);
+        assert!(push.y > 5.0, "{push} at {at}");
+    }
+    // And at a wall in front of the eyes.
+    for y in 65..68 {
+        for x in -2..3 {
+            set_block(
+                &mut app,
+                Mode::Solo,
+                BlockPos::new(x, y, 5),
+                BlockState::STONE,
+            );
+        }
+    }
+    for step in 0..8 {
+        aim(&mut app, first, 0.0, step as f32);
+        let at = DVec3::new(0.5, 65.0, 3.2 + f64::from(step) * 0.07);
+        let push = fireball_jump(&mut app, first, &mut client, at);
+        assert!(push.z < -4.0, "{push} at {at}");
+    }
+}

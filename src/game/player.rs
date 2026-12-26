@@ -62,6 +62,9 @@ pub struct Player {
     /// Who hurt the player in this life, and when.
     pub attackers: Vec<(Entity, i64)>,
     pub sprinting: bool,
+    /// Started to sprint since the last swing, so a hit of that swing does not
+    /// use this sprint up.
+    pub sprint_renewed: bool,
     pub block_slot: Option<u16>,
     pub fall_peak: f64,
     pub digging: Option<(BlockPos, i64)>,
@@ -83,6 +86,7 @@ impl Default for Player {
             last_damage: 0.0,
             attackers: Vec::new(),
             sprinting: false,
+            sprint_renewed: false,
             block_slot: None,
             fall_peak: 0.0,
             digging: None,
