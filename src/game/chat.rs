@@ -12,6 +12,7 @@ use super::commands::{
 use super::dragons::DragonStruck;
 use super::format;
 use super::matches::{EndReason, Match, Phase};
+use super::party::Parties;
 use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::signals::*;
@@ -126,6 +127,15 @@ fn add_guard(mut commands: Commands, players: Query<Entity, Added<Player>>) {
     }
 }
 
+/// Where a message goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Channel {
+    /// To those near: the lobby, the queue or the team.
+    Near,
+    Shout,
+    Party,
+}
+
 /// Who a player's message reaches, and how it begins. `shout` asks for
 /// everyone in the match.
 fn route(
@@ -163,6 +173,7 @@ fn route(
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn talk(
     server: Res<Server>,
+    parties: Res<Parties>,
     mut typed: EventReader<ChatMessageEvent>,
     mut invoked: EventReader<CommandInvoked>,
     mut guards: Query<&mut Guard>,
@@ -174,12 +185,17 @@ fn talk(
     let tick = server.current_tick();
     let said = typed
         .read()
-        .map(|event| (event.client, event.message.to_string(), false));
-    let shouted = invoked
-        .read()
-        .filter(|c| c.name == "shout")
-        .filter_map(|c| Some((c.sender.player()?, c.args.join(" "), true)));
-    for (speaker, message, shout) in said.chain(shouted) {
+        .map(|event| (event.client, event.message.to_string(), Channel::Near));
+    let sent = invoked.read().filter_map(|command| {
+        let (channel, words) = match (command.name, command.args.split_first()) {
+            ("shout", _) => (Channel::Shout, &command.args[..]),
+            ("party", Some((word, rest))) if word == "chat" => (Channel::Party, rest),
+            _ => return None,
+        };
+        Some((command.sender.player()?, words.join(" "), channel))
+    });
+    for (speaker, message, channel) in said.chain(sent) {
+        let shout = channel == Channel::Shout;
         let Ok((_, player)) = players.get(speaker) else {
             continue;
         };
@@ -211,12 +227,25 @@ fn talk(
                 continue;
             }
         }
+        let party = parties.of(speaker);
+        if channel == Channel::Party && party.is_none() {
+            tell(speaker, "§cYou are not in a party.".into());
+            continue;
+        }
         if let Err(why) = guard.allow(&text, tick) {
             tell(speaker, why.into());
             continue;
         }
         if shout {
             guard.shout_from = tick + SHOUT_TICKS;
+        }
+        if let Some(party) = party.filter(|_| channel == Channel::Party) {
+            // Not for the log: it is between them.
+            let line = format!("§9Party §8> {}§7: §f{text}", names.full(speaker));
+            for player in party.online() {
+                tell(player, line.clone());
+            }
+            continue;
         }
         let (to, tag) = route(speaker, player, shout, &matches, &players);
         let line = format!("{tag}{}§7: §f{text}", names.full(speaker));
@@ -255,7 +284,16 @@ fn comings(
 fn replies(mut replies: EventReader<Reply>, mut audience: Audience) {
     for reply in replies.read() {
         match reply.to {
-            Sender::Player(player) => audience.one(player, reply.text.clone()),
+            Sender::Player(player) => {
+                let mut text = Text::text(reply.text.clone());
+                for (label, command) in &reply.buttons {
+                    let label = Text::text(label.clone());
+                    text = text + " " + label.on_click_run_command(command.clone());
+                }
+                if let Ok(mut client) = audience.clients.get_mut(player) {
+                    client.send_chat_message(text);
+                }
+            }
             Sender::Console => {
                 for line in reply.text.split('\n') {
                     tracing::info!(target: "console", "{}", format::plain(line));

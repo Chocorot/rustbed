@@ -139,7 +139,8 @@ Minecraft worlds: open them, change them, or copy your own in. See
 ## Play
 
 Right-click a lobby guide to pick a map, or run one of these commands to join a
-queue.
+queue. `/p <player>` invites a friend to your
+[party](docs/gameplay.md#parties), which plays together.
 
 | Mode | Teams × players | Command |
 | --- | ---: | --- |

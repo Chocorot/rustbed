@@ -54,6 +54,8 @@ pub struct CommandInvoked {
 pub struct Reply {
     pub to: Sender,
     pub text: String,
+    /// Words after the text, each with the command that a click on it runs.
+    pub buttons: Vec<(String, String)>,
 }
 
 impl Reply {
@@ -61,7 +63,14 @@ impl Reply {
         Self {
             to,
             text: text.into(),
+            buttons: Vec::new(),
         }
+    }
+
+    /// Adds a word that runs a command, with its slash, when it is clicked.
+    pub fn button(mut self, label: impl Into<String>, command: impl Into<String>) -> Self {
+        self.buttons.push((label.into(), command.into()));
+        self
     }
 
     /// A line in red: what was asked did not work.

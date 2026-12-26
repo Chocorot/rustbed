@@ -217,6 +217,7 @@ Right-click the chests at a base.
 | `/play <mode>` | | Joins a queue: `solo`, `doubles`, `3s`, `4s`, `4v4`, or Hypixel's names such as `bedwars_eight_one` |
 | `/lobby` | `/l`, `/hub`, `/leave` | Leaves the queue or the match |
 | `/rejoin` | `/rj` | Goes back to the match you left |
+| `/party <player>` | `/p` | Invites a player to your party. See [parties](#parties) |
 | `/shout <message>` | `/ac` | Talks to everyone in a team match |
 | `/stats [player]` | | Shows the numbers of a player |
 | `/title [name]` | | Lists your titles, or wears one. `none` takes it off |
@@ -227,6 +228,32 @@ Right-click the chests at a base.
 - A command that does not exist, one that is only for ops, and one typed wrongly
   each say so in red. The last shows how to type it.
 - Things are bought only at a keeper; there is no command for it.
+
+## Parties
+
+A party queues together and plays in one team as far as it fits.
+
+| Command | Who | Does |
+| --- | --- | --- |
+| `/p <player>` | Leader, moderators | Invites a player, who has 60 seconds to click **[ACCEPT]** or **[DENY]** |
+| `/p accept [player]`, `/p deny [player]` | The invited | Answers the newest invite, or that of a player |
+| `/p list`, `/pl` | All | Shows who is in it, with a green or red dot for online or not |
+| `/p chat <message>`, `/pc <message>` | All | Talks to the party, wherever they are |
+| `/p leave` | All | Leaves. The next in rank leads if that was the leader |
+| `/p kick <player>` | Leader, moderators | Removes a player of a lower rank |
+| `/p warp` | Leader | Brings everyone to the leader's queue or to the lobby |
+| `/p promote <player>` | Leader | Makes a member a moderator |
+| `/p transfer <player>` | Leader | Makes a member the leader |
+| `/p disband` | Leader | Ends the party |
+
+- Only the leader joins a queue, and everyone comes along. Who still plays in a
+  match stays there; who is out and only watches comes along.
+- The party enters a match that has room for all of it, or a new one. A party
+  with more players than the mode has places is told so. The most is 16.
+- A party that is larger than a team is split into teams. In Solo its players
+  fight each other. A match starts only when there are at least two teams.
+- The place of a member who disconnects is kept for 5 minutes. A party ends when
+  one player is left in it, and when the server stops.
 
 ## Chat
 

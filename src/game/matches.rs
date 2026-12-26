@@ -10,6 +10,7 @@ use valence::inventory::OpenInventory;
 use valence::prelude::*;
 
 use super::items::Gear;
+use super::party::Parties;
 use super::player::{self, Life, Player, PlayerQuery};
 use super::signals::*;
 use super::timer::Timer;
@@ -122,8 +123,12 @@ impl Match {
 
     /// Whether players can still join.
     pub fn open(&self) -> bool {
+        self.waiting() && self.roster.len() < self.mode.capacity()
+    }
+
+    /// Whether it has not started yet.
+    pub fn waiting(&self) -> bool {
         matches!(self.phase, Phase::Waiting | Phase::Countdown(_))
-            && self.roster.len() < self.mode.capacity()
     }
 
     /// Whether a place in it is kept for someone who left.
@@ -238,11 +243,13 @@ struct CountdownEvents<'w> {
     match_started: EventWriter<'w, MatchStarted>,
 }
 
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn countdown(
     server: Res<Server>,
     settings: Res<Settings>,
     gameplay: Res<Gameplay>,
     development: Res<Development>,
+    parties: Res<Parties>,
     mut matches: Query<(Entity, &mut Match, &mut ChunkLayer), Without<Despawned>>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
     mut events: CountdownEvents,
@@ -254,7 +261,10 @@ fn countdown(
         } else {
             required(&settings, *development, game.mode)
         };
-        let enough = game.roster.len() >= needed;
+        // A party that is one team waits for somebody to play against.
+        let places = || parties.teams(&game.roster, game.teams.len(), game.mode.team_size());
+        let enough =
+            game.roster.len() >= needed && (needed == 1 || places().iter().any(|&team| team != 0));
         match game.phase {
             Phase::Waiting if enough => {
                 let seconds = i64::from(settings.countdown_seconds);
@@ -274,7 +284,14 @@ fn countdown(
                 }
             }
             Phase::Countdown(_) => {
-                start(&mut game, &mut chunks, &mut players, &gameplay, tick);
+                start(
+                    &mut game,
+                    &mut chunks,
+                    &mut players,
+                    &gameplay,
+                    tick,
+                    &parties,
+                );
                 let mode = game.mode;
                 events.match_started.send(MatchStarted { id, mode });
             }
@@ -290,6 +307,7 @@ fn start(
     players: &mut Query<PlayerQuery, Without<Despawned>>,
     gameplay: &Gameplay,
     tick: i64,
+    parties: &Parties,
 ) {
     let map = game.map.clone();
     for pos in map.waiting_area.positions() {
@@ -300,11 +318,11 @@ fn start(
     for team in &mut game.teams {
         team.eliminated = true;
     }
-    for (index, &entity) in game.roster.iter().enumerate() {
+    let places = parties.teams(&game.roster, game.teams.len(), game.mode.team_size());
+    for (&entity, team) in game.roster.iter().zip(places) {
         let Ok(mut entry) = players.get_mut(entity) else {
             continue;
         };
-        let team = index % game.teams.len();
         game.teams[team].bed = true;
         game.teams[team].eliminated = false;
         entry.player.team = Some(team);

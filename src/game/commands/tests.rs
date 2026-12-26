@@ -36,8 +36,8 @@ fn admin_commands_are_for_admins_and_the_console() {
     app.update();
     assert!(offered(&mut boss_client).contains(&"kick".to_owned()));
     let everyone = [
-        "help", "play", "lobby", "l", "hub", "leave", "rejoin", "rj", "stats", "title", "shout",
-        "ac",
+        "help", "play", "lobby", "l", "hub", "leave", "party", "p", "pl", "pc", "rejoin", "rj",
+        "stats", "title", "shout", "ac",
     ];
     assert_eq!(offered(&mut other), everyone);
 
@@ -206,7 +206,10 @@ fn tab_completes_commands_words_and_players() {
     let (_, mut other) = connect(&mut app, "Bob");
     tick(&mut app, 2);
     let mut ask = |client: &mut MockClientHelper, text: &str| tab(&mut app, client, text);
-    assert_eq!(ask(&mut other, "/pl"), (1, vec!["play".into()]));
+    assert_eq!(
+        ask(&mut other, "/pl"),
+        (1, vec!["pl".into(), "play".into()])
+    );
     assert_eq!(ask(&mut other, "/play d"), (6, vec!["doubles".into()]));
     assert_eq!(ask(&mut other, "/stats bO"), (7, vec!["Boss".into()]));
     assert_eq!(ask(&mut other, "/kick B"), (6, vec![]));

@@ -8,9 +8,10 @@ use super::commands::{
     Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply, Sender,
 };
 use super::matches::{Maps, Match, MatchId};
-use super::player::{self, PlayerQuery};
+use super::party::Parties;
+use super::player::{self, Life, PlayerQuery};
 use super::signals::{MatchCreated, PlayerJoinedMatch};
-use super::GameSet;
+use super::{GameSet, Layers};
 use crate::arena::Mode;
 use crate::config::Settings;
 
@@ -25,6 +26,27 @@ pub struct JoinQueue {
     pub map: Option<String>,
 }
 
+/// Brings players who are not in a match to one that waits.
+#[derive(Event, Clone, Debug)]
+pub struct JoinMatch {
+    pub players: Vec<Entity>,
+    pub id: MatchId,
+}
+
+/// Gives a player a place in a match.
+fn add(game: &mut Match, id: MatchId, player: Entity) -> PlayerJoinedMatch {
+    if !game.roster.contains(&player) {
+        game.roster.push(player);
+    }
+    PlayerJoinedMatch {
+        id,
+        player,
+        mode: game.mode,
+        count: game.roster.len(),
+        capacity: game.mode.capacity(),
+    }
+}
+
 #[derive(bevy_ecs::system::SystemParam)]
 struct Worlds<'w> {
     server: Res<'w, Server>,
@@ -32,12 +54,15 @@ struct Worlds<'w> {
     biomes: Res<'w, BiomeRegistry>,
     maps: Res<'w, Maps>,
     settings: Res<'w, Settings>,
+    layers: Res<'w, Layers>,
+    parties: Res<'w, Parties>,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Requests<'w, 's> {
     queued: EventReader<'w, 's, JoinQueue>,
     invoked: EventReader<'w, 's, CommandInvoked>,
+    called: EventReader<'w, 's, JoinMatch>,
 }
 
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
@@ -66,11 +91,33 @@ fn handle(
             });
         }
     }
+    let tick = worlds.server.current_tick();
+
+    for JoinMatch {
+        players: called,
+        id,
+    } in requests.called.read()
+    {
+        let Ok((_, mut game)) = matches.get_mut(*id) else {
+            continue;
+        };
+        for &player in called {
+            if !game.open() {
+                let text = "There is no room in the match of your party.";
+                replies.send(Reply::error(Sender::Player(player), text));
+            } else if let Ok(mut entry) = players.get_mut(player) {
+                let lobby = worlds.layers.lobby;
+                player::return_to_lobby(&mut commands, player, &mut entry, lobby, tick);
+                joined.send(add(&mut game, *id, player));
+                player::enter_match(&mut entry, *id, tick);
+            }
+        }
+    }
 
     // Matches made now do not exist in the world until the end of this system.
     let mut fresh: Vec<(MatchId, Match)> = Vec::new();
     for request in wanted {
-        let Ok(mut entry) = players.get_mut(request.player) else {
+        let Ok(entry) = players.get(request.player) else {
             continue;
         };
         let mut reply = |text: &str| {
@@ -80,6 +127,36 @@ fn handle(
             reply("Use /lobby to leave your match first.");
             continue;
         }
+        let current = entry.player.match_id;
+        let mut group = vec![request.player];
+        if let Some(party) = worlds.parties.of(request.player) {
+            if !party.leads(request.player) {
+                reply("Only the party leader can start a game. /party leave to play alone.");
+                continue;
+            }
+            for member in party.online().into_iter().skip(1) {
+                let Ok(other) = players.get(member) else {
+                    continue;
+                };
+                // Who is out only watches, so they can come along.
+                if other.player.team.is_none() || other.player.life == Life::Eliminated {
+                    group.push(member);
+                } else {
+                    let name = party.name(member);
+                    reply(&format!(
+                        "{name} is still in a match and does not come along."
+                    ));
+                }
+            }
+            let most = request.mode.capacity();
+            if group.len() > most {
+                let (count, mode) = (group.len(), request.mode.name());
+                reply(&format!(
+                    "Your party has {count} players, but {mode} is for {most} at most."
+                ));
+                continue;
+            }
+        }
         // Who asks for a map joins only a match that will keep it.
         let fits = |game: &Match| {
             game.mode == request.mode
@@ -88,22 +165,28 @@ fn handle(
                     .as_ref()
                     .is_none_or(|name| game.locked && game.map.name == *name)
         };
-        let current = entry.player.match_id;
+        let whole = |game: &Match| group.iter().all(|player| game.roster.contains(player));
         let here = current.is_some_and(|id| {
-            matches.get(id).is_ok_and(|(_, game)| fits(game))
-                || fresh.iter().any(|(new, game)| *new == id && fits(game))
+            let old = matches.get(id).is_ok_and(|(_, g)| fits(g) && whole(g));
+            old || fresh
+                .iter()
+                .any(|(new, g)| *new == id && fits(g) && whole(g))
         });
         if here {
             reply("You are already in this queue.");
             continue;
         }
+        let fits = |game: &Match| {
+            let more = group.iter().filter(|p| !game.roster.contains(p)).count();
+            fits(game) && game.waiting() && game.roster.len() + more <= game.mode.capacity()
+        };
 
         let existing = matches
             .iter()
-            .find(|(_, game)| game.open() && fits(game))
+            .find(|(_, game)| fits(game))
             .map(|(id, _)| id)
             .or_else(|| {
-                let new = fresh.iter().find(|(_, game)| game.open() && fits(game));
+                let new = fresh.iter().find(|(_, game)| fits(game));
                 new.map(|(id, _)| *id)
             });
         let id = match existing {
@@ -146,17 +229,20 @@ fn handle(
                 &mut new.expect("just made").1
             }
         };
-        if !game.roster.contains(&request.player) {
-            game.roster.push(request.player);
+        for player in group {
+            let Ok(mut entry) = players.get_mut(player) else {
+                continue;
+            };
+            if entry.player.match_id == Some(id) {
+                continue;
+            }
+            if entry.player.team.is_some() {
+                let lobby = worlds.layers.lobby;
+                player::return_to_lobby(&mut commands, player, &mut entry, lobby, tick);
+            }
+            joined.send(add(game, id, player));
+            player::enter_match(&mut entry, id, tick);
         }
-        joined.send(PlayerJoinedMatch {
-            id,
-            player: request.player,
-            mode: game.mode,
-            count: game.roster.len(),
-            capacity: game.mode.capacity(),
-        });
-        player::enter_match(&mut entry, id, worlds.server.current_tick());
     }
 
     for (id, game) in fresh {
@@ -168,6 +254,7 @@ fn handle(
 
 pub(super) fn plugin(app: &mut App) {
     app.add_event::<JoinQueue>()
+        .add_event::<JoinMatch>()
         .add_command(CommandSpec::new(
             "play",
             Permission::Player,

@@ -87,7 +87,7 @@ with the file, the line and what is wrong.
 | `countdown_seconds` | `10` | From enough players to the start |
 | `maps` | `[]` | Names of the maps to use. Empty: all |
 | `admins` | `[]` | Player names that may run admin commands |
-| `[minimum_players]` | empty | Players needed to start, per mode, at least 2. A mode left out waits for a full roster |
+| `[minimum_players]` | empty | Players needed to start, per mode, at least 2, in at least two teams. A mode left out waits for a full roster |
 
 **Who can join**
 

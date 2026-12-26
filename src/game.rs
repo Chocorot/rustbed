@@ -28,6 +28,7 @@ pub mod mobs;
 pub mod motion;
 pub mod npc;
 pub mod operator;
+pub mod party;
 pub mod physics;
 pub mod player;
 pub mod projectiles;
@@ -148,6 +149,7 @@ impl Plugin for GamePlugin {
                 events::plugin,
             ))
             .add_plugins((
+                party::plugin,
                 traps::plugin,
                 utility::plugin,
                 tower::plugin,

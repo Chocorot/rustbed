@@ -47,6 +47,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `ui`, `titles` | Sidebar and action bar (`ShowActionBar`); titles (`ShowTitle`) |
 | `tab`, `teams` | Tab list; name colors, health under names |
 | `chat`, `sounds` | Chat, routing and announcements; sounds, particles, fireworks |
+| `party` | Parties: ranks, invites, and who shares a team (`Parties::teams`) |
 | `npc` | Lobby guides and shop keepers |
 | `map_menu` | Map chooser, map vote, leave item |
 | `hologram`, `leaderboard` | Floating text; the lobby boards |
@@ -295,7 +296,8 @@ for command in invoked.read().filter(|c| c.name == "kick") {
 - `Permission::Player` is everyone but the console. `Permission::Admin` is the
   console and `Settings::admins`: the admins of `config.toml` and of
   `data/ops.json`. The admin commands are in `server/admin.rs`.
-- Answer a mistake with `Reply::error`, which is red.
+- Answer a mistake with `Reply::error`, which is red. `Reply::button` adds a word
+  that runs a command when it is clicked.
 - The console sends `ConsoleCommand { sender: Sender::Console, text }`, without
   the slash. It gets replies without colors.
 - **Tab.** Clients since 1.13 complete from the command tree and ask only for
