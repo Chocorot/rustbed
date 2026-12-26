@@ -320,6 +320,8 @@ pub struct Standing {
     pub name: String,
     pub wins: u32,
     pub final_kills: u32,
+    pub beds: u32,
+    pub kills: u32,
     pub xp: u64,
 }
 
@@ -329,6 +331,8 @@ impl Standing {
             name: profile.name.clone(),
             wins: profile.total.wins,
             final_kills: profile.total.final_kills,
+            beds: profile.total.beds,
+            kills: profile.total.kills,
             xp: profile.xp,
         }
     }

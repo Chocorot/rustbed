@@ -12,7 +12,7 @@ use super::check::Findings;
 use super::files::{self, Files};
 use super::lobby::Lobby;
 use super::markers::Kind;
-use super::{build, lobby, markers, meta, schem, world};
+use super::{build, lobby, markers, meta, places, schem, world};
 use crate::config::Generators;
 use crate::map::Map;
 
@@ -80,6 +80,8 @@ const EARLIER: &[(&str, &str)] = &[
 pub struct Report {
     pub name: String,
     pub findings: Findings,
+    /// What is wrong with its `places.toml`, which is not used then.
+    pub misplaced: Vec<String>,
     pub map: Option<Arc<Map>>,
     pub lobby: Option<Lobby>,
 }
@@ -91,6 +93,7 @@ impl Report {
         Self {
             name: name.into(),
             findings,
+            misplaced: Vec::new(),
             map: None,
             lobby: None,
         }
@@ -147,16 +150,28 @@ fn read(name: &str, files: &Files, schematic: Option<&str>) -> Result<Report> {
         ));
     }
     let markers = markers::take(&mut source, &mut findings);
-    let is_lobby = markers.iter().any(|marker| marker.kind == Kind::Lobby);
+    let (own, misplaced) = match places::read(files) {
+        Ok(own) => (own, Vec::new()),
+        Err(mistakes) => (None, mistakes),
+    };
+    for mistake in &misplaced {
+        findings.warn(format!("{mistake}. Nothing of the file is used"));
+    }
+    let arrives = own.as_ref().is_some_and(|own| own.spawn.is_some());
+    let is_lobby = arrives || markers.iter().any(|marker| marker.kind == Kind::Lobby);
     let (map, lobby) = if is_lobby {
-        (None, lobby::build(source, &markers, &mut findings))
+        (None, lobby::build(source, &markers, own, &mut findings))
     } else {
-        let map = build::build(name, source, &markers, &meta, &mut findings);
+        let mut map = build::build(name, source, &markers, &meta, &mut findings);
+        if let Some(map) = &mut map {
+            map.places = own.unwrap_or_default();
+        }
         (map.map(Arc::new), None)
     };
     Ok(Report {
         name: name.into(),
         findings,
+        misplaced,
         map,
         lobby,
     })
@@ -228,6 +243,15 @@ pub fn load_entry(folder: &Path, entry: &str, rates: &Generators) -> Result<Repo
         if let Err(error) = meta::create(&path, name, modes.unwrap_or(&[]), rates) {
             tracing::warn!("Could not write map.toml for {name}: {error:#}");
         }
+        let stands = match (&report.lobby, &report.map) {
+            (Some(lobby), _) => lobby.places.clone(),
+            (None, Some(map)) => map.places.clone(),
+            (None, None) => Default::default(),
+        };
+        // One with a mistake exists, so it is not touched.
+        if let Err(error) = places::create(&path, &stands) {
+            tracing::warn!("Could not write places.toml for {name}: {error:#}");
+        }
     }
     Ok(report)
 }
@@ -271,11 +295,14 @@ pub fn load_folder(folder: &Path, rates: &Generators) -> Result<Vec<Report>> {
 }
 
 /// The lobby among the loaded maps: the one called `lobby`, or else the first.
+pub fn report_of_lobby(reports: &[Report]) -> Option<&Report> {
+    let mut lobbies = reports.iter().filter(|report| report.lobby.is_some());
+    let named = lobbies.clone().find(|report| report.name == LOBBY);
+    named.or_else(|| lobbies.next())
+}
+
 pub fn lobby_of(reports: &[Report]) -> Option<&Lobby> {
-    let named = reports.iter().find(|report| report.name == LOBBY);
-    named
-        .and_then(|report| report.lobby.as_ref())
-        .or_else(|| reports.iter().find_map(|report| report.lobby.as_ref()))
+    report_of_lobby(reports)?.lobby.as_ref()
 }
 
 /// The entry of the folder that the map of this name is in.

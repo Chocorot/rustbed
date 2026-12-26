@@ -10,6 +10,7 @@ pub mod lobby;
 mod markers;
 mod meta;
 mod nbt;
+pub mod places;
 mod schem;
 mod source;
 mod world;
@@ -74,6 +75,9 @@ fn apply(reports: &[Report]) -> (Vec<Arc<crate::map::Map>>, Catalog) {
         if !report.loaded() {
             tracing::warn!("Skipped the map {}", lines.join("\n"));
         }
+        for mistake in &report.misplaced {
+            tracing::warn!("{}: {mistake}. The file is not used.", report.name);
+        }
     }
     let maps = reports.iter().filter_map(|report| report.map.clone());
     let catalog = reports
@@ -113,6 +117,7 @@ fn reload(
     gameplay: Res<Gameplay>,
     mut maps: ResMut<Maps>,
     mut catalog: ResMut<Catalog>,
+    mut lobby: ResMut<Lobby>,
 ) {
     let Some(dir) = dir else {
         requests.clear();
@@ -123,8 +128,22 @@ fn reload(
     if requests.read().count() + reloaded.read().count() == 0 {
         return;
     }
-    let reports = load_all(&dir, &gameplay.generators);
+    let mut reports = load_all(&dir, &gameplay.generators);
+    // A mistake in a places.toml keeps what stood there before.
+    for report in reports.iter_mut().filter(|r| !r.misplaced.is_empty()) {
+        let old = maps.0.iter().find(|map| map.name == report.name);
+        if let (Some(new), Some(old)) = (report.map.as_mut().and_then(Arc::get_mut), old) {
+            new.places = old.places.clone();
+        }
+    }
     (maps.0, *catalog) = apply(&reports);
+    if let Some(found) = library::report_of_lobby(&reports) {
+        if let Some(new) = found.lobby.as_ref().filter(|_| found.misplaced.is_empty()) {
+            if new.places != lobby.places {
+                lobby.set_places(new.places.clone());
+            }
+        }
+    }
     tracing::info!("Loaded {} maps from {}", maps.0.len(), dir.0.display());
 }
 
@@ -168,7 +187,7 @@ fn command(
             ["check", name] => check(dir.as_deref(), &gameplay.generators, name),
             ["reload"] => {
                 reloads.send(ReloadMaps);
-                vec!["Reading the maps again. A new lobby needs a restart.".into()]
+                vec!["Reading the maps again. The blocks of the lobby need a restart.".into()]
             }
             _ => Vec::new(),
         };

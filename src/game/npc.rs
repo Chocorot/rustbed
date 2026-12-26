@@ -1,10 +1,10 @@
-//! The guides in the lobby and the keepers at each base: characters that look
-//! like players, with floating text above them.
+//! Characters that look like players: the guides in the lobby, the keepers at
+//! each base, and those that a host adds. `scenery` puts them up.
 //!
 //! # Their skins
 //!
-//! A client shows a skin it is sent only if Mojang signed it, so these are sent
-//! none. A client then picks one of the game's own default skins by the ID of
+//! A client shows a skin it is sent only if Mojang signed it, so a character has
+//! the skin of a player, as it was signed, or none. Without one a client picks one of the game's own default skins by the ID of
 //! the character, so the ID chooses the skin: Steve or Alex until 1.19.2, and
 //! one of eighteen since 1.19.3.
 
@@ -14,30 +14,24 @@ use valence::entity::player::{PlayerEntityBundle, PlayerModelParts};
 use valence::entity::{EntityId, HeadYaw};
 use valence::prelude::*;
 use valence::protocol::packets::play::{EntityAnimationS2c, EntitySetHeadYawS2c, RotateS2c};
+use valence::protocol::profile::Property;
 use valence::protocol::{ByteAngle, VarInt, WritePacket};
 
-use super::hologram::{self, Hologram};
+use super::commands::{ConsoleCommand, Reply, Sender};
 use super::map_menu::{ChooseMap, Purpose};
-use super::matches::Match;
 use super::player::Player;
 use super::shop::OpenShop;
-use super::signals::MatchCreated;
-use super::{GameSet, Layers};
-use crate::arena::{self, Mode};
-use crate::maps::Lobby;
+use super::GameSet;
+use crate::maps::places::{Click, Skin, Spot};
 
 /// How near a player must be for a character to look at them.
 const SIGHT: f64 = 6.0;
 
-#[derive(Clone, Copy)]
-pub enum Kind {
-    Queue(Mode),
-    Shop { upgrades: bool },
-}
-
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone)]
 pub struct Npc {
-    pub kind: Kind,
+    pub click: Click,
+    /// The skin of a player, which Mojang signed.
+    pub skin: Vec<Property>,
     number: u32,
     /// Where it faces with nobody to look at.
     yaw: f32,
@@ -60,132 +54,63 @@ pub fn skin_uuid(number: u32, skin: u32) -> Uuid {
     Uuid::from_u128(all.fold(0, |id, word| id << 32 | u128::from(word)))
 }
 
+/// How many characters there ever were.
 #[derive(Resource, Default)]
-struct Numbers(u32);
+pub struct Numbers(u32);
 
-fn spawn(
+/// Puts a character into a world. `scenery` does it for those of `places.toml`.
+pub fn spawn(
     commands: &mut Commands,
     numbers: &mut Numbers,
     layer: Entity,
-    pos: BlockPos,
-    yaw: f32,
-    kind: Kind,
-) {
+    spot: Spot,
+    skin: &Skin,
+    click: Click,
+) -> Entity {
     numbers.0 += 1;
-    // Sunny, Noor and Ari on new releases; Steve or Alex on old ones.
-    let (skin, lines) = match kind {
-        Kind::Shop { upgrades: false } => {
-            (16, vec!["§e§lITEM SHOP".into(), "§7RIGHT CLICK".into()])
-        }
-        Kind::Shop { upgrades: true } => {
-            (5, vec!["§b§lTEAM UPGRADES".into(), "§7RIGHT CLICK".into()])
-        }
-        Kind::Queue(mode) => (10 + 2 * mode.index() as u32 % 8, guide_lines(mode, 0)),
+    let (default, texture) = match skin {
+        Skin::Default(number) => (*number, None),
+        Skin::Player { texture, .. } => (0, texture.clone()),
     };
-    let feet = arena::feet(pos);
-    commands.spawn((
-        PlayerEntityBundle {
-            uuid: UniqueId(skin_uuid(numbers.0, skin)),
-            layer: EntityLayerId(layer),
-            position: Position::new(feet),
-            look: Look::new(yaw, 0.0),
-            head_yaw: HeadYaw(yaw),
-            // All the outer layers of the skin.
-            player_player_model_parts: PlayerModelParts(127),
-            ..Default::default()
-        },
-        Npc {
-            kind,
-            number: numbers.0,
-            yaw,
-        },
-    ));
-    let sign = hologram::spawn(commands, layer, feet + DVec3::Y * 2.0, lines);
-    if let Kind::Queue(mode) = kind {
-        commands.entity(sign).insert(GuideSign(mode));
-    }
+    commands
+        .spawn((
+            PlayerEntityBundle {
+                uuid: UniqueId(skin_uuid(numbers.0, default)),
+                layer: EntityLayerId(layer),
+                position: Position::new(spot.at),
+                look: Look::new(spot.yaw, 0.0),
+                head_yaw: HeadYaw(spot.yaw),
+                // All the outer layers of the skin.
+                player_player_model_parts: PlayerModelParts(127),
+                ..Default::default()
+            },
+            Npc {
+                click,
+                skin: texture.into_iter().collect(),
+                number: numbers.0,
+                yaw: spot.yaw,
+            },
+        ))
+        .id()
 }
 
-/// The text over a lobby guide, which counts the players of its mode.
-#[derive(Component)]
-struct GuideSign(Mode);
-
-fn guide_lines(mode: Mode, playing: usize) -> Vec<String> {
-    vec![
-        "§e§lCLICK TO PLAY".into(),
-        format!("§bBed Wars {}", mode.name()),
-        format!("§e{playing} Players"),
-    ]
+/// What a click can lead to.
+#[derive(bevy_ecs::system::SystemParam)]
+struct Answers<'w> {
+    menus: EventWriter<'w, ChooseMap>,
+    shops: EventWriter<'w, OpenShop>,
+    commands: EventWriter<'w, ConsoleCommand>,
+    replies: EventWriter<'w, Reply>,
 }
 
-fn counts(
-    server: Res<Server>,
-    matches: Query<&Match, Without<Despawned>>,
-    mut signs: Query<(&GuideSign, &mut Hologram)>,
-) {
-    if server.current_tick() % 10 != 0 {
-        return;
-    }
-    for (guide, mut sign) in &mut signs {
-        let playing = matches
-            .iter()
-            .filter(|game| game.mode == guide.0)
-            .map(|game| game.roster.len())
-            .sum();
-        let lines = guide_lines(guide.0, playing);
-        if sign.lines != lines {
-            sign.lines = lines;
-        }
-    }
-}
-
-fn lobby(
-    mut commands: Commands,
-    mut numbers: ResMut<Numbers>,
-    layers: Res<Layers>,
-    lobby: Res<Lobby>,
-) {
-    for &(mode, pos, yaw) in &lobby.guides {
-        spawn(
-            &mut commands,
-            &mut numbers,
-            layers.lobby,
-            pos,
-            yaw,
-            Kind::Queue(mode),
-        );
-    }
-}
-
-fn keepers(
-    mut commands: Commands,
-    mut numbers: ResMut<Numbers>,
-    mut created: EventReader<MatchCreated>,
-    matches: Query<&Match>,
-) {
-    for event in created.read() {
-        let Ok(game) = matches.get(event.id) else {
-            continue;
-        };
-        for base in &game.map.bases {
-            for (upgrades, yaw) in [(false, base.shop_yaw), (true, base.upgrades_yaw)] {
-                let pos = base.keeper(upgrades);
-                let kind = Kind::Shop { upgrades };
-                spawn(&mut commands, &mut numbers, event.id, pos, yaw, kind);
-            }
-        }
-    }
-}
-
-/// A right click on a guide or keeper.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)] // A system asks for all that it uses.
+/// A right click on a character.
+#[allow(clippy::type_complexity)] // A system asks for all that it uses.
 fn interact(
     mut events: EventReader<InteractEntityEvent>,
     npcs: Query<(&Npc, &Position, &EntityLayerId, &EntityId), Without<Despawned>>,
-    players: Query<(&Position, &EntityLayerId), (With<Player>, Without<Despawned>)>,
+    players: Query<(&Position, &EntityLayerId, &Username), (With<Player>, Without<Despawned>)>,
     mut viewers: Query<(&mut Client, &VisibleChunkLayer), Without<Despawned>>,
-    mut choose: EventWriter<ChooseMap>,
-    mut shop: EventWriter<OpenShop>,
+    mut answers: Answers,
 ) {
     for event in events.read() {
         if !matches!(event.interact, EntityInteraction::Interact(Hand::Main)) {
@@ -194,7 +119,7 @@ fn interact(
         let Ok((npc, position, layer, id)) = npcs.get(event.entity) else {
             continue;
         };
-        let Ok((from, world)) = players.get(event.client) else {
+        let Ok((from, world, name)) = players.get(event.client) else {
             continue;
         };
         if world.0 != layer.0 || from.0.distance_squared(position.0) > 16.0 {
@@ -209,20 +134,37 @@ fn interact(
                 });
             }
         }
-        match npc.kind {
-            Kind::Queue(mode) => {
-                choose.send(ChooseMap {
-                    player: event.client,
+        let player = event.client;
+        let name = |_: &str| name.0.clone();
+        match &npc.click {
+            Click::Nothing => {}
+            Click::Play(mode) | Click::Maps(mode) => {
+                let purpose = match npc.click {
+                    Click::Play(_) => Purpose::Guide,
+                    _ => Purpose::Select,
+                };
+                let mode = *mode;
+                answers.menus.send(ChooseMap {
+                    player,
                     mode,
-                    purpose: Purpose::Guide,
+                    purpose,
                 });
             }
-            // Every keeper serves every team.
-            Kind::Shop { upgrades } => {
-                shop.send(OpenShop {
-                    player: event.client,
-                    upgrades,
+            // As if they had typed it, so with their rights and no others.
+            Click::Command(line) => {
+                answers.commands.send(ConsoleCommand {
+                    sender: Sender::Player(player),
+                    text: line.fill(name),
                 });
+            }
+            Click::Message(line) => {
+                let text = line.fill(name);
+                answers.replies.send(Reply::to_player(player, text));
+            }
+            // Every keeper serves every team.
+            Click::Shop | Click::Upgrades => {
+                let upgrades = npc.click == Click::Upgrades;
+                answers.shops.send(OpenShop { player, upgrades });
             }
         }
     }
@@ -304,10 +246,7 @@ fn look(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.init_resource::<Numbers>()
-        .add_systems(Startup, lobby.after(super::setup_lobby))
-        .add_systems(Update, interact.in_set(GameSet::Input))
-        .add_systems(Update, (keepers, counts).in_set(super::LookSet::Build))
+    app.add_systems(Update, interact.in_set(GameSet::Input))
         .add_systems(
             Update,
             (add_gaze, look).chain().in_set(super::LookSet::Show),

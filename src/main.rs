@@ -5,6 +5,7 @@ mod map;
 mod maps;
 mod net;
 mod server;
+mod template;
 
 use std::process::ExitCode;
 

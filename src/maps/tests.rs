@@ -86,7 +86,7 @@ fn every_included_map_passes_the_check_without_findings() {
         }
     }
     let lobby = reports[0].lobby.as_ref().unwrap();
-    assert_eq!((lobby.guides.len(), lobby.boards.len()), (5, 3));
+    assert_eq!((lobby.places.npcs.len(), lobby.places.boards.len()), (5, 4));
 }
 
 #[test]
@@ -582,6 +582,50 @@ fn check_and_reload_work_from_the_console_and_keep_running_matches() {
         .any(|m| m.name == "mine"));
     // The match still has the map that it was made with.
     assert!(Arc::ptr_eq(&running, &round(&app, Mode::Solo).map));
+}
+
+#[test]
+fn a_reload_shows_new_places_and_a_mistake_keeps_the_old_ones() {
+    let folder = Folder::new("reload-places");
+    for name in ["lobby", "sky_temple"] {
+        let found = library::INCLUDED.iter().find(|(map, _)| *map == name);
+        folder.put(name, &files::unbundle(found.unwrap().1).unwrap());
+    }
+    let mut app = setup(true);
+    app.insert_resource(MapsDir(folder.0.clone()))
+        .add_plugins(HostedMaps);
+    tick(&mut app, 2);
+    let write = |app: &mut App, map: &str, text: &str| {
+        std::fs::write(folder.0.join(map).join(places::NAME), text).unwrap();
+        app.world_mut().send_event(ReloadMaps);
+        tick(app, 2);
+    };
+    let shown = |app: &mut App, wanted: &str| {
+        let world = app.world_mut();
+        let mut texts =
+            world.query_filtered::<&crate::game::hologram::Hologram, Without<Despawned>>();
+        let mut texts = texts.iter(world);
+        texts.any(|text| text.lines.iter().any(|line| line == wanted))
+    };
+    let of_map = |app: &App| {
+        let maps = &app.world().resource::<Maps>().0;
+        let map = maps.iter().find(|map| map.name == "sky_temple");
+        map.unwrap().places.texts.len()
+    };
+    assert!(shown(&mut app, "§e§lCLICK TO PLAY"));
+    let text = "[[text]]\nid = \"a\"\nat = [0, 70, 0]\nlines = [\"&anew\"]\n";
+    let lobby = format!("spawn = {{ at = [3.5, 65, 3.5] }}\n{text}");
+    write(&mut app, "lobby", &lobby);
+    write(&mut app, "sky_temple", text);
+    for wrong in [false, true] {
+        if wrong {
+            write(&mut app, "lobby", "[[text]]\nid = 5\n");
+            write(&mut app, "sky_temple", "nonsense");
+        }
+        assert!(shown(&mut app, "§anew") && !shown(&mut app, "§e§lCLICK TO PLAY"));
+        assert_eq!(app.world().resource::<Lobby>().spawn, [3.5, 65.0, 3.5]);
+        assert_eq!(of_map(&app), 1);
+    }
 }
 
 /// A map made of blocks and signs given here, with what its check finds.

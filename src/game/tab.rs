@@ -142,7 +142,7 @@ fn entries(
             mode: GameMode::Survival,
             ping: 0,
             listed: false,
-            skin: Vec::new(),
+            skin: npc.skin.clone(),
         };
         worlds.entry(layer.0).or_default().push((uuid.0, entry));
     }

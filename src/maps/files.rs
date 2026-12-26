@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use valence::nbt::binary::from_binary;
 use valence::nbt::Compound;
 
+use super::places;
+
 /// The largest file read from a map.
 pub const MAX_FILE: u64 = 64 << 20;
 /// The largest NBT data that one compressed chunk or file may unpack to.
@@ -217,6 +219,13 @@ fn digest_of(folder: &Path, names: &BTreeMap<String, Vec<u8>>) -> Option<String>
             let inside = path.strip_prefix(folder).ok()?;
             let parts = inside.iter().map(|part| part.to_str());
             let name = parts.collect::<Option<Vec<_>>>()?.join("/");
+            // Rustbed adds this one, and it goes along if nobody changed it.
+            if kind.is_file() && name == places::NAME && !names.contains_key(&name) {
+                let text = fs::read_to_string(&path).ok()?;
+                if places::untouched(&text) {
+                    continue;
+                }
+            }
             // Something of the host's. This also ends the search in time.
             if !kind.is_file() || !names.contains_key(&name) {
                 return None;

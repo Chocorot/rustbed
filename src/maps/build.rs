@@ -8,6 +8,7 @@ use valence::prelude::*;
 use super::check::{at, Findings, HIGHEST, LOWEST};
 use super::markers::{self, Kind, Marker};
 use super::meta::{self, Meta};
+use super::places::Places;
 use super::source::Source;
 use crate::arena::{self, Mode, TeamColor};
 use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region, Zone};
@@ -604,6 +605,7 @@ pub fn build(
         zones,
         bed_free: keep.bed_free,
         rates: meta.rates(findings),
+        places: Places::default(),
         blocks: source.blocks,
         block_entities: source.entities,
         chunks: Chunks::default(),

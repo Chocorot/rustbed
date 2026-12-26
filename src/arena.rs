@@ -5,6 +5,7 @@
 use valence::prelude::*;
 
 use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region, Zone};
+use crate::maps::places::{BoardPlace, NpcPlace, Places, Shows, Spot, LIFT};
 use crate::maps::Lobby;
 
 pub const FLOOR: i32 = 64;
@@ -259,6 +260,7 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
         zones,
         bed_free: 0,
         rates: Default::default(),
+        places: Default::default(),
         blocks,
         block_entities: Default::default(),
         chunks: Chunks::default(),
@@ -311,17 +313,31 @@ fn waiting_platform(blocks: &mut Blocks) -> Region {
 pub fn lobby() -> Lobby {
     let mut blocks = Blocks::default();
     island(&mut blocks, 0, 0, 13, BlockState::STONE_BRICKS);
+    let place = |x, z| feet(BlockPos::new(x, FLOOR + 1, z));
     let guides = Mode::ALL.map(|mode| {
-        let pos = BlockPos::new((mode.index() as i32 - 2) * 4, FLOOR + 1, -3);
-        (mode, pos, 0.0)
+        let at = place((mode.index() as i32 - 2) * 4, -3);
+        NpcPlace::guide(mode, at, 0.0)
     });
+    let boards = [
+        (Shows::Wins, -8, -8),
+        (Shows::FinalKills, 0, -8),
+        (Shows::Level, 8, -8),
+        (Shows::Own, 4, 4),
+    ];
+    let boards = boards.map(|(shows, x, z)| BoardPlace::new(shows, place(x, z) + DVec3::Y * LIFT));
     Lobby {
         spawn: LOBBY,
         yaw: 0.0,
         void_height: VOID_HEIGHT,
-        guides: guides.to_vec(),
-        stats: vec![BlockPos::new(4, FLOOR + 1, 4)],
-        boards: [-8, 0, 8].map(|x| BlockPos::new(x, FLOOR + 1, -8)).to_vec(),
+        places: Places {
+            spawn: Some(Spot {
+                at: LOBBY.into(),
+                yaw: 0.0,
+            }),
+            npcs: guides.to_vec(),
+            boards: boards.to_vec(),
+            ..Default::default()
+        },
         blocks,
         block_entities: Default::default(),
         chunks: Chunks::default(),

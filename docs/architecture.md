@@ -9,6 +9,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `src/config.rs` | `Settings`, `Gameplay` and their commented default files |
 | `src/map.rs` | `Map`, `Base`, `Region`, `Blocks`: a map as plain data |
 | `src/arena.rs` | `Mode`, `TeamColor`, the plain maps and lobby for tests |
+| `src/template.rs` | `Template`: a text of the host, with `&` colors and `{values}`, checked once |
 | `src/maps/` | Reading, checking and listing [maps](maps.md) |
 | `tools/make_maps.py` | Builds the included maps made for Rustbed |
 | `tools/convert_pgm.py` | Turns the Overcast Community's maps into included ones |
@@ -49,7 +50,8 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `chat`, `sounds` | Chat, routing and announcements; sounds, particles, fireworks |
 | `party` | Parties: ranks, invites, and who shares a team (`Parties::teams`) |
 | `friends` | Friends and their requests, in `data/friends.json` |
-| `npc` | Lobby guides and shop keepers |
+| `scenery` | Puts up what `places.toml` says: characters, texts, boards, keepers |
+| `npc` | Characters: their skins, clicks and where they look |
 | `map_menu` | Map chooser, leave item |
 | `hologram`, `leaderboard` | Floating text; the lobby boards |
 | `dragons` | Sudden death dragons and their boss bar |
@@ -159,9 +161,24 @@ Learned the hard way:
 - An entry carries the `Properties` of the player's profile, which is the skin.
 - `teams` mirrors the teams each client holds and sends only differences; 1.8
   fails on removing a member from a team it is not in.
-- `npc` characters are `Player` entities without a `textures` property. A client
-  picks a default skin from the UUID, so `npc::skin_uuid` chooses it. The table
+- `npc` characters are `Player` entities. With a player's skin their entry has the
+  `textures` property as Mojang signed it. Without one a client picks a default
+  skin from the UUID, so `npc::skin_uuid` chooses it. The table
   of the eighteen skins since 1.19.3 is not verified against a client.
+
+### Characters, texts and boards
+
+- `maps::places::Places` is what a `places.toml` says. `Lobby::places` and
+  `Map::places` hold it. `scenery` copies it into the `Scenery` of a world (a match,
+  or the layer of the lobby) and replaces only what differs, at once, whenever a
+  `Scenery` or the `Lobby` changes. So to change what stands somewhere, change
+  those; never spawn a character yourself.
+- A text with a value of the viewer, such as `{player}`, is sent to each client as
+  its own entities. One without is a normal `Hologram`.
+- A click that runs a command sends `ConsoleCommand` with the player as sender, so
+  it has that player's rights. Keep it that way.
+- A `places.toml` ends with a digest of itself. While it fits, the file is as
+  Rustbed wrote it, and an update may replace the map (`places::untouched`).
 
 ## Items and movement
 
@@ -218,13 +235,15 @@ A `Map` has its name and title, modes, bases (spawn and yaw, bed, shop,
 upgrades, forges, team chest, ender chest), diamond and emerald sites, waiting
 spawn and area, spectator spawn, build box, void height, protected zones,
 blocks and block entities. A team's number is its place in `bases`. Read all
-positions from the map. `Lobby` is the same idea for the lobby.
+positions from the map. `Lobby` is the same idea for the lobby. What a host adds is
+in `places`.
 
 - `GamePlugin` alone plays the plain maps of `arena.rs`, which the tests use.
   `maps::HostedMaps`, added after it, replaces them with those in
   `maps::MapsDir` (`maps` by default), after writing the included ones there.
 - Send `maps::ReloadMaps` to read the folder again. Running matches keep their
-  `Arc<Map>`; the lobby changes only at a restart.
+  `Arc<Map>`. The lobby takes its new `places.toml`, but its blocks change only at a
+  restart. A `places.toml` with a mistake changes nothing.
 - A file from a stranger must never stop the server: every size is limited,
   links are not followed, and a broken map is skipped with its reason.
 - `maps/world.rs` reads both palette forms: `Name` and `Properties`, and the

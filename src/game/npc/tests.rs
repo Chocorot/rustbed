@@ -1,6 +1,7 @@
-use super::{skin_uuid, Kind, Npc};
+use super::{skin_uuid, Npc};
 use crate::game::hologram::Hologram;
 use crate::game::support::*;
+use crate::maps::places::Click;
 
 /// What Java makes of an ID, which is what picks a default skin.
 fn java_hash(id: Uuid) -> i32 {
@@ -17,13 +18,13 @@ fn the_id_picks_the_skin() {
     assert_ne!(skin_uuid(1, 5), skin_uuid(2, 5));
 }
 
-fn find(app: &mut App, wanted: impl Fn(Kind) -> bool) -> (Entity, i32, DVec3, Entity) {
+fn find(app: &mut App, wanted: impl Fn(&Click) -> bool) -> (Entity, i32, DVec3, Entity) {
     let mut npcs = app
         .world_mut()
         .query::<(Entity, &Npc, &EntityId, &Position, &EntityLayerId)>();
     let (entity, _, id, position, layer) = npcs
         .iter(app.world())
-        .find(|(_, npc, ..)| wanted(npc.kind))
+        .find(|(_, npc, ..)| wanted(&npc.click))
         .expect("such a character");
     (entity, id.get(), position.0, layer.0)
 }
@@ -41,7 +42,7 @@ fn a_guide_queues_and_counts_its_players() {
     let mut app = setup(true);
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 3);
-    let (_, id, position, _) = find(&mut app, |kind| matches!(kind, Kind::Queue(Mode::Solo)));
+    let (_, id, position, _) = find(&mut app, |click| *click == Click::Play(Mode::Solo));
     move_player(&mut app, first, position + DVec3::Z * 2.0);
     click_on(&mut client, id);
     tick(&mut app, 3);
@@ -61,14 +62,13 @@ fn a_keeper_serves_every_team() {
     let mut app = setup(true);
     let [(first, mut client, _), (_, _, enemy)] = solo(&mut app);
     let team = player(&app, first).team.unwrap();
-    let shop = |kind| matches!(kind, Kind::Shop { upgrades: false });
     for own in [false, true] {
         let base = if own { team } else { enemy.index };
         let position = arena::feet(round(&app, Mode::Solo).base(base).keeper(false));
         let mut npcs = app.world_mut().query::<(&Npc, &EntityId, &Position)>();
         let (_, id, _) = npcs
             .iter(app.world())
-            .find(|(npc, _, at)| shop(npc.kind) && at.0.distance_squared(position) < 1.0)
+            .find(|(npc, _, at)| npc.click == Click::Shop && at.0.distance_squared(position) < 1.0)
             .expect("a keeper at the base");
         let id = id.get();
         move_player(&mut app, first, position);

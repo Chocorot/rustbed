@@ -36,6 +36,7 @@ pub mod projectiles;
 pub mod queue;
 pub mod reconnect;
 pub mod records;
+pub mod scenery;
 pub mod shop;
 pub mod signals;
 pub mod sky;
@@ -164,6 +165,7 @@ impl Plugin for GamePlugin {
                 explosions::plugin,
                 spectate::plugin,
                 reconnect::plugin,
+                scenery::plugin,
             ))
             .add_plugins((
                 effects::plugin,
@@ -185,7 +187,7 @@ impl Plugin for GamePlugin {
     }
 }
 
-/// `npc` adds the guides after this.
+/// `scenery` adds what stands in it after this.
 pub fn setup_lobby(
     mut commands: Commands,
     lobby: Res<Lobby>,

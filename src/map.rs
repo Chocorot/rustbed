@@ -8,6 +8,7 @@ use valence::nbt::Compound;
 use valence::prelude::*;
 
 use crate::arena::{Mode, TeamColor};
+use crate::maps::places::Places;
 
 /// A box of blocks, including both corners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +281,8 @@ pub struct Map {
     pub bed_free: i32,
     /// What its `map.toml` says about its generators, over `gameplay.toml`.
     pub rates: toml::Table,
+    /// What its `places.toml` puts there, besides the signs.
+    pub places: Places,
     pub blocks: Blocks,
     pub block_entities: BlockEntities,
     pub chunks: Chunks,

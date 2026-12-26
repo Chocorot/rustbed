@@ -2,7 +2,8 @@
 
 A map is a normal Minecraft Java world with a few signs in it. Build it in
 Minecraft, copy the world folder into `maps/`, and Rustbed plays it. Rustbed
-only reads your world. The one file it adds is `map.toml`.
+only reads your world. It adds two files: `map.toml` for its settings, and
+`places.toml` for characters, texts and boards.
 
 ## Make a map
 
@@ -109,6 +110,12 @@ With `modes` empty, the number of teams decides: 8 teams play Solo and Doubles,
 4 teams 3v3v3v3 and 4v4v4v4, 2 teams 4v4. The `maps` setting can limit which
 maps are in use.
 
+## places.toml
+
+Characters, floating texts and leaderboards of your own, and the look of the
+shopkeepers. The signs still place spawns, shops and generators.
+[Making it yours](customize.md#placestoml) explains it.
+
 ## Choosing a map in game
 
 Maps of a mode take turns. A lobby guide opens a small menu: play on any map, or
@@ -125,22 +132,28 @@ leaves; it cannot be moved or thrown away.
 
 ## The lobby
 
-The lobby is a map too, in `maps/lobby/`. It has these signs:
+The lobby is a map too, in `maps/lobby/`. What stands in it is in its
+[`places.toml`](customize.md#placestoml): where players arrive, the guides, the
+texts and the boards. Change that file, then `reload`.
+
+A lobby without that file gets one at the first start, made from the signs in its
+world. After that the signs do nothing:
 
 | Line 1 | Line 2 | Marks |
 | --- | --- | --- |
-| `[lobby]` | | Where players arrive (required) |
+| `[lobby]` | | Where players arrive. Needed if there is no `places.toml` |
 | `[play]` | `solo`, `doubles`, `3v3v3v3`, `4v4v4v4` or `4v4` | A guide for that mode |
 | `[stats]` | | Where players see their own numbers |
 | `[board]` | | A leaderboard. Three of them: wins, final kills, level |
 
-A changed lobby applies after a restart.
+Changed blocks of the lobby apply after a restart.
 
 ## The included maps
 
 Rustbed brings 23 maps and the lobby, and writes each into `maps/` if its
 folder is not there. A newer Rustbed replaces them only if they are still exactly
-as it wrote them, so you can open them in Minecraft and change them. Delete a
+as it wrote them, so you can open them in Minecraft and change them, or change
+their `map.toml` or `places.toml`. Delete a
 folder to get the original back at the next start.
 
 A new line for every map goes into `src/maps/settings.toml`, which the server and
