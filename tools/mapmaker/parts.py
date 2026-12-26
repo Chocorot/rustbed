@@ -137,8 +137,9 @@ def base(t, seed):
     b.set(4, UP, -7, "ender_chest[facing=south]")
     for x in (-4, 4):
         b.set(x, FLOOR, -7, t.forge_floor)
-    stall(b, t, -7, -3, -1, "shop")
-    stall(b, t, 7, -3, 1, "upgrades")
+    # Players look south, so the shop in the east is on their left.
+    stall(b, t, 7, -3, 1, "shop")
+    stall(b, t, -7, -3, -1, "upgrades")
     for x in (-4, 4):
         lamp(b, t, x, UP, 10, 2)
         b.put(x, FLOOR, 10, t.wall_block)
@@ -193,14 +194,18 @@ def emerald(b, t, x, y, z):
 
 def waiting(b, t, y=100):
     """The platform that players wait on, with a rail of glass."""
+    def inside(x, z):
+        return x * x + z * z <= 10.4 ** 2
+
     for x in range(-11, 12):
         for z in range(-11, 12):
-            far = (x * x + z * z) ** 0.5
-            if far > 10.4:
+            if not inside(x, z):
                 continue
+            far = (x * x + z * z) ** 0.5
             ring = int(far + 0.5)
             b.set(x, y, z, t.platform[ring % len(t.platform)])
-            if ring >= 10:
+            # Every block at the edge, corners too: the rail has no gaps.
+            if not all(inside(x + dx, z + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)):
                 b.set(x, y + 1, z, t.rail)
                 b.set(x, y + 2, z, t.rail)
             elif far < 8:

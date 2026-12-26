@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, ensure, Context, Result};
 use flate2::read::{GzDecoder, ZlibDecoder};
+use sha2::{Digest, Sha256};
 use valence::nbt::binary::from_binary;
 use valence::nbt::Compound;
 
@@ -187,10 +188,54 @@ pub fn bundle(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     out.finish().expect("writing to memory")
 }
 
-/// Writes the files of a map into a new folder. Leaves an existing one alone.
-pub fn unpack(files: &BTreeMap<String, Vec<u8>>, folder: &Path) -> Result<()> {
-    if fs::symlink_metadata(folder).is_ok() {
-        return Ok(());
+/// Tells files apart by their names and all that is in them.
+pub fn digest(files: &BTreeMap<String, Vec<u8>>) -> String {
+    let mut hash = Sha256::new();
+    for (name, bytes) in files {
+        for part in [name.as_bytes(), bytes] {
+            hash.update((part.len() as u32).to_be_bytes());
+            hash.update(part);
+        }
+    }
+    let hash = hash.finalize();
+    hash[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The digest of a folder that holds exactly files of these names.
+fn digest_of(folder: &Path, names: &BTreeMap<String, Vec<u8>>) -> Option<String> {
+    let mut files = BTreeMap::new();
+    let mut open = vec![folder.to_owned()];
+    while let Some(place) = open.pop() {
+        for entry in fs::read_dir(&place).ok()? {
+            let entry = entry.ok()?;
+            let kind = entry.file_type().ok()?;
+            if kind.is_dir() {
+                open.push(entry.path());
+                continue;
+            }
+            let path = entry.path();
+            let inside = path.strip_prefix(folder).ok()?;
+            let parts = inside.iter().map(|part| part.to_str());
+            let name = parts.collect::<Option<Vec<_>>>()?.join("/");
+            // Something of the host's. This also ends the search in time.
+            if !kind.is_file() || !names.contains_key(&name) {
+                return None;
+            }
+            files.insert(name, fs::read(path).ok()?);
+        }
+    }
+    Some(digest(&files))
+}
+
+/// Writes the files of a map into a new folder. Leaves an existing one alone,
+/// unless it is still just as an earlier release wrote it: one of `earlier`.
+pub fn unpack(files: &BTreeMap<String, Vec<u8>>, folder: &Path, earlier: &[&str]) -> Result<()> {
+    if let Ok(found) = fs::symlink_metadata(folder) {
+        let known = found.is_dir() && !earlier.is_empty();
+        let digest = known.then(|| digest_of(folder, files)).flatten();
+        if !digest.is_some_and(|digest| earlier.contains(&digest.as_str())) {
+            return Ok(());
+        }
     }
     // Filled beside the target first, so that a stop halfway leaves no half map.
     let half = folder.with_extension("unpacking");
@@ -203,6 +248,9 @@ pub fn unpack(files: &BTreeMap<String, Vec<u8>>, folder: &Path) -> Result<()> {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, bytes)?;
+    }
+    if folder.exists() {
+        fs::remove_dir_all(folder)?;
     }
     fs::rename(&half, folder)?;
     Ok(())

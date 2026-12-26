@@ -51,13 +51,17 @@ stand on the side you want them to look towards.
 **Where to put them.** A sign stands where the player, keeper or item will be:
 on top of a floor block, with air above it.
 
+**Left and right.** Players expect the item shop on their left and the upgrades
+on their right, as they stand at their spawn.
+
 **Beds and chests need no sign.** Each belongs to the team whose spawn is
 closest, within 32 blocks. The color of the bed does not matter. A normal or
 trapped chest is the team chest; an ender chest is the private one.
 
 **Waiting platform.** Build it high above the arena, not touching anything else,
 and put `[waiting]` on it. Every block joined to it disappears at the start.
-Without one, Rustbed builds a plain platform.
+Give it a wall two blocks high without gaps, corners too. Without a platform,
+Rustbed builds a plain one.
 
 **Corners.** Put the first sign at the lowest height where players may build and
 the second at the highest, in opposite corners. If both are at about the same
@@ -102,8 +106,12 @@ A changed lobby applies after a restart.
 ## The included maps
 
 Rustbed brings six maps and the lobby, and writes each into `maps/` if its
-folder is not there. It never overwrites one, so you can open them in Minecraft
-and change them. Delete a folder to get the original back at the next start.
+folder is not there. A newer Rustbed replaces them only if they are still exactly
+as it wrote them, so you can open them in Minecraft and change them. Delete a
+folder to get the original back at the next start.
+
+When you change an included map in `tools/mapmaker`, add the old digest to
+`EARLIER` in `src/maps/library.rs`, or hosts keep the old one.
 
 | Folder | Teams | Theme |
 | --- | ---: | --- |

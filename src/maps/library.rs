@@ -37,6 +37,19 @@ pub const INCLUDED: &[(&str, &[u8])] = included!(
     "neon_district"
 );
 
+/// The `files::digest` of what earlier releases wrote for these maps. Add the
+/// old one here when an included map changes, so that hosts who never touched
+/// theirs get the new one.
+const EARLIER: &[(&str, &str)] = &[
+    ("lobby", "bf0f157f075be25c"),
+    ("amber_orchard", "3e8a575af46e4257"),
+    ("dune_ruins", "d04cb27f032d8e40"),
+    ("frost_harbor", "d22fce006e6ef2f2"),
+    ("glowcap_hollow", "a3eac7859a408bab"),
+    ("sky_temple", "59713f243cc6bcfd"),
+    ("neon_district", "7390c3f5c86afa7f"),
+];
+
 /// What came of loading one map.
 pub struct Report {
     pub name: String,
@@ -144,11 +157,14 @@ pub fn included(name: &str, bundle: &[u8]) -> Report {
 }
 
 /// Puts the included maps that are not there yet into the folder, so that
-/// hosts can open and change them.
+/// hosts can open and change them. Unchanged ones of an earlier release make
+/// way for the new ones.
 pub fn unpack_included(folder: &Path) -> Result<()> {
     fs::create_dir_all(folder)?;
     for (name, bundle) in INCLUDED {
-        files::unpack(&files::unbundle(bundle)?, &folder.join(name))
+        let earlier = EARLIER.iter().filter(|(map, _)| map == name);
+        let earlier: Vec<_> = earlier.map(|(_, digest)| *digest).collect();
+        files::unpack(&files::unbundle(bundle)?, &folder.join(name), &earlier)
             .with_context(|| format!("cannot write the map {name}"))?;
     }
     Ok(())

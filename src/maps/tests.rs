@@ -51,7 +51,7 @@ impl Folder {
     }
 
     fn put(&self, map: &str, files: &BTreeMap<String, Vec<u8>>) {
-        files::unpack(files, &self.0.join(map)).unwrap();
+        files::unpack(files, &self.0.join(map), &[]).unwrap();
     }
 }
 
@@ -456,6 +456,67 @@ fn included_maps_are_unpacked_once_and_never_overwritten() {
     let reports = library::load_folder(&folder.0).unwrap();
     assert_eq!(reports.iter().filter(|report| report.loaded()).count(), 7);
     assert!(library::lobby_of(&reports).is_some());
+}
+
+#[test]
+fn a_map_that_nobody_changed_is_replaced_by_a_newer_one() {
+    let folder = Folder::new("renew");
+    let map = folder.0.join("arena");
+    let files = |level: &str| {
+        BTreeMap::from([
+            ("level.dat".to_owned(), level.as_bytes().to_vec()),
+            ("region/r.0.0.mca".to_owned(), vec![1, 2, 3]),
+        ])
+    };
+    let old = files::digest(&files("old"));
+    let level = || std::fs::read_to_string(map.join("level.dat")).unwrap();
+    files::unpack(&files("old"), &map, &[]).unwrap();
+    files::unpack(&files("new"), &map, &[]).unwrap();
+    assert_eq!(level(), "old", "of a release that is not known");
+    // One file more, as when it was opened in Minecraft.
+    std::fs::write(map.join("session.lock"), "").unwrap();
+    files::unpack(&files("new"), &map, &[&old]).unwrap();
+    assert_eq!(level(), "old", "somebody's own");
+    std::fs::remove_file(map.join("session.lock")).unwrap();
+    files::unpack(&files("new"), &map, &[&old]).unwrap();
+    assert_eq!(level(), "new");
+}
+
+/// Players look to the middle at their spawn: the item shop is on their left,
+/// the upgrades on their right. The waiting platform has a rail all around.
+#[test]
+fn included_maps_have_their_shops_and_waiting_areas_in_order() {
+    for report in included().iter().filter(|report| report.name != "lobby") {
+        let map = report.map.as_ref().unwrap();
+        for base in &map.bases {
+            let yaw = f64::from(base.yaw).to_radians();
+            let left = DVec3::new(yaw.cos(), 0.0, yaw.sin());
+            let side = |pos| (crate::arena::center(pos) - DVec3::from(base.spawn)).dot(left);
+            assert!(side(base.shop) > 3.0, "{} {:?}", report.name, base.color);
+            assert!(side(base.upgrades) < -3.0, "{}", report.name);
+        }
+        let area = map.waiting_area;
+        let solid = |x, y, z| map.blocks.get(BlockPos::new(x, y, z)) != BlockState::AIR;
+        let floor = map.waiting_spawn[1].floor() as i32 - 1;
+        let mut open = vec![(
+            map.waiting_spawn[0].floor() as i32,
+            map.waiting_spawn[2].floor() as i32,
+        )];
+        let mut seen = std::collections::HashSet::from([open[0]]);
+        while let Some((x, z)) = open.pop() {
+            let name = &report.name;
+            assert!(solid(x, floor, z), "{name}: a hole at {x} {z}");
+            assert!(area.contains(BlockPos::new(x, floor, z)));
+            for next in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
+                // What stands two blocks high cannot be jumped over.
+                let (x, z) = next;
+                let wall = solid(x, floor + 1, z) && solid(x, floor + 2, z);
+                if !wall && seen.insert(next) {
+                    open.push(next);
+                }
+            }
+        }
+    }
 }
 
 #[test]
