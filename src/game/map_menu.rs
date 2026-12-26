@@ -10,12 +10,14 @@ use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 
 use super::commands::{CommandInvoked, Reply, Sender};
-use super::matches::{Maps, Match};
+use super::matches::{Foes, Maps, Match};
 use super::player::{self, Life, Player, PlayerQuery, PlayerQueryItem};
-use super::queue::JoinQueue;
-use super::stats::Profile;
+use super::queue::{JoinQueue, PlayBots};
+use super::stats::{BotChoice, Profile};
 use super::{items, shop, GameSet, Layers};
 use crate::arena::Mode;
+use crate::bot::card::Level;
+use crate::bot::play;
 use crate::config::Settings;
 
 const LEAVE: &str = "leave";
@@ -45,6 +47,10 @@ pub enum Purpose {
     Guide,
     /// Choosing a map to join, from the lobby.
     Select,
+    /// Whom to play against, if not people.
+    Bots,
+    /// Choosing the map for that.
+    BotMaps,
 }
 
 /// An open map menu. The entity also holds its `Inventory`.
@@ -71,6 +77,12 @@ pub enum Choice {
     Page(usize),
     Rejoin,
     Close,
+    /// The level of the bots, by name, or some of each.
+    Level(Option<Level>),
+    Count(usize),
+    /// Any map for the match against bots.
+    AnyMap,
+    StartBots,
 }
 
 /// All that a menu shows.
@@ -118,7 +130,8 @@ impl Contents<'_, '_> {
     fn of(&self, menu: &MapMenu) -> Shown {
         match menu.purpose {
             Purpose::Guide => self.guide(menu),
-            Purpose::Select => self.list(menu),
+            Purpose::Select | Purpose::BotMaps => self.list(menu),
+            Purpose::Bots => self.bots(menu),
         }
     }
 
@@ -136,8 +149,13 @@ impl Contents<'_, '_> {
                 Choice::Play,
                 named(
                     ItemStack::new(ItemKind::RedBed, 1, None),
-                    &format!("§aBed Wars ({mode})"),
-                    &lines(&["§7Join a game on any map.", "", "§eClick to play!"]),
+                    &format!("§aPlay Online ({mode})"),
+                    &lines(&[
+                        "§7Join a game against other",
+                        "§7players, on any map.",
+                        "",
+                        "§eClick to play!",
+                    ]),
                 ),
             ),
             (
@@ -155,12 +173,100 @@ impl Contents<'_, '_> {
                 shop::button(ItemKind::Barrier, "Close", "red"),
             ),
         ];
+        if play::possible(&self.settings, menu.mode) {
+            let text = lines(&[
+                "§7Your own game against",
+                "§7computer players: §aNoob§7,",
+                "§6Pro §7or §cYouTuber§7.",
+                "",
+                "§eClick to choose!",
+            ]);
+            let head = ItemStack::new(ItemKind::IronSword, 1, None);
+            let name = format!("§aPlay with Bots ({mode})");
+            let icon = named(head, &name, &text);
+            shown.push((13, Choice::Open(Purpose::Bots), icon));
+        }
         let found = self.players.get(menu.player);
         if found.is_ok_and(|(name, ..)| self.matches.iter().any(|game| game.keeps(&name.0))) {
             let pearl = ItemStack::new(ItemKind::EnderPearl, 1, None);
             let text = lines(&["§7Your match still goes on.", "", "§eClick to rejoin!"]);
             shown.push((35, Choice::Rejoin, named(pearl, "§aRejoin", &text)));
         }
+        shown
+    }
+
+    /// What a player chose the last time.
+    fn choice(&self, player: Entity) -> BotChoice {
+        let profile = self.players.get(player).ok().and_then(|found| found.2);
+        profile
+            .map(|profile| profile.bots.clone())
+            .unwrap_or_default()
+    }
+
+    fn bots(&self, menu: &MapMenu) -> Shown {
+        let choice = self.choice(menu.player);
+        let level = Level::find(&choice.level);
+        let mark = |chosen: bool, name: &str, text: &[&str]| {
+            let mut lines: Vec<_> = text.iter().map(|line| format!("§7{line}")).collect();
+            lines.push(String::new());
+            lines.push(
+                if chosen {
+                    "§aChosen"
+                } else {
+                    "§eClick to choose!"
+                }
+                .into(),
+            );
+            (
+                format!("{}{name}", if chosen { "§a✔ " } else { "§7" }),
+                lines,
+            )
+        };
+        let mut shown = Vec::new();
+        let levels = [
+            (
+                Some(Level::Noob),
+                ItemKind::WoodenSword,
+                &["Knows no tricks, but is not stupid."][..],
+            ),
+            (
+                Some(Level::Pro),
+                ItemKind::IronSword,
+                &["Bridges fast, rushes, and", "W-taps most of the time."],
+            ),
+            (
+                Some(Level::YouTuber),
+                ItemKind::DiamondSword,
+                &["Knows all there is to know."],
+            ),
+            (None, ItemKind::NetherStar, &["Some of each."]),
+        ];
+        for (slot, (value, icon, text)) in (10..).zip(levels) {
+            let name = value.map_or("Mixed", Level::name);
+            let (name, lines) = mark(value == level, name, text);
+            let icon = named(ItemStack::new(icon, 1, None), &name, &lines);
+            shown.push((slot, Choice::Level(value), icon));
+        }
+        for (slot, count) in (14..).zip(play::counts(menu.mode)) {
+            let name = format!("{count} {}", if count == 1 { "bot" } else { "bots" });
+            let (name, lines) = mark(choice.count == count, &name, &[]);
+            let icon = ItemStack::new(ItemKind::PlayerHead, count as i8, None);
+            shown.push((slot, Choice::Count(count), named(icon, &name, &lines)));
+        }
+        let map = choice.map.as_ref();
+        let map = map.and_then(|name| self.maps.find(&self.settings, menu.mode, Some(name)));
+        let map = map.map_or_else(|| "Any".to_owned(), |map| map.title.clone());
+        let sign = ItemStack::new(ItemKind::OakSign, 1, None);
+        let lines = [String::new(), "§eClick to change!".into()];
+        let icon = named(sign, &format!("§aMap: §f{map}"), &lines);
+        shown.push((29, Choice::Open(Purpose::BotMaps), icon));
+        let start = ItemStack::new(ItemKind::EmeraldBlock, 1, None);
+        let lines = [
+            "§7Only your party comes along.".into(),
+            "§7It does not count for statistics.".into(),
+        ];
+        shown.push((31, Choice::StartBots, named(start, "§a§lStart", &lines)));
+        shown.push((33, Choice::Open(Purpose::Guide), shop::back_button()));
         shown
     }
 
@@ -213,11 +319,23 @@ impl Contents<'_, '_> {
         if maps.len() > (menu.page + 1) * MAP_SLOTS.len() {
             shown.push((NEXT_SLOT, Choice::Page(menu.page + 1), arrow("Next Page")));
         }
+        let for_bots = menu.purpose == Purpose::BotMaps;
         let icon = shop::button(ItemKind::Compass, "Random Map", "green");
-        shown.push((RANDOM_SLOT, Choice::Play, icon));
-        let icon = shop::button(ItemKind::Diamond, "Random Favorite", "green");
-        shown.push((FAVORITE_SLOT, Choice::AnyFavorite, icon));
-        let back = Choice::Open(Purpose::Guide);
+        let any = if for_bots {
+            Choice::AnyMap
+        } else {
+            Choice::Play
+        };
+        shown.push((RANDOM_SLOT, any, icon));
+        if !for_bots {
+            let icon = shop::button(ItemKind::Diamond, "Random Favorite", "green");
+            shown.push((FAVORITE_SLOT, Choice::AnyFavorite, icon));
+        }
+        let back = Choice::Open(if for_bots {
+            Purpose::Bots
+        } else {
+            Purpose::Guide
+        });
         shown.push((LAST_SLOT, back, shop::back_button()));
         shown
     }
@@ -278,7 +396,10 @@ fn choose(
         let mode = request.mode.name();
         let (kind, title) = match request.purpose {
             Purpose::Guide => (InventoryKind::Generic9x4, format!("Play Bed Wars {mode}")),
-            Purpose::Select => (InventoryKind::Generic9x6, format!("Bed Wars {mode}: Maps")),
+            Purpose::Select | Purpose::BotMaps => {
+                (InventoryKind::Generic9x6, format!("Bed Wars {mode}: Maps"))
+            }
+            Purpose::Bots => (InventoryKind::Generic9x4, format!("Bots: Bed Wars {mode}")),
         };
         let mut inventory = Inventory::with_title(kind, title);
         inventory.readonly = true;
@@ -332,6 +453,7 @@ fn use_items(
 #[derive(bevy_ecs::system::SystemParam)]
 struct Answers<'w> {
     queue: EventWriter<'w, JoinQueue>,
+    bots: EventWriter<'w, PlayBots>,
     menus: EventWriter<'w, ChooseMap>,
     commands: EventWriter<'w, CommandInvoked>,
     replies: EventWriter<'w, Reply>,
@@ -364,6 +486,16 @@ fn pick(
         };
         let mode = menu.mode;
         let join = |map| JoinQueue { player, mode, map };
+        let mut change = |to: &dyn Fn(&mut BotChoice)| {
+            if let Ok(mut profile) = set.p1().get_mut(player) {
+                to(&mut profile.bots);
+            }
+        };
+        let bots = ChooseMap {
+            player,
+            mode,
+            purpose: Purpose::Bots,
+        };
         match choice {
             Choice::Map(name) if event.button == 1 => {
                 if let Ok(mut profile) = set.p1().get_mut(player) {
@@ -378,6 +510,39 @@ fn pick(
             Choice::Page(page) => {
                 menu.page = page;
                 continue;
+            }
+            Choice::Level(level) => {
+                change(&|bots| bots.level = level.map_or("", Level::name).to_owned());
+                continue;
+            }
+            Choice::Count(count) => {
+                change(&|bots| bots.count = count);
+                continue;
+            }
+            Choice::AnyMap => {
+                change(&|bots| bots.map = None);
+                answers.menus.send(bots);
+            }
+            Choice::Map(name) if menu.purpose == Purpose::BotMaps => {
+                change(&|bots| bots.map = Some(name.clone()));
+                answers.menus.send(bots);
+            }
+            Choice::StartBots => {
+                let choice = set.p0().choice(player);
+                let map = choice.map.filter(|name| {
+                    let contents = set.p0();
+                    contents
+                        .maps
+                        .find(&contents.settings, mode, Some(name))
+                        .is_some()
+                });
+                answers.bots.send(PlayBots {
+                    join: join(map),
+                    foes: Foes {
+                        level: Level::find(&choice.level),
+                        count: choice.count,
+                    },
+                });
             }
             Choice::Map(name) => drop(answers.queue.send(join(Some(name)))),
             Choice::Play => drop(answers.queue.send(join(None))),

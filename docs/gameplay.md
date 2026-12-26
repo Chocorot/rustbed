@@ -10,6 +10,12 @@ one in the Map Selector, or to rejoin the match you left. The selector shows how
 many wait on each map; right-click one to make it a favorite.
 See [maps](maps.md) for the maps and how to make your own.
 
+**Play with Bots** is in the menu of the Solo guide. Choose a level (Noob, Pro,
+YouTuber or a mix), how many bots, and a map; your last choice is kept. The match is
+yours and your party's: nobody from the queue gets into it, it starts after 5
+seconds, and it changes no statistics. Bots carry **[BOT]** in the list of players.
+They leave when the last person does. See [bots](bots.md) for what each level can do.
+
 Once the match has enough players, a 10-second countdown begins. Leaving before
 the start cancels it if too few remain. At the start the platform disappears and
 everyone in the match is sent to their base. Several matches of a mode can run at
@@ -215,6 +221,7 @@ Right-click the chests at a base.
 | Command | Also | Does |
 | --- | --- | --- |
 | `/play <mode>` | | Joins a queue: `solo`, `doubles`, `3s`, `4s`, `4v4`, one of the [host's own](customize.md#modestoml), or Hypixel's names such as `bedwars_eight_one` |
+| `/playbots <level> [count]` | | Starts a Solo match against bots: `noob`, `pro`, `youtuber` or `mixed`. One bot if you give no number |
 | `/lobby` | `/l`, `/hub`, `/leave` | Leaves the queue or the match |
 | `/rejoin` | `/rj` | Goes back to the match you left |
 | `/party <player>` | `/p` | Invites a player to your party. See [parties](#parties) |

@@ -46,22 +46,21 @@ Ordinary code only finds ways and clicks through the shop window.
 - **Difficulty:** reactions, aim and known techniques, not more damage or health.
 - **Behavior:** rewards must not teach tricks such as hiding or running forever.
   Each trained version plays against older ones and against the scripted bots.
-- **Play with Bots** in the play menu, next to **Play Online**.
-- Bots are marked in the tab list, so nobody mistakes them for people.
+- **Built:** scripted bots of all three levels, and [Play with Bots](gameplay.md) in
+  the Solo menu. The trained ones take their place there.
 
 ## Order
 
 | Step, in this order | Difficulty | Claude's working time, roughly |
 | --- | --- | --- |
 | 1. Ranks: rating, tiers, seasons, ranked queue | Easy to medium | 1 to 2 hours |
-| 2. Bots' senses, limits and levels | Medium | 1 to 2 hours |
-| 3. Scripted bots, and Play with Bots in the menu | Medium to hard | 2 to 4 hours |
-| 4. The trainer, and drills for single skills | Hard | 2 to 4 hours, plus training |
-| 5. Trained bots that play a whole Solo match | Very hard, may not work well | No honest estimate yet |
+| 2. The trainer, and drills for single skills | Hard | 2 to 4 hours, plus training |
+| 3. Trained bots that play a whole Solo match | Very hard, may not work well | No honest estimate yet |
 
 - The times are rough. They cover writing, builds and tests, not playtesting.
-- How long training takes is unknown until step 3 shows how many decisions a
-  second the game runs. Measure that before promising step 5.
+- The game with scripted bots ran about 25,000 bot ticks a second on a computer with
+  4 cores and 8 threads, which is 12,500 decisions at 10 a second for each bot. That
+  is before learning takes its share, so how long training takes is still open.
 - Ranks do not need bots, so they can be built first and alone.
 
 ## Prepare for it now

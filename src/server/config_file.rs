@@ -225,6 +225,7 @@ fn check_settings(file: &mut File, settings: &Settings, modes: Option<&[ModeSpec
         0.0,
         3600.0,
     );
+    file.range("bots.most", settings.bots.most as f64, 1.0, 200.0);
     // With a mistake in the modes, nobody knows which there are.
     let Some(modes) = modes else {
         return;

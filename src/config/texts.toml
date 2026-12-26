@@ -135,6 +135,8 @@ lobby = "{prefix}&7{player}"
 chat_team = "{prefix}{color}[{team}] {player}"
 # {color} {letter} {title} {player}: in the list of players during a match.
 tab_team = "{color}&l{letter} &r{title}{color}{player}"
+# In the place of a title, for a player that is a bot.
+bot = "&8[BOT]"
 
 # The big words in the middle of the screen: the first, and the smaller one
 # under it.

@@ -17,6 +17,7 @@ use super::timer::Timer;
 use super::upgrades::Upgrades;
 use super::{Development, GameSet, Layers};
 use crate::arena::Mode;
+use crate::bot::card::Level;
 use crate::config::{Gameplay, Settings, Shop, TimelineStep};
 use crate::map::{Base, Map};
 
@@ -91,6 +92,16 @@ pub struct Match {
     pub practice: bool,
     /// It changes no statistics and leaves no record.
     pub unranked: bool,
+    /// The bots that someone wants to play against. Nobody else can join then.
+    pub foes: Option<Foes>,
+}
+
+/// A wish for bots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Foes {
+    /// `None` for some of each.
+    pub level: Option<Level>,
+    pub count: usize,
 }
 
 impl Match {
@@ -108,6 +119,7 @@ impl Match {
             forced: false,
             practice: false,
             unranked: false,
+            foes: None,
         }
     }
 
@@ -117,7 +129,7 @@ impl Match {
 
     /// Whether players can still join.
     pub fn open(&self) -> bool {
-        self.waiting() && self.roster.len() < self.mode.capacity()
+        self.waiting() && self.foes.is_none() && self.roster.len() < self.mode.capacity()
     }
 
     /// Whether it has not started yet.

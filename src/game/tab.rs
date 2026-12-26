@@ -24,6 +24,7 @@ use super::npc::Npc;
 use super::player::Player;
 use super::records::MatchLog;
 use super::stats::Profile;
+use crate::bot::Bot;
 use crate::config::{Rewards, Say, Texts, Values};
 
 /// How often pings are refreshed, in ticks.
@@ -79,6 +80,7 @@ struct Someone {
     skin: Option<&'static Properties>,
     player: Option<&'static Player>,
     profile: Option<&'static Profile>,
+    bot: Has<Bot>,
 }
 
 fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts, rewards: &Rewards) -> String {
@@ -93,6 +95,11 @@ fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts, rewards: &
                 .profile
                 .and_then(|profile| profile.title(rewards))
                 .map_or_else(String::new, |title| format!("{}§r ", title.shown));
+            let title = if who.bot {
+                format!("{}§r ", texts.say(Say::NameBot, &[]))
+            } else {
+                title
+            };
             let values: Values = &[
                 ("color", &format::color(color)),
                 ("letter", &&color.name()[..1]),

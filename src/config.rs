@@ -44,6 +44,25 @@ pub struct Settings {
     /// Players needed to start a match, by the mode's queue command. A mode
     /// that is not listed waits for a full roster.
     pub minimum_players: BTreeMap<String, usize>,
+    pub bots: Bots,
+}
+
+/// Matches against bots.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bots {
+    pub enabled: bool,
+    /// On the whole server, because each costs time in every tick.
+    pub most: usize,
+}
+
+impl Default for Bots {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            most: 28,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -58,6 +77,7 @@ impl Default for Settings {
             maps: Vec::new(),
             admins: Vec::new(),
             minimum_players: BTreeMap::new(),
+            bots: Bots::default(),
         }
     }
 }
@@ -93,6 +113,12 @@ admins = []
 # 3s = 12
 # 4s = 16
 # 4v4 = 8
+
+# "Play with Bots" in the Solo menu, and /playbots.
+[bots]
+enabled = true
+# Most bots at once on the whole server, from 1 to 200. More need a faster computer.
+most = 28
 "#;
 
 /// The rules of a match, `gameplay.toml`. Times are in ticks, 20 to a second,

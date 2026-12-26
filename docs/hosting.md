@@ -95,6 +95,8 @@ with the file, the line and what is wrong.
 | `maps` | `[]` | Names of the maps to use. Empty: all |
 | `admins` | `[]` | Player names that may run admin commands |
 | `[minimum_players]` | empty | Players needed to start, by the `id` of the mode such as `solo`, at least 2, in at least two teams. A mode left out waits for a full roster |
+| `[bots]` `enabled` | `true` | Whether players can start matches against [bots](bots.md) |
+| `[bots]` `most` | `28` | Most bots at once on the whole server, 1 to 200. Each costs time in every tick |
 
 **Who can join**
 
@@ -137,7 +139,7 @@ Mojang only for accounts and skins, by name.
 
 | File | Holds |
 | --- | --- |
-| `data/players/<uuid>.json` | One player: last name, games, wins, losses, streaks, kills, deaths, final kills and deaths, beds, assists, damage, resources, time played, the same per mode, experience, title, daily challenges, quick buy slots, favorite maps, matches per map |
+| `data/players/<uuid>.json` | One player: last name, games, wins, losses, streaks, kills, deaths, final kills and deaths, beds, assists, damage, resources, time played, the same per mode, experience, title, daily challenges, quick buy slots, favorite maps, matches per map, the last choice of bots |
 | `data/matches/<year>-<month>.jsonl` | One line per finished match: time, map, mode, length, players (ID, name, team, kills, final kills, deaths, beds), winner, how it ended, purchases by item, beds and eliminations, most players online, average tick time |
 | `data/friends.json` | Names and IDs of players who have friends, and who those are |
 | `data/bans.json`, `data/ops.json` | Names of banned players and of admins |

@@ -8,7 +8,7 @@ use valence::prelude::*;
 use super::commands::{
     Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply, Sender,
 };
-use super::matches::{Maps, Match, MatchId};
+use super::matches::{Foes, Maps, Match, MatchId};
 use super::party::Parties;
 use super::player::{self, Life, PlayerQuery};
 use super::signals::{MatchCreated, PlayerJoinedMatch};
@@ -25,6 +25,13 @@ pub struct JoinQueue {
     pub player: Entity,
     pub mode: Mode,
     pub map: Option<String>,
+}
+
+/// A player asks for a match of their own against bots.
+#[derive(Event, Clone, Debug)]
+pub struct PlayBots {
+    pub join: JoinQueue,
+    pub foes: Foes,
 }
 
 /// Brings players who are not in a match to one that waits.
@@ -63,6 +70,7 @@ struct Worlds<'w> {
 #[derive(bevy_ecs::system::SystemParam)]
 struct Requests<'w, 's> {
     queued: EventReader<'w, 's, JoinQueue>,
+    bots: EventReader<'w, 's, PlayBots>,
     invoked: EventReader<'w, 's, CommandInvoked>,
     called: EventReader<'w, 's, JoinMatch>,
 }
@@ -80,17 +88,15 @@ fn handle(
     // How many matches of each mode were given a random map.
     mut turns: Local<HashMap<&'static str, usize>>,
 ) {
-    let mut wanted: Vec<_> = requests.queued.read().cloned().collect();
+    let mut wanted: Vec<_> = requests.queued.read().map(|r| (r.clone(), None)).collect();
+    wanted.extend(requests.bots.read().map(|r| (r.join.clone(), Some(r.foes))));
     for command in requests.invoked.read().filter(|c| c.name == "play") {
         let Some(player) = command.sender.player() else {
             continue;
         };
         if let Some(mode) = command.args.first().and_then(|word| Mode::find(word)) {
-            wanted.push(JoinQueue {
-                player,
-                mode,
-                map: None,
-            });
+            let map = None;
+            wanted.push((JoinQueue { player, mode, map }, None));
         }
     }
     let tick = worlds.server.current_tick();
@@ -118,7 +124,7 @@ fn handle(
 
     // Matches made now do not exist in the world until the end of this system.
     let mut fresh: Vec<(MatchId, Match)> = Vec::new();
-    for request in wanted {
+    for (request, foes) in wanted {
         let Ok(entry) = players.get(request.player) else {
             continue;
         };
@@ -162,18 +168,20 @@ fn handle(
         // Who asks for a map joins only a match that will keep it.
         let fits = |game: &Match| {
             game.mode == request.mode
+                && game.foes.is_none()
                 && request
                     .map
                     .as_ref()
                     .is_none_or(|name| game.map.name == *name)
         };
         let whole = |game: &Match| group.iter().all(|player| game.roster.contains(player));
-        let here = current.is_some_and(|id| {
-            let old = matches.get(id).is_ok_and(|(_, g)| fits(g) && whole(g));
-            old || fresh
-                .iter()
-                .any(|(new, g)| *new == id && fits(g) && whole(g))
-        });
+        let here = foes.is_none()
+            && current.is_some_and(|id| {
+                let old = matches.get(id).is_ok_and(|(_, g)| fits(g) && whole(g));
+                old || fresh
+                    .iter()
+                    .any(|(new, g)| *new == id && fits(g) && whole(g))
+            });
         if here {
             reply("You are already in this queue.");
             continue;
@@ -185,10 +193,11 @@ fn handle(
 
         let existing = matches
             .iter()
-            .find(|(_, game)| fits(game))
+            .find(|(_, game)| foes.is_none() && fits(game))
             .map(|(id, _)| id)
             .or_else(|| {
-                let new = fresh.iter().find(|(_, game)| fits(game));
+                let mut fresh = fresh.iter();
+                let new = fresh.find(|(_, game)| foes.is_none() && fits(game));
                 new.map(|(id, _)| *id)
             });
         let id = match existing {
@@ -213,7 +222,12 @@ fn handle(
                     continue;
                 };
                 let id = commands.spawn_empty().id();
-                let game = Match::new(request.mode, map, worlds.store.0.clone());
+                let mut game = Match::new(request.mode, map, worlds.store.0.clone());
+                game.unranked = foes.is_some();
+                game.foes = foes.map(|foes| Foes {
+                    count: foes.count.min(request.mode.capacity() - group.len()),
+                    ..foes
+                });
                 fresh.push((id, game));
                 created.send(MatchCreated {
                     id,
@@ -274,6 +288,7 @@ pub(super) fn plugin(app: &mut App) {
     }
     app.add_event::<JoinQueue>()
         .add_event::<JoinMatch>()
+        .add_event::<PlayBots>()
         .add_command(CommandSpec::new(
             "play",
             Permission::Player,

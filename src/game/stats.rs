@@ -148,6 +148,29 @@ pub struct Profile {
     pub favorite_maps: Vec<String>,
     /// How many matches were played on each map.
     pub maps_played: BTreeMap<String, u32>,
+    /// The last choice for a match against bots.
+    pub bots: BotChoice,
+}
+
+/// What a player last played against.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BotChoice {
+    /// The name of a level. Empty for some of each.
+    pub level: String,
+    pub count: usize,
+    /// The name of a map, or none for any.
+    pub map: Option<String>,
+}
+
+impl Default for BotChoice {
+    fn default() -> Self {
+        Self {
+            level: "Noob".into(),
+            count: 1,
+            map: None,
+        }
+    }
 }
 
 impl Profile {

@@ -256,3 +256,47 @@ fn matches_on_other_maps_leave_nothing_behind() {
     assert!(maps.windows(2).all(|two| two[0] != two[1]), "{maps:?}");
     assert!(counts.iter().all(|count| *count == counts[0]), "{counts:?}");
 }
+
+#[test]
+fn a_match_against_bots_is_set_up_in_the_menu_and_the_choice_is_kept() {
+    let mut app = two_maps();
+    tick(&mut app, 1);
+    let (first, mut client) = connect(&mut app, "First");
+    tick(&mut app, 2);
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    assert!(shown(&app, first, 12).contains("Play Online"));
+    assert!(shown(&app, first, 13).contains("Play with Bots"));
+    choose(&mut app, first, &mut client, 13);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
+    // A Noob, until someone chooses.
+    assert!(shown(&app, first, 10).contains("✔"));
+    choose(&mut app, first, &mut client, 12);
+    choose(&mut app, first, &mut client, 15);
+    assert!(shown(&app, first, 12).contains("✔ YouTuber"));
+    assert!(shown(&app, first, 15).contains("✔ 3 bots"));
+    assert!(!shown(&app, first, 10).contains("✔"));
+    choose(&mut app, first, &mut client, 29);
+    choose(&mut app, first, &mut client, 10);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
+    assert!(shown(&app, first, 29).contains("quoted"));
+    choose(&mut app, first, &mut client, 31);
+    tick(&mut app, 10);
+    let (id, map) = map_of(&app, first);
+    assert_eq!(map, "other");
+    assert_eq!(app.world().get::<Match>(id).unwrap().roster.len(), 4);
+    let bots = &profile(&app, first).bots;
+    assert_eq!((bots.level.as_str(), bots.count), ("YouTuber", 3));
+}
+
+#[test]
+fn only_modes_for_single_players_have_bots_and_a_host_can_turn_them_off() {
+    let mut app = setup(true);
+    tick(&mut app, 1);
+    let (first, mut client) = connect(&mut app, "First");
+    tick(&mut app, 2);
+    ask_guide(&mut app, first, &mut client, Mode::Doubles);
+    assert!(!shown(&app, first, 13).contains("Bots"));
+    app.world_mut().resource_mut::<Settings>().bots.enabled = false;
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    assert!(!shown(&app, first, 13).contains("Bots"));
+}

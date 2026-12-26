@@ -25,7 +25,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | Module | Does |
 | --- | --- |
 | `matches` | `Match`, `Phase`, `Team`, `Maps`; countdown, start, results, removal |
-| `queue` | `JoinQueue` and `/play`: finds or creates a match |
+| `queue` | `JoinQueue` and `/play`: finds or creates a match. `PlayBots` makes a private one, and `bot::play` brings the bots |
 | `player` | `Player`, `Life`, `PlayerQuery`; world changes, spawn, death, respawn, falls, `/lobby` |
 | `combat` | `Hurt`, damage, armor, melee, knockback, natural healing |
 | `blocks`, `mining` | Placing, digging, block predicates; breaking times |
