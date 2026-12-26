@@ -36,6 +36,7 @@ pub mod reconnect;
 pub mod records;
 pub mod shop;
 pub mod signals;
+pub mod sky;
 pub mod sounds;
 pub mod spectate;
 pub mod stats;
@@ -153,6 +154,7 @@ impl Plugin for GamePlugin {
                 tower::plugin,
                 mobs::plugin,
                 operator::plugin,
+                sky::plugin,
             ))
             .add_plugins((
                 motion::plugin,

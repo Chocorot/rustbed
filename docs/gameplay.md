@@ -169,7 +169,7 @@ Right-click the chests at a base.
 
 - All window controls work on every release: shift-click, number keys, dragging,
   double-click, and the drop key. Shop items cannot be moved out, and your own
-  items cannot be put in. The offhand key does nothing in a shop.
+  items cannot be put in. The offhand key does nothing anywhere.
 - Closing a window returns the item on the cursor and any in the crafting slots
   to your inventory. What does not fit is dropped.
 - A dropped item flies where you look, keeps your speed, then falls, slides and
@@ -285,7 +285,7 @@ To block, hold your sword and keep right-click held.
 | Java release | What blocks |
 | --- | --- |
 | 1.8 | The sword itself |
-| 1.9 and later | The shield that every life starts with in the offhand. Leave it there |
+| 1.9 and later | The shield in the offhand. It always stays there: the swap key does nothing |
 
 On every release, blocking reduces melee damage by the 1.8 sword-blocking rules.
 
@@ -329,7 +329,10 @@ you (a fireball or TNT jump). The fall after it does half damage.
 ## Blocks and falls
 
 Arena structures are permanent, and so are the water and lava of a map. Nothing
-can be built where a team spawns, at generators or at keepers. Players can mine
+can be built where a team spawns, at generators or at keepers. It is always day,
+and it never rains.
+
+Players can mine
 placed blocks and destroy either half of an enemy bed. Blocks take as long as in
 Minecraft: the right tool, Efficiency and Haste are faster; water and being in
 the air are slower. Falling more than three blocks hurts, unless water, a ladder,

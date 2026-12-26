@@ -202,3 +202,44 @@ fn what_a_click_put_on_the_cursor_survives_a_drop_in_the_same_tick() {
     let obsidian: i8 = thrown(&mut app).iter().map(|drop| drop.2).sum();
     assert_eq!(obsidian, 3);
 }
+
+#[test]
+fn the_offhand_key_and_clicks_change_nothing() {
+    use valence::protocol::packets::play::click_slot_c2s::{ClickMode, SlotChange};
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    give(&mut app, first, 37, ItemKind::RedWool, 7);
+    client.send(&UpdateSelectedSlotC2s { slot: 1 });
+    app.update();
+    let kept = |app: &App| {
+        assert_eq!(item(app, first, 45), (ItemKind::Shield, 1));
+        assert_eq!(item(app, first, 37), (ItemKind::RedWool, 7));
+    };
+    client.send(&PlayerActionC2s {
+        action: PlayerAction::SwapItemWithOffhand,
+        position: BlockPos::new(0, 0, 0),
+        direction: Direction::Down,
+        sequence: VarInt(0),
+    });
+    hush([&mut client]);
+    app.update();
+    kept(&app);
+    // The client is told, whatever it has shown.
+    let frames = client.collect_received().0;
+    let whole = frames.iter().rfind(|frame| frame.id == InventoryS2c::ID);
+    let whole = whole.expect("the inventory is sent again");
+    let whole = whole.decode::<InventoryS2c>().unwrap();
+    assert_eq!(whole.slots[37].item, ItemKind::RedWool);
+    assert_eq!(whole.slots[45].item, ItemKind::Shield);
+    // The same with the key over a slot of the inventory.
+    let mut swap = click(&app, first, 37, 40, ClickMode::Hotbar);
+    let changes = [(37, ItemKind::Shield, 1), (45, ItemKind::RedWool, 7)];
+    let changes = changes.map(|(idx, kind, count)| SlotChange {
+        idx,
+        stack: ItemStack::new(kind, count, None),
+    });
+    swap.slot_changes = changes.to_vec().into();
+    client.send(&swap);
+    app.update();
+    kept(&app);
+}

@@ -523,6 +523,46 @@ pub fn store(inventory: &mut Inventory, kind: ItemKind, count: i8) -> i8 {
     store_stack(inventory, &ItemStack::new(kind, count, None))
 }
 
+/// Undoes whatever a player did with the offhand. The shield stays there during
+/// a life, because clients since 1.9 block with it, and nothing goes there at
+/// other times. What was put there goes back to where the shield is now, or into
+/// the hand. Returns whether anything moved.
+fn lock_offhand(
+    inventory: &mut Inventory,
+    cursor: &mut ItemStack,
+    hand: u16,
+    living: bool,
+) -> bool {
+    let there = inventory.slot(OFF_HAND).clone();
+    if !living {
+        if there.is_empty() {
+            return false;
+        }
+        inventory.set_slot(OFF_HAND, ItemStack::EMPTY);
+        if inventory.slot(hand).is_empty() {
+            inventory.set_slot(hand, there);
+        } else {
+            store_stack(inventory, &there);
+        }
+        return true;
+    }
+    if there.item == ItemKind::Shield && !there.is_empty() {
+        return false;
+    }
+    let shield = |stack: &ItemStack| stack.item == ItemKind::Shield && !stack.is_empty();
+    if let Some(slot) = (0..OFF_HAND).find(|&slot| shield(inventory.slot(slot))) {
+        inventory.set_slot(slot, there);
+    } else if shield(cursor) {
+        *cursor = there;
+    } else if store_stack(&mut inventory.clone(), &there) == 0 {
+        store_stack(inventory, &there);
+    } else {
+        return false; // No room to put it, so it is better left than lost.
+    }
+    inventory.set_slot(OFF_HAND, ItemStack::new(ItemKind::Shield, 1, None));
+    true
+}
+
 /// Keeps `Gear` in step with the match, and tools lose a tier at death.
 fn track(
     mut commands: Commands,
@@ -577,25 +617,28 @@ fn maintain(
     for (player, mut gear, mut inventory, mut cursor, mut held, open, mut client, state) in
         &mut players
     {
-        let Some(seat) = player.alive() else {
-            continue;
-        };
-        let Some(game) = matches.get(seat.id).ok().filter(|game| game.playing()) else {
-            continue;
-        };
-        let upgrades = &game.teams[seat.team].upgrades;
-        let color = game.base(seat.team).color;
         let mut stack = cursor.0.clone();
         // Only a real change should look like one to other systems.
         let quiet = inventory.bypass_change_detection();
-        let changed = outfit(quiet, &mut stack, &gear, upgrades, color);
+        let living = player.life == Life::Alive;
+        let mut changed = lock_offhand(quiet, &mut stack, held.slot(), living);
+        let seat = player.alive();
+        let game = seat.and_then(|seat| Some((seat, matches.get(seat.id).ok()?)));
+        let game = game.filter(|(_, game)| game.playing());
+        if let Some((seat, game)) = game {
+            let upgrades = &game.teams[seat.team].upgrades;
+            let color = game.base(seat.team).color;
+            changed |= outfit(quiet, &mut stack, &gear, upgrades, color);
+        } else if !changed {
+            continue;
+        }
         if changed || !gear.dressed {
             inventory.set_changed();
         }
         if stack != cursor.0 {
             cursor.0 = stack;
         }
-        if !gear.dressed {
+        if game.is_some() && !gear.dressed {
             gear.dressed = true;
             held.set_slot(TOOL_SLOT);
             inventory.changed = u64::MAX;

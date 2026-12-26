@@ -27,6 +27,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `combat` | `Hurt`, damage, armor, melee, knockback, natural healing |
 | `blocks`, `mining` | Placing, digging, block predicates; breaking times |
 | `physics` | Line of sight, ray casts, box collision, player box |
+| `sky` | The clock of every client stands still at noon |
 | `motion` | `Trail`: where a player was, their speed, AFK |
 | `items` | Inventory arithmetic, item tags, and `Gear`: what a player keeps and wears (`outfit`) |
 | `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, the tables of products and upgrades; `shop::free` is the ops' `/items` |

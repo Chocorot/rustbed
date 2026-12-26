@@ -162,13 +162,20 @@ pub(super) fn describe(protocol: i32, packet: Out, body: &mut Body) -> Result<St
                 body.i64()?
             } else if protocol < V26_1 {
                 let time = body.i64()?;
-                ensure!(body.bool()?, "time stands still");
-                time
+                if body.bool()? {
+                    time
+                } else {
+                    -time
+                }
             } else {
                 ensure!(body.var()? == 1 && body.var()? == 0, "which clock");
                 let time = body.get::<valence::protocol::VarLong>()?.0;
-                ensure!(body.f32()? == 0.0 && body.f32()? == 1.0, "clock rate");
-                time
+                ensure!(body.f32()? == 0.0, "part of a tick");
+                match body.f32()? {
+                    1.0 => time,
+                    0.0 => -time,
+                    rate => bail!("clock rate {rate}"),
+                }
             };
             format!("time {age} {time}")
         }

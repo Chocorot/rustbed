@@ -1,3 +1,4 @@
+use crate::game::items;
 use crate::game::support::*;
 
 #[test]
@@ -69,7 +70,10 @@ fn any_wool_can_be_placed_from_either_hand() {
     app.update();
     let placed = floor.get_in_direction(Direction::Up);
     assert_eq!(block(&app, placed), enemy.wool().1);
-    assert_eq!(item(&app, first, 45).1, 1);
+    // The offhand is the shield's, so the rest is with the other items.
+    let inventory = app.world().get::<Inventory>(first).unwrap();
+    assert_eq!(items::balance(inventory, enemy.wool().0), 1);
+    assert_eq!(item(&app, first, 45), (ItemKind::Shield, 1));
 }
 
 #[test]
