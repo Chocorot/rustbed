@@ -1,0 +1,81 @@
+# What a match gives. The `reload` command reads this again. A line left out takes
+# its default; leave a list such as [[title]] out whole and it is as here.
+
+# The experience for each level: from 1 to 2, from 2 to 3, and so on. The last
+# number goes on for all levels after it.
+level_costs = [500, 1000, 2000, 3500, 5000]
+
+[xp]
+# For each minute played.
+minute = 25
+kill = 5
+final_kill = 20
+bed = 50
+win = 100
+# Once a day.
+first_win = 150
+
+# Titles that players unlock and wear with /title. `needs` can have: games, wins,
+# streak, kills, final_kills, all_kills, beds, assists, level. With several, all
+# are needed. `kills` leaves out final kills, `all_kills` has both.
+[[title]]
+id = "rookie"
+name = "&7Rookie"
+text = "Finish a match"
+needs = { games = 1 }
+
+[[title]]
+id = "breaker"
+name = "&6Bed Breaker"
+text = "Destroy 10 beds"
+needs = { beds = 10 }
+
+[[title]]
+id = "slayer"
+name = "&cSlayer"
+text = "Get 50 final kills"
+needs = { final_kills = 50 }
+
+[[title]]
+id = "champion"
+name = "&eChampion"
+text = "Win 25 matches"
+needs = { wins = 25 }
+
+[[title]]
+id = "unstoppable"
+name = "&dUnstoppable"
+text = "Win 5 matches in a row"
+needs = { streak = 5 }
+
+[[title]]
+id = "veteran"
+name = "&bVeteran"
+text = "Reach level 10"
+needs = { level = 10 }
+
+[[title]]
+id = "legend"
+name = "&4Legend"
+text = "Win 250 matches"
+needs = { wins = 250 }
+
+# What everyone can do once a day. `needs` has one of: games, wins, kills,
+# final_kills, all_kills, beds, assists.
+[[challenge]]
+id = "win"
+name = "Win a match"
+needs = { wins = 1 }
+xp = 250
+
+[[challenge]]
+id = "kills"
+name = "Get 10 kills"
+needs = { all_kills = 10 }
+xp = 150
+
+[[challenge]]
+id = "beds"
+name = "Destroy 2 beds"
+needs = { beds = 2 }
+xp = 150

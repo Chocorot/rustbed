@@ -17,7 +17,7 @@ use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::signals::*;
 use super::stats::Profile;
-use crate::config::{Say, Texts, TimelineStep, Values};
+use crate::config::{Rewards, Say, Texts, TimelineStep, Values};
 
 /// The longest message.
 const LENGTH: usize = 100;
@@ -91,6 +91,7 @@ impl Audience<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 struct Names<'w, 's> {
     texts: Res<'w, Texts>,
+    rewards: Res<'w, Rewards>,
     people: Query<'w, 's, (&'static Username, &'static Player, Option<&'static Profile>)>,
     matches: Query<'w, 's, &'static Match>,
 }
@@ -119,7 +120,9 @@ impl Names<'_, '_> {
         let Ok((name, state, profile)) = self.people.get(player) else {
             return String::new();
         };
-        let prefix = profile.map_or_else(String::new, |profile| profile.prefix(&self.texts));
+        let prefix = profile.map_or_else(String::new, |profile| {
+            profile.prefix(&self.texts, &self.rewards)
+        });
         let name = format::clean(&name.0, 16);
         let team = state.match_id.and_then(|id| {
             let game = self.matches.get(id).ok()?;

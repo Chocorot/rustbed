@@ -1,5 +1,5 @@
-use super::{level, Outcome, Profile, Standings};
-use crate::config::Texts;
+use super::{Outcome, Profile, Standings};
+use crate::config::{Rewards, Texts};
 use crate::game::records::Tally;
 use crate::game::support::*;
 
@@ -16,9 +16,9 @@ fn matches_add_up_to_levels_titles_and_challenges() {
         beds: 2,
         ..Tally::default()
     };
-    let texts = Texts::default();
+    let (texts, rewards) = (Texts::default(), Rewards::default());
     let settle = |mine: &mut Profile| {
-        let news = mine.settle("Solo", &tally, Outcome::Win, 600, 5);
+        let news = mine.settle(&rewards, "Solo", &tally, Outcome::Win, 600, 5);
         let lines: Vec<_> = news.iter().map(|news| news.text(&texts)).collect();
         lines.join("\n")
     };
@@ -31,14 +31,31 @@ fn matches_add_up_to_levels_titles_and_challenges() {
     assert_eq!(mine.modes["Solo"].beds, 2);
     let lines = settle(&mut mine);
     assert!(!lines.contains("First win"), "once a day: {lines}");
-    mine.settle("Solo", &tally, Outcome::Loss, 600, 6);
+    mine.settle(&rewards, "Solo", &tally, Outcome::Loss, 600, 6);
     assert_eq!((mine.total.streak, mine.total.best_streak), (0, 2));
-    assert_eq!(level(0), (1, 0));
-    assert_eq!(level(500), (2, 0));
-    assert_eq!(level(500 + 1000 + 2000 + 3500 + 5000), (6, 0));
 
     mine.title = Some("legend".into());
-    assert!(mine.title().is_none(), "not unlocked");
+    assert!(mine.title(&rewards).is_none(), "not unlocked");
+}
+
+#[test]
+fn progress_from_before_the_challenges_had_ids_is_kept() {
+    let old = r#"{"xp": 700, "title": "rookie", "games": 3,
+        "daily": {"day": 5, "progress": [0, 7, 1]}}"#;
+    let mut profile: Profile = serde_json::from_str(old).unwrap();
+    let rewards = Rewards::default();
+    assert_eq!(profile.title(&rewards).unwrap().shown, "§7Rookie");
+    assert_eq!(profile.daily.counts["kills"], 7);
+    let tally = Tally {
+        kills: 2,
+        final_kills: 1,
+        ..Tally::default()
+    };
+    // A loss without a minute played: 2 kills, 1 final kill and the challenge.
+    profile.settle(&rewards, "Solo", &tally, Outcome::Loss, 0, 5);
+    assert_eq!(profile.xp, 700 + 10 + 20 + 150);
+    let saved = serde_json::to_string(&profile).unwrap();
+    assert_eq!(serde_json::from_str::<Profile>(&saved).unwrap(), profile);
 }
 
 fn play(app: &mut App, first: &mut MockClientHelper, second: &mut MockClientHelper) {

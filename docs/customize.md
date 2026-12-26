@@ -214,3 +214,74 @@ joined_lobby = ""             # says nothing
   again.
 - Not in this file: the words in menus, the answers to commands, and what parties and
   friends are told.
+
+## sounds.toml
+
+What players hear. Each line has a sound and its pitch, from 0.4 (deep) to 2 (high):
+
+```toml
+kill = "entity.experience_orb.pickup 1.5"
+click = ""                    # silent
+```
+
+- The comments in the file say when each one is heard.
+- Sounds that a client makes by itself, such as steps and its own blocks, cannot be
+  changed.
+- These sounds play on every release:
+
+`block.wool.place`, `block.wool.break`, `block.wool.hit`, `block.wool.step`,
+`block.wood.place`, `block.wood.break`, `block.wood.hit`, `block.wood.step`,
+`block.stone.place`, `block.stone.break`, `block.stone.hit`, `block.stone.step`,
+`block.gravel.place`, `block.gravel.break`, `block.sand.place`, `block.sand.break`,
+`block.grass.place`, `block.grass.break`, `block.glass.break`, `block.anvil.land`,
+`block.anvil.use`, `block.anvil.break`, `block.chest.open`, `block.ender_chest.open`,
+`block.chest.close`, `block.ender_chest.close`, `block.note_block.hat`,
+`block.note_block.pling`, `block.note_block.bass`, `block.note_block.harp`,
+`block.note_block.basedrum`, `block.note_block.snare`, `block.lever.click`,
+`ui.button.click`, `block.portal.travel`, `block.fire.extinguish`,
+`entity.arrow.shoot`, `entity.egg.throw`, `entity.snowball.throw`,
+`entity.ender_pearl.throw`, `entity.splash_potion.throw`, `entity.arrow.hit`,
+`entity.arrow.hit_player`, `entity.blaze.death`, `entity.blaze.shoot`,
+`entity.ghast.shoot`, `entity.creeper.primed`, `entity.ender_dragon.growl`,
+`entity.ender_dragon.flap`, `entity.ender_dragon.death`, `entity.enderman.teleport`,
+`entity.experience_orb.pickup`, `entity.generic.drink`, `entity.generic.eat`,
+`entity.generic.explode`, `entity.iron_golem.death`, `entity.iron_golem.hurt`,
+`entity.item.pickup`, `entity.item.break`, `entity.lightning_bolt.thunder`,
+`entity.player.hurt`, `entity.player.death`, `entity.player.levelup`,
+`entity.player.burp`, `entity.silverfish.death`, `entity.silverfish.hurt`,
+`entity.tnt.primed`, `entity.villager.no`, `entity.villager.yes`,
+`entity.villager.ambient`, `entity.firework_rocket.launch`,
+`entity.firework_rocket.blast`, `entity.wither.spawn`
+
+## rewards.toml
+
+What a match gives: experience (`[xp]`), what a level takes (`level_costs`), titles
+and daily challenges.
+
+```toml
+[[title]]
+id = "bridge_king"            # for /title bridge_king
+name = "&bBridge King"
+text = "Win 10 matches and reach level 5"
+needs = { wins = 10, level = 5 }
+
+[[challenge]]
+id = "helper"
+name = "Help with 5 kills"
+needs = { assists = 5 }
+xp = 200
+```
+
+| `needs` | Counts |
+| --- | --- |
+| `games`, `wins`, `beds`, `assists` | As they are named |
+| `kills`, `final_kills`, `all_kills` | Kills after which the player came back, final ones, and both |
+| `streak`, `level` | The longest row of wins; the level. Only for titles |
+
+- One `[[title]]` replaces all included ones, so copy those that you want to keep. The
+  same goes for `[[challenge]]`. `title = []` at the top of the file means none.
+- Up to 30 titles and 10 challenges.
+- Players keep their experience when you change `level_costs`: their level is worked
+  out again from it.
+- Keep an `id` when you change a name. A title that is gone is no longer shown, and is
+  back if you bring it back.

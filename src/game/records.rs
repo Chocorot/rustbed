@@ -560,7 +560,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_command(CommandSpec::new(
             "report",
             Permission::Admin,
-            Args::Maybe("days", vec!["7", "30", "365"]),
+            Args::Maybe("days", ["7", "30", "365"].map(str::to_owned).to_vec()),
         ))
         .add_systems(First, tick_start)
         .add_systems(Last, tick_end)

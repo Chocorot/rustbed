@@ -1,0 +1,56 @@
+# What players hear. The `reload` command reads this again. A line left out takes
+# its default.
+#
+# A line has the name of a sound and its pitch, from 0.4 (deep) to 2 (high). The
+# pitch is 1 if left out. "" is silent. The names are those of Minecraft 1.13 and
+# later; docs/customize.md lists all that every release can play.
+
+# Before and after a match.
+countdown = "block.note_block.hat"
+start = "entity.player.levelup"
+win = "entity.player.levelup 0.8"
+# Also for a draw.
+loss = "entity.blaze.death 0.8"
+# Over the winners, each second.
+firework = "entity.firework_rocket.blast"
+level_up = "entity.player.levelup 1.2"
+# Back in the lobby.
+lobby = "entity.enderman.teleport"
+
+# Fights.
+death = "entity.player.death"
+respawn = "block.note_block.pling 1.5"
+# For whoever did it. After a final kill both are heard.
+kill = "entity.experience_orb.pickup"
+final_kill = "entity.lightning_bolt.thunder"
+arrow_hit = "entity.arrow.hit_player"
+# Each second with three hearts or less.
+heartbeat = "block.note_block.basedrum 0.6"
+
+# Beds and the timeline. The team that lost its bed hears `own_bed`.
+bed = "entity.ender_dragon.growl"
+own_bed = "entity.wither.spawn"
+beds_gone = "entity.ender_dragon.growl"
+sudden_death = "entity.ender_dragon.growl"
+# Diamond and emerald generators get faster.
+generators = "ui.button.click"
+# For the team whose trap it was.
+trap = "entity.enderman.teleport 0.5"
+
+# Menus.
+click = "ui.button.click"
+purchase = "block.note_block.pling 2"
+refusal = "entity.villager.no"
+
+# What everyone near hears.
+chest = "block.chest.open"
+chest_closed = "block.chest.close"
+ender_chest = "block.ender_chest.open"
+ender_chest_closed = "block.ender_chest.close"
+bow = "entity.arrow.shoot"
+fireball = "entity.ghast.shoot"
+tnt = "entity.tnt.primed"
+ender_pearl = "entity.ender_pearl.throw 0.4"
+egg = "entity.egg.throw 0.4"
+# Snowballs and other things that are thrown.
+thrown = "entity.snowball.throw 0.4"

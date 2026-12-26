@@ -16,7 +16,7 @@ use super::gate::{Ban, Closing, Gate};
 use super::save::{self, Saver};
 use super::stop::{self, Shutdown, StopRequest};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Say, Settings, Store, Texts};
+use crate::config::{Gameplay, Rewards, Say, Settings, Sounds, Store, Texts};
 use crate::game::commands::{
     Args, CommandAppExt, CommandInvoked, CommandSpec, ConsoleCommand, Permission, Reply, Sender,
 };
@@ -96,8 +96,8 @@ fn listed(names: &[String], name: &str) -> bool {
 
 fn register(app: &mut App) {
     let admin = |name, args| CommandSpec::new(name, Permission::Admin, args);
-    let modes = Mode::ALL.iter().map(|mode| mode.short()).collect();
-    let start = admin("start", Args::Maybe("mode or match", modes));
+    let modes = Mode::ALL.iter().map(|mode| mode.short().to_owned());
+    let start = admin("start", Args::Maybe("mode or match", modes.collect()));
     for spec in [
         admin("list", Args::Nothing),
         admin("say", Args::Text("message")),
@@ -348,6 +348,8 @@ struct Configuration<'w> {
     gameplay: ResMut<'w, Gameplay>,
     store: ResMut<'w, Store>,
     texts: ResMut<'w, Texts>,
+    sounds: ResMut<'w, Sounds>,
+    rewards: ResMut<'w, Rewards>,
 }
 
 impl Configuration<'_> {
@@ -377,6 +379,8 @@ impl Configuration<'_> {
         self.store.0 = Arc::new(config.shop);
         self.gate.rename(config.texts.say(Say::Name, &[]));
         *self.texts = config.texts;
+        *self.sounds = config.sounds;
+        *self.rewards = config.rewards;
         Ok(notes)
     }
 
@@ -447,9 +451,7 @@ fn configure(
                     }
                     reloaded.send(Reloaded);
                     notes.into_iter().for_each(&mut reply);
-                    reply(
-                        "Reloaded config.toml, gameplay.toml, shop.toml and texts.toml.".to_owned(),
-                    );
+                    reply("Reloaded config.toml and the other files.".to_owned());
                 }
                 Err(errors) => {
                     errors

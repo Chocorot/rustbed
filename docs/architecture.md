@@ -152,6 +152,8 @@ Learned the hard way:
   a text that the host does not want: send nothing. Menus, answers to commands,
   parties and friends still have their words in the code.
 - `titles::ShowTitle::new(player, texts.pair(say, values))`, sent as an event.
+- Sounds are `config::Cue`s, from `src/config/sounds.toml`. One that is made there must
+  be in `net/legacy/sounds.rs`, which knows what every release can play.
 - `ui::ShowActionBar { player, priority, text, ticks }`: a lower `Priority`
   does not replace a higher one that still shows.
 - `hologram::spawn(commands, layer, bottom, lines)` returns an entity; change
@@ -282,7 +284,7 @@ them; do not add constants for anything a host may want to change. When you add
 a field, add it to the commented file in `config.rs` (a test compares them) and,
 if some values would break the game, a range in `server/config_file.rs`.
 
-`Store` and `Texts` hold the shop and the texts. `server::run` inserts all from the files before `GamePlugin`. `reload` replaces
+`Store`, `Texts`, `Sounds` and `Rewards` hold the other files. `server::run` inserts all from the files before `GamePlugin`. `reload` replaces
 them and sends `Reloaded`: whatever you build once from them must be rebuilt on
 that event. The address needs a restart.
 

@@ -20,8 +20,8 @@ use super::format;
 use super::matches::{Match, Phase};
 use super::player::{Life, Player};
 use super::records::MatchLog;
-use super::stats::{self, Profile};
-use crate::config::{Gameplay, Say, Texts, TimelineStep, Values};
+use super::stats::Profile;
+use crate::config::{Gameplay, Rewards, Say, Texts, TimelineStep, Values};
 
 pub const OBJECTIVE: &str = "sidebar";
 /// The most lines that clients show.
@@ -220,18 +220,19 @@ impl Common {
 
 fn lobby_lines(
     texts: &Texts,
+    rewards: &Rewards,
     common: &Common,
     profile: Option<&Profile>,
     online: usize,
 ) -> Vec<String> {
     let empty = Profile::default();
     let profile = profile.unwrap_or(&empty);
-    let (level, into) = stats::level(profile.xp);
+    let (level, into) = rewards.level(profile.xp);
     let total = &profile.total;
     let values: Values = &[
         ("level", &level),
         ("xp", &into),
-        ("xp_needed", &stats::level_cost(level)),
+        ("xp_needed", &rewards.level_cost(level)),
         ("wins", &total.wins),
         ("streak", &total.streak),
         ("kills", &total.kills),
@@ -399,6 +400,7 @@ struct Screen {
 fn sidebar(
     server: Res<Server>,
     texts: Res<Texts>,
+    rewards: Res<Rewards>,
     gameplay: Res<Gameplay>,
     matches: Query<(&Match, Option<&MatchLog>), Without<Despawned>>,
     everyone: Query<&Player, Without<Despawned>>,
@@ -414,7 +416,7 @@ fn sidebar(
             .and_then(|id| Some((id.index(), matches.get(id).ok()?)));
         let common = Common::new(found.as_ref().map(|(id, _)| *id), &screen.name.0);
         let lines = match found {
-            None => lobby_lines(&texts, &common, screen.profile, online),
+            None => lobby_lines(&texts, &rewards, &common, screen.profile, online),
             Some((_, (game, log))) => {
                 let tally = log
                     .and_then(|log| log.of(screen.entity))

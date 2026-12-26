@@ -7,9 +7,13 @@ use std::io;
 use serde::de::DeserializeOwned;
 use toml_edit::{ImDocument, Item};
 
-use super::folder::{DataDir, GAMEPLAY_NAME, SETTINGS_NAME, SHOP_NAME, TEXTS_NAME};
+use super::folder::{
+    DataDir, GAMEPLAY_NAME, REWARDS_NAME, SETTINGS_NAME, SHOP_NAME, SOUNDS_NAME, TEXTS_NAME,
+};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Mistakes, Settings, Shop, ShopFile, Texts};
+use crate::config::{
+    Gameplay, Mistakes, Rewards, RewardsFile, Settings, Shop, ShopFile, Sounds, Texts,
+};
 
 const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
 
@@ -19,6 +23,8 @@ pub struct Config {
     pub gameplay: Gameplay,
     pub shop: Shop,
     pub texts: Texts,
+    pub sounds: Sounds,
+    pub rewards: Rewards,
     /// Mistakes that the server can live with.
     pub warnings: Vec<String>,
 }
@@ -79,6 +85,18 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
         file.errors(errors);
         texts
     });
+    let sounds = reading.file(dir, SOUNDS_NAME, |file, raw: toml::Table| {
+        let mut errors = Vec::new();
+        let sounds = Sounds::build(&raw, &mut errors);
+        file.errors(errors);
+        sounds
+    });
+    let rewards = reading.file(dir, REWARDS_NAME, |file, raw: RewardsFile| {
+        let mut errors = Vec::new();
+        let rewards = Rewards::build(raw, &mut errors);
+        file.errors(errors);
+        rewards
+    });
     let warnings = std::mem::take(&mut reading.warnings);
     let config = || {
         Some(Config {
@@ -86,6 +104,8 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
             gameplay: gameplay?,
             shop: shop?,
             texts: texts?,
+            sounds: sounds?,
+            rewards: rewards?,
             warnings,
         })
     };

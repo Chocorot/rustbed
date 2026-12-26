@@ -1,7 +1,7 @@
 //! Sounds and particles that a client does not make by itself. Clients play
 //! their own footsteps, the blocks they place and break, and their own pain.
 //!
-//! Every sound here has a counterpart on every release, which a test checks.
+//! Which sounds they are is in `sounds.toml`, see `config::Sounds`.
 
 use std::borrow::Cow;
 
@@ -20,81 +20,17 @@ use super::shop::BuyRequest;
 use super::signals::*;
 use super::stats::LevelUp;
 use crate::arena;
-use crate::config::TimelineStep;
-
-pub const START: (Sound, f32) = (Sound::EntityPlayerLevelup, 1.0);
-pub const COUNTDOWN: (Sound, f32) = (Sound::BlockNoteBlockHat, 1.0);
-pub const RESPAWN: (Sound, f32) = (Sound::BlockNoteBlockPling, 1.5);
-pub const WIN: (Sound, f32) = (Sound::EntityPlayerLevelup, 0.8);
-pub const LOSS: (Sound, f32) = (Sound::EntityBlazeDeath, 0.8);
-/// An enemy's bed went.
-pub const BED: (Sound, f32) = (Sound::EntityEnderDragonGrowl, 1.0);
-/// Your own bed went.
-pub const OWN_BED: (Sound, f32) = (Sound::EntityWitherSpawn, 1.0);
-pub const KILL: (Sound, f32) = (Sound::EntityExperienceOrbPickup, 1.0);
-pub const FINAL_KILL: (Sound, f32) = (Sound::EntityLightningBoltThunder, 1.0);
-pub const DEATH: (Sound, f32) = (Sound::EntityPlayerDeath, 1.0);
-pub const PURCHASE: (Sound, f32) = (Sound::BlockNoteBlockPling, 2.0);
-pub const REFUSAL: (Sound, f32) = (Sound::EntityVillagerNo, 1.0);
-pub const TRAP: (Sound, f32) = (Sound::EntityEndermanTeleport, 0.5);
-pub const TELEPORT: (Sound, f32) = (Sound::EntityEndermanTeleport, 1.0);
-pub const LEVEL_UP: (Sound, f32) = (Sound::EntityPlayerLevelup, 1.2);
-pub const CHEST: (Sound, f32) = (Sound::BlockChestOpen, 1.0);
-pub const CHEST_CLOSED: (Sound, f32) = (Sound::BlockChestClose, 1.0);
-pub const ENDER_CHEST: (Sound, f32) = (Sound::BlockEnderChestOpen, 1.0);
-pub const ENDER_CHEST_CLOSED: (Sound, f32) = (Sound::BlockEnderChestClose, 1.0);
-pub const CLICK: (Sound, f32) = (Sound::UiButtonClick, 1.0);
-pub const HEARTBEAT: (Sound, f32) = (Sound::BlockNoteBlockBasedrum, 0.6);
-pub const ARROW_HIT: (Sound, f32) = (Sound::EntityArrowHitPlayer, 1.0);
-pub const FIREWORK: (Sound, f32) = (Sound::EntityFireworkRocketBlast, 1.0);
-pub const SHOT: (Sound, f32) = (Sound::EntityArrowShoot, 1.0);
-pub const FIREBALL: (Sound, f32) = (Sound::EntityGhastShoot, 1.0);
-pub const FUSE: (Sound, f32) = (Sound::EntityTntPrimed, 1.0);
-pub const THROWN_PEARL: (Sound, f32) = (Sound::EntityEnderPearlThrow, 0.4);
-pub const THROWN_EGG: (Sound, f32) = (Sound::EntityEggThrow, 0.4);
-pub const THROWN: (Sound, f32) = (Sound::EntitySnowballThrow, 0.4);
-
-/// All of the above, for the check against old releases.
-#[cfg(test)]
-pub const ALL: [(Sound, f32); 29] = [
-    START,
-    COUNTDOWN,
-    RESPAWN,
-    WIN,
-    LOSS,
-    BED,
-    OWN_BED,
-    KILL,
-    FINAL_KILL,
-    DEATH,
-    PURCHASE,
-    REFUSAL,
-    TRAP,
-    TELEPORT,
-    LEVEL_UP,
-    CHEST,
-    CLICK,
-    HEARTBEAT,
-    ARROW_HIT,
-    FIREWORK,
-    CHEST_CLOSED,
-    ENDER_CHEST,
-    ENDER_CHEST_CLOSED,
-    SHOT,
-    FIREBALL,
-    FUSE,
-    THROWN_PEARL,
-    THROWN_EGG,
-    THROWN,
-];
+use crate::config::{Cue, Sounds, TimelineStep, Tone};
 
 const BLOCK_BROKEN: i32 = 2001;
 /// Half-hearts at which the heart is heard.
 const LOW_HEALTH: f32 = 6.0;
 
 /// Plays a sound for one player only.
-pub fn tell(client: &mut Client, position: DVec3, (sound, pitch): (Sound, f32)) {
-    client.play_sound(sound, SoundCategory::Player, position, 1.0, pitch);
+fn tell(client: &mut Client, position: DVec3, tone: Tone) {
+    if let Some((sound, pitch)) = tone {
+        client.play_sound(sound, SoundCategory::Player, position, 1.0, pitch);
+    }
 }
 
 /// A cloud of particles, for one player.
@@ -111,6 +47,7 @@ fn burst(client: &mut Client, particle: Particle, at: DVec3, spread: f32, count:
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Listeners<'w, 's> {
+    sounds: Res<'w, Sounds>,
     matches: Query<'w, 's, &'static Match>,
     clients: Query<
         'w,
@@ -121,9 +58,10 @@ struct Listeners<'w, 's> {
 }
 
 impl Listeners<'_, '_> {
-    fn one(&mut self, player: Entity, sound: (Sound, f32)) {
+    fn one(&mut self, player: Entity, cue: Cue) {
+        let tone = self.sounds.get(cue);
         if let Ok((mut client, position, _)) = self.clients.get_mut(player) {
-            tell(&mut client, position.0, sound);
+            tell(&mut client, position.0, tone);
         }
     }
 
@@ -139,8 +77,9 @@ impl Listeners<'_, '_> {
         }
     }
 
-    fn all(&mut self, id: Entity, sound: (Sound, f32)) {
-        self.each(id, |_, client, position, _| tell(client, position, sound));
+    fn all(&mut self, id: Entity, cue: Cue) {
+        let tone = self.sounds.get(cue);
+        self.each(id, |_, client, position, _| tell(client, position, tone));
     }
 
     fn particles(&mut self, id: Entity, particle: Particle, at: DVec3, spread: f32, count: i32) {
@@ -168,23 +107,23 @@ struct Happenings<'w, 's> {
 
 fn match_events(mut events: Happenings, players: Query<&Player>, mut listeners: Listeners) {
     for event in events.countdown.read() {
-        listeners.all(event.id, COUNTDOWN);
+        listeners.all(event.id, Cue::Countdown);
     }
     for event in events.started.read() {
-        listeners.all(event.id, START);
+        listeners.all(event.id, Cue::Start);
     }
     for event in events.respawned.read() {
-        listeners.one(event.player, RESPAWN);
+        listeners.one(event.player, Cue::Respawn);
     }
     for event in events.died.read() {
-        listeners.one(event.victim, DEATH);
+        listeners.one(event.victim, Cue::Death);
         let killer = event.killer.filter(|killer| *killer != event.victim);
         if let Some(killer) = killer {
-            listeners.one(killer, KILL);
+            listeners.one(killer, Cue::Kill);
         }
         if event.final_kill {
             if let Some(killer) = killer {
-                listeners.one(killer, FINAL_KILL);
+                listeners.one(killer, Cue::FinalKill);
             }
             let at = event.position + DVec3::Y;
             listeners.particles(event.id, Particle::LargeSmoke, at, 0.5, 20);
@@ -193,28 +132,30 @@ fn match_events(mut events: Happenings, players: Query<&Player>, mut listeners: 
     for event in events.ended.read() {
         for &(player, team) in &event.players {
             let won = event.winner == Some(team);
-            listeners.one(player, if won { WIN } else { LOSS });
+            listeners.one(player, if won { Cue::Win } else { Cue::Loss });
         }
     }
     for event in events.reached.read() {
         match event.step {
-            TimelineStep::SuddenDeath | TimelineStep::BedsGone => listeners.all(event.id, BED),
+            TimelineStep::SuddenDeath => listeners.all(event.id, Cue::SuddenDeath),
+            TimelineStep::BedsGone => listeners.all(event.id, Cue::BedsGone),
             TimelineStep::TimeUp => {}
-            _ => listeners.all(event.id, CLICK),
+            _ => listeners.all(event.id, Cue::Generators),
         }
     }
     for event in events.traps.read() {
+        let tone = listeners.sounds.get(Cue::Trap);
         listeners.each(event.id, |player, client, position, _| {
             if players
                 .get(player)
                 .is_ok_and(|p| p.team == Some(event.team))
             {
-                tell(client, position, TRAP);
+                tell(client, position, tone);
             }
         });
     }
     for event in events.levels.read() {
-        listeners.one(event.0, LEVEL_UP);
+        listeners.one(event.0, Cue::LevelUp);
         if let Some(at) = listeners.position(event.0) {
             if let Ok((mut client, ..)) = listeners.clients.get_mut(event.0) {
                 burst(&mut client, Particle::HappyVillager, at + DVec3::Y, 0.8, 30);
@@ -265,11 +206,12 @@ fn doings(
             let base = game.base(event.team);
             arena::center(base.bed.foot)
         });
+        let [own_bed, bed_gone] = [Cue::OwnBed, Cue::Bed].map(|cue| listeners.sounds.get(cue));
         listeners.each(event.id, |player, client, position, _| {
             let own = players
                 .get(player)
                 .is_ok_and(|p| p.team == Some(event.team));
-            tell(client, position, if own { OWN_BED } else { BED });
+            tell(client, position, if own { own_bed } else { bed_gone });
             if let Some(at) = bed {
                 burst(client, Particle::Explosion, at + DVec3::Y * 0.5, 0.6, 8);
             }
@@ -278,7 +220,7 @@ fn doings(
     for event in hurt.read() {
         let other = event.attacker.filter(|a| *a != event.victim);
         if let Some(shooter) = other.filter(|_| event.cause == Cause::Projectile) {
-            listeners.one(shooter, ARROW_HIT);
+            listeners.one(shooter, Cue::ArrowHit);
         }
         if event.cause != Cause::Melee || !event.fresh || event.lethal {
             continue;
@@ -300,7 +242,9 @@ fn pickups(mut picked: EventReader<ItemPickedUp>, mut listeners: Listeners) {
     for event in picked.read() {
         if event.partial {
             // Older clients would remove the rest with the animation.
-            listeners.one(event.player, (Sound::EntityItemPickup, 1.0));
+            if let Ok((mut client, at, _)) = listeners.clients.get_mut(event.player) {
+                tell(&mut client, at.0, Some((Sound::EntityItemPickup, 1.0)));
+            }
             continue;
         }
         let collector = listeners
@@ -329,14 +273,14 @@ fn shopping(
 ) {
     for event in refused.read() {
         if !matches!(event.refusal, Refusal::Unknown | Refusal::TooFar) {
-            listeners.one(event.player, REFUSAL);
+            listeners.one(event.player, Cue::Refusal);
         }
     }
     for event in bought.read() {
-        listeners.one(event.player, PURCHASE);
+        listeners.one(event.player, Cue::Purchase);
     }
     for event in upgraded.read() {
-        listeners.one(event.player, PURCHASE);
+        listeners.one(event.player, Cue::Purchase);
     }
 }
 
@@ -365,13 +309,13 @@ fn menus(
             .ok()
             .and_then(|open| inventories.get(open.entity).ok());
         if menu.is_some_and(|menu| menu.readonly) && click.window_id != 0 {
-            listeners.one(click.client, CLICK);
+            listeners.one(click.client, Cue::Click);
         }
     }
     for (player, state, mut ears) in &mut arrived {
         let away = state.match_id.is_some();
         if ears.away && !away {
-            listeners.one(player, TELEPORT);
+            listeners.one(player, Cue::Lobby);
         }
         ears.away = away;
     }
@@ -398,36 +342,38 @@ fn world(
     mut listeners: Listeners,
 ) {
     let opened = opened.read().map(|e| {
-        let sound = if e.ender { ENDER_CHEST } else { CHEST };
-        (e.id, arena::center(e.pos), sound)
+        let cue = if e.ender { Cue::EnderChest } else { Cue::Chest };
+        (e.id, arena::center(e.pos), cue)
     });
     let closed = closed.read().map(|e| {
-        let sound = if e.ender {
-            ENDER_CHEST_CLOSED
+        let cue = if e.ender {
+            Cue::EnderChestClosed
         } else {
-            CHEST_CLOSED
+            Cue::ChestClosed
         };
-        (e.id, arena::center(e.pos), sound)
+        (e.id, arena::center(e.pos), cue)
     });
     let launched = launched.read().map(|event| {
-        let sound = match event.item {
-            ItemKind::Arrow => SHOT,
-            ItemKind::FireCharge => FIREBALL,
-            ItemKind::Tnt => FUSE,
-            ItemKind::EnderPearl => THROWN_PEARL,
-            ItemKind::Egg => THROWN_EGG,
-            _ => THROWN,
+        let cue = match event.item {
+            ItemKind::Arrow => Cue::Bow,
+            ItemKind::FireCharge => Cue::Fireball,
+            ItemKind::Tnt => Cue::Tnt,
+            ItemKind::EnderPearl => Cue::EnderPearl,
+            ItemKind::Egg => Cue::Egg,
+            _ => Cue::Thrown,
         };
-        (event.id, event.position, sound)
+        (event.id, event.position, cue)
     });
-    for (id, at, sound) in opened.chain(closed).chain(launched) {
-        listeners.each(id, |_, client, _, _| tell(client, at, sound));
+    for (id, at, cue) in opened.chain(closed).chain(launched) {
+        let tone = listeners.sounds.get(cue);
+        listeners.each(id, |_, client, _, _| tell(client, at, tone));
     }
 }
 
 /// A slow beat while a player is close to death.
 fn heartbeat(
     server: Res<Server>,
+    sounds: Res<Sounds>,
     mut players: Query<(&mut Client, &Position, &Player), Without<Despawned>>,
 ) {
     if server.current_tick() % 20 != 0 {
@@ -435,7 +381,7 @@ fn heartbeat(
     }
     for (mut client, position, player) in &mut players {
         if player.life == Life::Alive && player.health <= LOW_HEALTH {
-            tell(&mut client, position.0, HEARTBEAT);
+            tell(&mut client, position.0, sounds.get(Cue::Heartbeat));
         }
     }
 }
@@ -468,7 +414,7 @@ fn fireworks(
             let sway = ((tick / 20) % 3 - 1) as f64 * 2.0;
             let high = at + DVec3::new(sway, 4.0, -sway);
             listeners.particles(id, Particle::Firework, high, 0.3, 40);
-            listeners.all(id, FIREWORK);
+            listeners.all(id, Cue::Firework);
         }
     }
 }

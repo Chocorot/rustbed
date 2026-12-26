@@ -12,7 +12,7 @@ use super::args::{self, Invocation};
 use super::console::{Console, Input};
 use super::gate::{self, Closing};
 use super::{config_file, DataDir, Gate, Saver};
-use crate::config::{Currency, Shop, Store, SHOP_FILE};
+use crate::config::{Cue, Currency, Rewards, Shop, Sounds, Store, SHOP_FILE};
 use crate::game::signals::{MatchStarted, Stopping};
 use crate::game::support::*;
 
@@ -63,7 +63,7 @@ fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     let scratch = Scratch::new("first");
     let dir = scratch.dir();
     let made = dir.prepare().unwrap();
-    assert_eq!(made.len(), 8, "{made:?}");
+    assert_eq!(made.len(), 10, "{made:?}");
     for folder in [dir.maps(), dir.players(), dir.matches(), dir.logs()] {
         assert!(folder.is_dir());
     }
@@ -151,6 +151,12 @@ fn mistakes_name_the_file_and_the_line() {
             "line 2: timeline.events.0.at_seconds",
         ),
         ("gameplay.toml", "[combat\n", "line 1"),
+        ("sounds.toml", "\nwin = \"loud\"", "line 2: win"),
+        (
+            "rewards.toml",
+            "[xp]\nkill = 5\nbead = 3",
+            "line 3: xp.bead",
+        ),
         (
             "texts.toml",
             "[messages]\nrejoined = \"{playr} is back\"",
@@ -317,8 +323,12 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     fs::write(scratch.path().join("shop.toml"), prices).unwrap();
     let texts = "name = \"Mine\"\n[messages]\njoined_lobby = \"Hi {player}\"\nleft_server = \"\"";
     fs::write(scratch.path().join("texts.toml"), texts).unwrap();
+    fs::write(scratch.path().join("sounds.toml"), "win = \"\"").unwrap();
+    fs::write(scratch.path().join("rewards.toml"), "level_costs = [7]").unwrap();
     run(&mut app, &typed, "reload");
     assert_eq!(gate.name(), "Mine");
+    assert_eq!(app.world().resource::<Sounds>().get(Cue::Win), None);
+    assert_eq!(app.world().resource::<Rewards>().level(8), (2, 1));
     let (_, mut one) = connect(&mut app, "One");
     let (two, _) = connect(&mut app, "Two");
     tick(&mut app, 2);

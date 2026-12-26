@@ -102,7 +102,7 @@ pub enum Args {
     /// One word or more, such as a message. The handler gets the words.
     Text(&'static str),
     /// Nothing or one word. Tab offers these, the handler looks at others.
-    Maybe(&'static str, Vec<&'static str>),
+    Maybe(&'static str, Vec<String>),
     /// One of these words.
     OneOf(&'static str, Vec<&'static str>),
     /// A player's name, who need not be here.
@@ -183,7 +183,8 @@ impl Args {
             },
             _ if !typed.is_empty() => Vec::new(),
             Self::Nothing | Self::Word(_) | Self::Text(_) => Vec::new(),
-            Self::Maybe(_, words) | Self::OneOf(_, words) => own(words),
+            Self::Maybe(_, words) => words.clone(),
+            Self::OneOf(_, words) => own(words),
             Self::Player | Self::MaybePlayer | Self::PlayerText(..) => names.to_vec(),
         }
     }
@@ -215,12 +216,10 @@ impl Args {
                 vec![add(argument(name, phrase, false), true, vec![])],
                 false,
             ),
-            Self::Maybe(_, words) | Self::OneOf(_, words) => {
-                let literal = |word: &&str| {
-                    let name = (*word).to_owned();
-                    add(NodeData::Literal { name }, true, vec![])
-                };
-                let children = words.iter().map(literal).collect();
+            Self::Maybe(..) | Self::OneOf(..) => {
+                let words = self.next(&[], &[]).into_iter();
+                let literal = |name| add(NodeData::Literal { name }, true, vec![]);
+                let children = words.map(literal).collect();
                 (children, matches!(self, Self::Maybe(..)))
             }
             Self::Player => (vec![add(player(), true, vec![])], false),
@@ -368,6 +367,16 @@ fn slips(a: &str, b: &str) -> usize {
 }
 
 impl CommandRegistry {
+    /// Changes what Tab offers after a command that takes one of these or
+    /// nothing.
+    pub fn offer(&mut self, name: &str, offered: Vec<String>) {
+        let mut specs = self.0.iter_mut();
+        let args = specs.find(|spec| spec.name == name).map(|s| &mut s.args);
+        if let Some(Args::Maybe(_, words)) = args {
+            *words = offered;
+        }
+    }
+
     fn allowed(permission: Permission, sender: Sender, admin: bool) -> bool {
         match permission {
             Permission::Everyone => true,
@@ -498,7 +507,7 @@ fn advertise(
 ) {
     for (player, mut client, name) in &mut clients {
         // Who is an admin can change while players are here.
-        if !settings.is_changed() && !client.is_added() {
+        if !settings.is_changed() && !registry.is_changed() && !client.is_added() {
             continue;
         }
         let tree = registry.tree(Sender::Player(player), is_admin(&settings, name));

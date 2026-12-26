@@ -24,7 +24,7 @@ use super::npc::Npc;
 use super::player::Player;
 use super::records::MatchLog;
 use super::stats::Profile;
-use crate::config::{Say, Texts, Values};
+use crate::config::{Rewards, Say, Texts, Values};
 
 /// How often pings are refreshed, in ticks.
 const PING_TICKS: i64 = 100;
@@ -81,7 +81,7 @@ struct Someone {
     profile: Option<&'static Profile>,
 }
 
-fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts) -> String {
+fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts, rewards: &Rewards) -> String {
     let team = who.player.and_then(|player| {
         let game = matches.get(player.match_id?).ok()?;
         Some(game.base(player.team?).color)
@@ -91,7 +91,7 @@ fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts) -> String 
         Some(color) => {
             let title = who
                 .profile
-                .and_then(Profile::title)
+                .and_then(|profile| profile.title(rewards))
                 .map_or_else(String::new, |title| format!("{}§r ", title.shown));
             let values: Values = &[
                 ("color", &format::color(color)),
@@ -102,7 +102,7 @@ fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts) -> String 
             texts.say(Say::NameTabTeam, values)
         }
         None => {
-            let prefix = who.profile.map(|profile| profile.prefix(texts));
+            let prefix = who.profile.map(|profile| profile.prefix(texts, rewards));
             let prefix = prefix.unwrap_or_default();
             texts.say(Say::NameLobby, &[("prefix", &prefix), ("player", player)])
         }
@@ -119,6 +119,7 @@ fn add_lists(mut commands: Commands, clients: Query<Entity, Added<Client>>) {
 fn entries(
     server: Res<Server>,
     texts: Res<Texts>,
+    rewards: Res<Rewards>,
     matches: Query<&Match>,
     people: Query<Someone, Without<Despawned>>,
     npcs: Query<(&EntityLayerId, &UniqueId, &Npc), Without<Despawned>>,
@@ -130,7 +131,7 @@ fn entries(
     for who in &people {
         let entry = Entry {
             name: who.name.0.clone(),
-            display: Some(display(&who, &matches, &texts)),
+            display: Some(display(&who, &matches, &texts, &rewards)),
             mode: *who.mode,
             ping: who.ping.0.max(0),
             listed: true,

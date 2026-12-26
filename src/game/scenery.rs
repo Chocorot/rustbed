@@ -13,10 +13,10 @@ use super::matches::{Match, MatchScoped};
 use super::npc;
 use super::player::{Life, Player};
 use super::signals::MatchCreated;
-use super::stats::{self, Profile};
+use super::stats::Profile;
 use super::{leaderboard, Layers};
 use crate::arena::{self, Mode};
-use crate::config::{Say, Texts};
+use crate::config::{Rewards, Say, Texts};
 use crate::maps::places::{Click, Places, Shows, Skin, Spot, PERSONAL};
 use crate::maps::Lobby;
 use crate::template::Template;
@@ -258,19 +258,23 @@ impl Values<'_, '_> {
     }
 }
 
-fn own_value(name: &str, player: &str, profile: Option<&Profile>) -> Option<String> {
-    if name == "player" {
-        return Some(player.to_owned());
-    }
-    let number = |of: fn(&Profile) -> u32| Some(profile.map_or(0, of).to_string());
-    match name {
-        "level" => number(|profile| stats::level(profile.xp).0),
-        "wins" => number(|profile| profile.total.wins),
-        "kills" => number(|profile| profile.total.kills),
-        "final_kills" => number(|profile| profile.total.final_kills),
-        "beds" => number(|profile| profile.total.beds),
-        _ => None,
-    }
+fn own_value(
+    name: &str,
+    player: &str,
+    profile: Option<&Profile>,
+    rewards: &Rewards,
+) -> Option<String> {
+    let total = profile.map(|profile| profile.total).unwrap_or_default();
+    let number = match name {
+        "player" => return Some(player.to_owned()),
+        "level" => rewards.level(profile.map_or(0, |profile| profile.xp)).0,
+        "wins" => total.wins,
+        "kills" => total.kills,
+        "final_kills" => total.final_kills,
+        "beds" => total.beds,
+        _ => return None,
+    };
+    Some(number.to_string())
 }
 
 fn refresh(
@@ -320,6 +324,7 @@ type Viewer = (
 /// Shows each player the texts of their world with their own values.
 fn show_own(
     server: Res<Server>,
+    rewards: Res<Rewards>,
     values: Values,
     texts: Query<(Entity, &Personal), Without<Despawned>>,
     mut viewers: Query<Viewer, Without<Despawned>>,
@@ -350,7 +355,8 @@ fn show_own(
                 continue;
             }
             let value = |value: &str| {
-                own_value(value, &name.0, profile).unwrap_or_else(|| values.of(text.world, value))
+                let own = own_value(value, &name.0, profile, &rewards);
+                own.unwrap_or_else(|| values.of(text.world, value))
             };
             let lines: Vec<_> = text.lines.iter().map(|line| line.fill(value)).collect();
             if let Some((first, old)) = seen.texts.get_mut(&entity) {

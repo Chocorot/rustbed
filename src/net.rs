@@ -68,6 +68,11 @@ impl Version {
     }
 }
 
+/// Whether every release has a sound, by its name in the newest ones.
+pub fn plays_everywhere(sound: &str) -> bool {
+    legacy::sounds::old_name(sound).is_some()
+}
+
 /// The supported releases, as shown to players, with neighbors joined into ranges.
 pub fn releases() -> String {
     let mut known = vec![

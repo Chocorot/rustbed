@@ -6,9 +6,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
+mod rewards;
 mod shop;
+mod sounds;
 mod texts;
+pub use rewards::*;
 pub use shop::*;
+pub use sounds::*;
 pub use texts::*;
 
 /// Mistakes in a file, by the key they are at.

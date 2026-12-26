@@ -287,7 +287,8 @@ A party queues together and plays in one team as far as it fits.
 
 ## Sounds
 
-The server plays the sounds that a client does not make by itself:
+The server plays the sounds that a client does not make by itself. A host can change
+most of them in [`sounds.toml`](customize.md#soundstoml).
 
 - Blocks that other players place and break, and hits on other players.
 - Bows, thrown items, fireballs and lit TNT, and chests that open and close.
@@ -324,6 +325,7 @@ blocks that players placed. A boss bar (1.9 and later) shows the time left.
   challenges; `/stats <player>` shows another's.
 - Experience comes from playing, kills, final kills, beds and winning, with a
   bonus for the first win of a day. Leaving a match for good is a loss.
+- A host can change all of these in [`rewards.toml`](customize.md#rewardstoml).
 - Titles are unlocked by achievements; `/title` lists yours, `/title <name>`
   shows one before your name, `/title none` removes it.
 - A match with only one team, or in which an op took free items, counts for

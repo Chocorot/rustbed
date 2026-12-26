@@ -12,14 +12,16 @@ use valence::inventory::{ClickSlotEvent, InventoryKind, OpenInventory};
 use valence::nbt::{compound, List};
 use valence::prelude::*;
 
-use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
+use super::commands::{
+    Args, CommandAppExt, CommandInvoked, CommandRegistry, CommandSpec, Permission, Reply,
+};
 use super::format;
 use super::matches::{Match, MatchId};
 use super::player::Player;
 use super::records::{MatchLog, Tally};
 use super::signals::*;
 use super::GameSet;
-use crate::config::{Say, Texts, Values};
+use crate::config::{Challenge, Count, Rewards, Say, Texts, Title, Values};
 use crate::server::save::{load_json, Saver};
 use crate::server::{DataDir, Shutdown};
 
@@ -79,37 +81,37 @@ pub enum Outcome {
     Draw,
 }
 
-/// Today's challenges and how far the player is with each.
+/// How far a player is with the challenges of a day, by their ids.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "SavedDaily")]
 pub struct Daily {
     pub day: u64,
-    pub progress: [u32; 3],
+    pub counts: BTreeMap<String, u32>,
 }
 
-pub struct Challenge {
-    pub name: &'static str,
-    pub goal: u32,
-    pub xp: u64,
+/// As it may be in a file: first there were three challenges, which had no ids.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SavedDaily {
+    day: u64,
+    counts: BTreeMap<String, u32>,
+    progress: [u32; 3],
 }
 
-pub const CHALLENGES: [Challenge; 3] = [
-    Challenge {
-        name: "Win a match",
-        goal: 1,
-        xp: 250,
-    },
-    Challenge {
-        name: "Get 10 kills",
-        goal: 10,
-        xp: 150,
-    },
-    Challenge {
-        name: "Destroy 2 beds",
-        goal: 2,
-        xp: 150,
-    },
-];
+impl From<SavedDaily> for Daily {
+    fn from(saved: SavedDaily) -> Self {
+        let mut counts = saved.counts;
+        for (id, count) in ["win", "kills", "beds"].into_iter().zip(saved.progress) {
+            if count > 0 {
+                counts.entry(id.to_owned()).or_insert(count);
+            }
+        }
+        Self {
+            day: saved.day,
+            counts,
+        }
+    }
+}
 
 /// A player's lasting record.
 #[derive(Component, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -135,101 +137,44 @@ pub struct Profile {
     pub maps_played: BTreeMap<String, u32>,
 }
 
-/// The experience that a level takes, from level 1 up.
-pub fn level_cost(level: u32) -> u64 {
-    match level {
-        0 | 1 => 500,
-        2 => 1000,
-        3 => 2000,
-        4 => 3500,
-        _ => 5000,
-    }
-}
-
-/// The level of an amount of experience, and how far it is into that level.
-pub fn level(xp: u64) -> (u32, u64) {
-    let mut level = 1;
-    let mut left = xp;
-    while level < 5 && left >= level_cost(level) {
-        left -= level_cost(level);
-        level += 1;
-    }
-    if level == 5 {
-        level += u32::try_from(left / 5000).unwrap_or(u32::MAX - 5);
-        left %= 5000;
-    }
-    (level, left)
-}
-
-pub struct Title {
-    pub id: &'static str,
-    /// As chat and the tab list show it.
-    pub shown: &'static str,
-    pub how: &'static str,
-    unlocked: fn(&Profile) -> bool,
-}
-
-pub const TITLES: [Title; 7] = [
-    Title {
-        id: "rookie",
-        shown: "§7Rookie",
-        how: "Finish a match",
-        unlocked: |p| p.total.games >= 1,
-    },
-    Title {
-        id: "breaker",
-        shown: "§6Bed Breaker",
-        how: "Destroy 10 beds",
-        unlocked: |p| p.total.beds >= 10,
-    },
-    Title {
-        id: "slayer",
-        shown: "§cSlayer",
-        how: "Get 50 final kills",
-        unlocked: |p| p.total.final_kills >= 50,
-    },
-    Title {
-        id: "champion",
-        shown: "§eChampion",
-        how: "Win 25 matches",
-        unlocked: |p| p.total.wins >= 25,
-    },
-    Title {
-        id: "unstoppable",
-        shown: "§dUnstoppable",
-        how: "Win 5 matches in a row",
-        unlocked: |p| p.total.best_streak >= 5,
-    },
-    Title {
-        id: "veteran",
-        shown: "§bVeteran",
-        how: "Reach level 10",
-        unlocked: |p| level(p.xp).0 >= 10,
-    },
-    Title {
-        id: "legend",
-        shown: "§4Legend",
-        how: "Win 250 matches",
-        unlocked: |p| p.total.wins >= 250,
-    },
-];
-
 impl Profile {
-    pub fn unlocked(&self) -> impl Iterator<Item = &'static Title> + '_ {
-        TITLES.iter().filter(|title| (title.unlocked)(self))
+    /// How much a player has of something, over all matches.
+    fn count(&self, count: Count, rewards: &Rewards) -> u32 {
+        let total = &self.total;
+        match count {
+            Count::Games => total.games,
+            Count::Wins => total.wins,
+            Count::Kills => total.kills,
+            Count::FinalKills => total.final_kills,
+            Count::AllKills => total.kills.saturating_add(total.final_kills),
+            Count::Beds => total.beds,
+            Count::Assists => total.assists,
+            Count::Streak => total.best_streak,
+            Count::Level => rewards.level(self.xp).0,
+        }
+    }
+
+    fn has(&self, title: &Title, rewards: &Rewards) -> bool {
+        let mut needs = title.needs.iter();
+        needs.all(|&(count, goal)| self.count(count, rewards) >= goal)
+    }
+
+    pub fn unlocked<'a>(&'a self, rewards: &'a Rewards) -> impl Iterator<Item = &'a Title> + 'a {
+        rewards.titles.iter().filter(|t| self.has(t, rewards))
     }
 
     /// The chosen title, if it is still unlocked.
-    pub fn title(&self) -> Option<&'static Title> {
+    pub fn title<'a>(&self, rewards: &'a Rewards) -> Option<&'a Title> {
         let id = self.title.as_deref()?;
-        self.unlocked().find(|title| title.id == id)
+        let title = rewards.titles.iter().find(|title| title.id == id)?;
+        self.has(title, rewards).then_some(title)
     }
 
     /// "[5✫] ", then the title, as they go before a name.
-    pub fn prefix(&self, texts: &Texts) -> String {
-        let (level, _) = level(self.xp);
+    pub fn prefix(&self, texts: &Texts, rewards: &Rewards) -> String {
+        let (level, _) = rewards.level(self.xp);
         let title = self
-            .title()
+            .title(rewards)
             .map_or_else(String::new, |title| format!("{}§r ", title.shown));
         texts.say(Say::NamePrefix, &[("level", &level), ("title", &title)])
     }
@@ -239,31 +184,39 @@ impl Profile {
     }
 
     /// Adds one finished match and returns what to tell the player.
-    pub fn settle(
+    pub fn settle<'a>(
         &mut self,
+        rewards: &'a Rewards,
         mode: &str,
         tally: &Tally,
         result: Outcome,
         seconds: u64,
         day: u64,
-    ) -> Vec<News> {
-        let before_level = level(self.xp).0;
-        let before: Vec<_> = self.unlocked().map(|title| title.id).collect();
+    ) -> Vec<News<'a>> {
+        let before_level = rewards.level(self.xp).0;
+        let had = |mine: &Self| -> Vec<_> {
+            let titles = rewards.titles.iter();
+            titles.map(|title| mine.has(title, rewards)).collect()
+        };
+        let before = had(self);
         self.total.add(tally, result, seconds);
         let counts = self.modes.entry(mode.to_owned()).or_default();
         counts.add(tally, result, seconds);
 
         let won = result == Outcome::Win;
-        let mut xp = seconds * 25 / 60
-            + u64::from(tally.kills) * 5
-            + u64::from(tally.final_kills) * 20
-            + u64::from(tally.beds) * 50
-            + if won { 100 } else { 0 };
+        let each = &rewards.xp;
+        let mut xp = seconds * each.minute / 60
+            + u64::from(tally.kills) * each.kill
+            + u64::from(tally.final_kills) * each.final_kill
+            + u64::from(tally.beds) * each.bed
+            + if won { each.win } else { 0 };
         let mut news = Vec::new();
         if won && self.first_win_day != day {
             self.first_win_day = day;
-            xp += 150;
-            news.push(News::FirstWin(150));
+            xp += each.first_win;
+            if each.first_win > 0 {
+                news.push(News::FirstWin(each.first_win));
+            }
         }
         if self.daily.day != day {
             self.daily = Daily {
@@ -271,12 +224,20 @@ impl Profile {
                 ..Daily::default()
             };
         }
-        let gained = [u32::from(won), tally.kills + tally.final_kills, tally.beds];
-        for ((challenge, progress), gained) in
-            CHALLENGES.iter().zip(&mut self.daily.progress).zip(gained)
-        {
+        for challenge in &rewards.challenges {
+            let gained = match challenge.count {
+                Count::Games => 1,
+                Count::Wins => u32::from(won),
+                Count::Kills => tally.kills,
+                Count::FinalKills => tally.final_kills,
+                Count::AllKills => tally.kills + tally.final_kills,
+                Count::Beds => tally.beds,
+                Count::Assists => tally.assists,
+                Count::Streak | Count::Level => 0,
+            };
+            let progress = self.daily.counts.entry(challenge.id.clone()).or_default();
             let was = *progress;
-            *progress = (was + gained).min(challenge.goal);
+            *progress = was.saturating_add(gained).min(challenge.goal);
             if was < challenge.goal && *progress == challenge.goal {
                 xp += challenge.xp;
                 news.push(News::Challenge(challenge));
@@ -284,12 +245,15 @@ impl Profile {
         }
         self.xp += xp;
         news.insert(0, News::Xp(xp));
-        let after_level = level(self.xp).0;
+        let after_level = rewards.level(self.xp).0;
         if after_level > before_level {
             news.push(News::Level(after_level));
         }
-        for title in self.unlocked().filter(|t| !before.contains(&t.id)) {
-            news.push(News::Title(title));
+        let titles = rewards.titles.iter().zip(before).zip(had(self));
+        for ((title, before), now) in titles {
+            if now && !before {
+                news.push(News::Title(title));
+            }
         }
         news
     }
@@ -297,15 +261,15 @@ impl Profile {
 
 /// What a player got for a match.
 #[derive(Clone, Copy)]
-pub enum News {
+pub enum News<'a> {
     Xp(u64),
     FirstWin(u64),
-    Challenge(&'static Challenge),
+    Challenge(&'a Challenge),
     Level(u32),
-    Title(&'static Title),
+    Title(&'a Title),
 }
 
-impl News {
+impl News<'_> {
     pub fn text(&self, texts: &Texts) -> String {
         match self {
             Self::Xp(xp) => texts.say(Say::RewardXp, &[("xp", xp)]),
@@ -630,6 +594,7 @@ impl Seats<'_, '_> {
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn settle(
     server: Res<Server>,
+    rewards: Res<Rewards>,
     texts: Res<Texts>,
     stop: Option<Res<Shutdown>>,
     mut left: EventReader<PlayerLeft>,
@@ -698,7 +663,8 @@ fn settle(
             let Some((entity, _)) = back else {
                 let mode = game.mode.name();
                 if !game.unranked {
-                    absentee.profile.settle(mode, tally, result, seconds, day);
+                    let profile = &mut absentee.profile;
+                    profile.settle(&rewards, mode, tally, result, seconds, day);
                     absentee.profile.played(&game.map.name);
                 }
                 store.write(&absentee);
@@ -712,10 +678,10 @@ fn settle(
         let Ok((_, mut profile, _)) = store.profiles.get_mut(player) else {
             continue;
         };
-        let before = level(profile.xp).0;
-        let news = profile.settle(game.mode.name(), tally, result, seconds, day);
+        let before = rewards.level(profile.xp).0;
+        let news = profile.settle(&rewards, game.mode.name(), tally, result, seconds, day);
         profile.played(&game.map.name);
-        if level(profile.xp).0 > before {
+        if rewards.level(profile.xp).0 > before {
             levels.send(LevelUp(player));
         }
         let lines = news.iter().map(|news| news.text(&texts));
@@ -775,14 +741,14 @@ fn count_lines(c: &Counters) -> Vec<String> {
 }
 
 /// The `/stats` window of a profile.
-fn contents(profile: &Profile) -> Inventory {
+fn contents(profile: &Profile, rewards: &Rewards) -> Inventory {
     let mut menu = Inventory::with_title(
         InventoryKind::Generic9x3,
         Text::text(format!("Statistics of {}", profile.name)),
     );
     menu.readonly = true;
     let c = &profile.total;
-    let (rank, into) = level(profile.xp);
+    let (rank, into) = rewards.level(profile.xp);
     let mut overview = count_lines(c);
     overview.push(format!("§7Games: §f{}", c.games));
     overview.push(format!(
@@ -792,7 +758,7 @@ fn contents(profile: &Profile) -> Inventory {
     menu.set_slot(4, menu_item(ItemKind::Book, "§aOverall", &overview));
     let progress = [
         format!("§7Level: §e{rank}"),
-        format!("§7Next level: §b{into}§7/§a{} XP", level_cost(rank)),
+        format!("§7Next level: §b{into}§7/§a{} XP", rewards.level_cost(rank)),
         format!("§7Damage dealt: §f{}", c.damage),
         format!("§7Resources collected: §f{}", c.resources),
         format!(
@@ -817,10 +783,11 @@ fn contents(profile: &Profile) -> Inventory {
         let name = format!("§a{mode}");
         menu.set_slot(slot, menu_item(icon, &name, &count_lines(&counts)));
     }
-    let titles: Vec<_> = TITLES
+    let titles: Vec<_> = rewards
+        .titles
         .iter()
         .map(|title| {
-            let mark = if (title.unlocked)(profile) {
+            let mark = if profile.has(title, rewards) {
                 "§a✔"
             } else {
                 "§c✘"
@@ -830,15 +797,12 @@ fn contents(profile: &Profile) -> Inventory {
         .collect();
     menu.set_slot(21, menu_item(ItemKind::NameTag, "§6Titles", &titles));
     let today = profile.daily.day == format::today();
-    let challenges: Vec<_> = CHALLENGES
+    let challenges: Vec<_> = rewards
+        .challenges
         .iter()
-        .enumerate()
-        .map(|(index, challenge)| {
-            let done = if today {
-                profile.daily.progress[index]
-            } else {
-                0
-            };
+        .map(|challenge| {
+            let done = profile.daily.counts.get(&challenge.id).filter(|_| today);
+            let done = done.map_or(0, |&done| done.min(challenge.goal));
             format!("§7{}: §e{done}/{}", challenge.name, challenge.goal)
         })
         .collect();
@@ -853,6 +817,7 @@ struct OwnMenu(Entity);
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct MenuOpener<'w, 's> {
+    rewards: Res<'w, Rewards>,
     commands: Commands<'w, 's>,
     replies: EventWriter<'w, Reply>,
 }
@@ -864,7 +829,7 @@ impl MenuOpener<'_, '_> {
         }
         let menu = self
             .commands
-            .spawn((contents(profile), OwnMenu(viewer)))
+            .spawn((contents(profile, &self.rewards), OwnMenu(viewer)))
             .id();
         self.commands
             .entity(viewer)
@@ -943,6 +908,7 @@ fn commands(
 
 /// `/title` lists the titles, chooses one, or removes it with `none`.
 fn choose_title(
+    rewards: Res<Rewards>,
     mut invoked: EventReader<CommandInvoked>,
     mut players: Query<&mut Profile>,
     mut replies: EventWriter<Reply>,
@@ -963,17 +929,17 @@ fn choose_title(
                 reply("§7Your title was removed.".into());
             }
             Some(id) => {
-                // The search ends before the profile is changed.
-                let found = profile.unlocked().find(|title| title.id == id);
+                let found = rewards.titles.iter().find(|title| title.id == id);
+                let found = found.filter(|title| profile.has(title, &rewards));
                 if let Some(title) = found {
-                    profile.title = Some(title.id.into());
+                    profile.title = Some(title.id.clone());
                     reply(format!("§aYour title is now {}§a.", title.shown));
                 } else {
                     reply("§cYou have not unlocked that title.".into());
                 }
             }
             None => {
-                let ids: Vec<_> = profile.unlocked().map(|title| title.id).collect();
+                let ids: Vec<_> = profile.unlocked(&rewards).map(|t| t.id.as_str()).collect();
                 if ids.is_empty() {
                     reply("§7No titles yet. /stats shows how to get them.".into());
                 } else {
@@ -984,6 +950,14 @@ fn choose_title(
                 }
             }
         }
+    }
+}
+
+/// Tab offers the titles that there are.
+fn offer_titles(rewards: Res<Rewards>, mut registry: ResMut<CommandRegistry>) {
+    if rewards.is_changed() {
+        let titles = rewards.titles.iter().map(|title| title.id.clone());
+        registry.offer("title", titles.chain(["none".to_owned()]).collect());
     }
 }
 
@@ -1050,7 +1024,6 @@ fn forget(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    let titles = TITLES.iter().map(|title| title.id).chain(["none"]);
     app.add_event::<LevelUp>()
         .init_resource::<Standings>()
         .init_resource::<Absent>()
@@ -1062,13 +1035,13 @@ pub(super) fn plugin(app: &mut App) {
         .add_command(CommandSpec::new(
             "title",
             Permission::Player,
-            Args::Maybe("name", titles.collect()),
+            Args::Maybe("name", Vec::new()), // `offer_titles` fills it in.
         ))
         .add_command(CommandSpec::new("forget", Permission::Admin, Args::Player))
         .add_systems(Startup, start_loader)
         .add_systems(
             Update,
-            (ignore_clicks, commands, choose_title, forget).in_set(GameSet::Act),
+            (offer_titles, ignore_clicks, commands, choose_title, forget).in_set(GameSet::Act),
         )
         .add_systems(
             Update,

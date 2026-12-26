@@ -3,8 +3,8 @@
 use valence::prelude::*;
 
 use super::hologram::{self, Hologram};
-use super::stats::{self, Standing, Standings};
-use crate::config::{Say, Texts, Values};
+use super::stats::{Standing, Standings};
+use crate::config::{Rewards, Say, Texts, Values};
 use crate::maps::places::Shows;
 
 /// How often the boards are worked out again, in ticks.
@@ -41,7 +41,7 @@ impl Board {
     }
 }
 
-fn lines(board: Board, standings: &Standings, texts: &Texts) -> Vec<String> {
+fn lines(board: Board, standings: &Standings, texts: &Texts, rewards: &Rewards) -> Vec<String> {
     let mut best: Vec<_> = standings
         .0
         .values()
@@ -58,7 +58,7 @@ fn lines(board: Board, standings: &Standings, texts: &Texts) -> Vec<String> {
         lines.push(match best.get(place) {
             Some(s) => {
                 let value = match board.shows {
-                    Shows::Level => u64::from(stats::level(s.xp).0),
+                    Shows::Level => u64::from(rewards.level(s.xp).0),
                     _ => board.value(s),
                 };
                 let place = place + 1;
@@ -90,17 +90,18 @@ fn update(
     server: Res<Server>,
     standings: Res<Standings>,
     texts: Res<Texts>,
+    rewards: Res<Rewards>,
     mut stale: Local<bool>,
     mut boards: Query<(Ref<Board>, &mut Hologram)>,
 ) {
     // A change is seen on its own tick only, so it is remembered until then.
-    *stale |= standings.is_changed() || texts.is_changed();
+    *stale |= standings.is_changed() || texts.is_changed() || rewards.is_changed();
     let due = server.current_tick() % UPDATE_TICKS == 0 && std::mem::take(&mut *stale);
     for (board, mut hologram) in &mut boards {
         if !due && !board.is_added() {
             continue;
         }
-        let new = lines(*board, &standings, &texts);
+        let new = lines(*board, &standings, &texts, &rewards);
         if hologram.lines != new {
             hologram.lines = new;
         }
