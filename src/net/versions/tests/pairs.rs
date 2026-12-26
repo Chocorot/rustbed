@@ -1152,29 +1152,33 @@ fn meet(server: &mut Server, protocols: [i32; 2], delay: usize, fight: bool) -> 
 #[test]
 fn players_of_different_releases_see_each_other() {
     let releases: Vec<_> = Table::all().iter().map(|table| table.protocol).collect();
+    // Whoever is free takes the next release.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut failures = Vec::new();
+        let mut server = Server::start().unwrap();
+        loop {
+            let turn = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(&protocol) = releases.get(turn) else {
+                return failures;
+            };
+            // Three ticks stand for a client that is far away.
+            let orders = [([OLD, protocol], 1), ([protocol, OLD], 3)];
+            // A match is slow, so the two orders take turns.
+            for (order, (pair, delay)) in orders.into_iter().enumerate() {
+                let fight = protocol as usize % 2 == order;
+                if let Err(error) = meet(&mut server, pair, delay, fight) {
+                    failures.push(format!("{pair:?} delay {delay}: {error:#}"));
+                    // The players left over would disturb the next pair.
+                    server = Server::start().unwrap();
+                }
+            }
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
     let failures: Vec<_> = std::thread::scope(|scope| {
-        let threads: Vec<_> = releases
-            .chunks(releases.len().div_ceil(6))
-            .map(|part| {
-                scope.spawn(move || {
-                    let mut failures = Vec::new();
-                    let mut server = Server::start().unwrap();
-                    for &protocol in part {
-                        // Three ticks stand for a client that is far away.
-                        let orders = [([OLD, protocol], 1), ([protocol, OLD], 3)];
-                        // A match is slow, so the two orders take turns.
-                        for (order, (pair, delay)) in orders.into_iter().enumerate() {
-                            let fight = protocol as usize % 2 == order;
-                            if let Err(error) = meet(&mut server, pair, delay, fight) {
-                                failures.push(format!("{pair:?} delay {delay}: {error:#}"));
-                                // The players left over would disturb the next pair.
-                                server = Server::start().unwrap();
-                            }
-                        }
-                    }
-                    failures
-                })
-            })
+        let threads: Vec<_> = (0..threads.clamp(4, 12))
+            .map(|_| scope.spawn(work))
             .collect();
         threads
             .into_iter()
