@@ -260,6 +260,8 @@ blocks that players placed. A boss bar (1.9 and later) shows the time left.
   bonus for the first win of a day. Leaving a match for good is a loss.
 - Titles are unlocked by achievements; `/title` lists yours, `/title <name>`
   shows one before your name, `/title none` removes it.
+- A match with only one team, or in which an op took free items, counts for
+  nobody.
 - Days change at midnight UTC.
 
 ## Combat
@@ -338,5 +340,6 @@ a vine or a cobweb stops you. Falling into the void is lethal.
 A respawn already earned before the bed breaks still completes. The scoreboard
 shows each team's bed state and time remaining. The last surviving team wins. A
 round ends in a draw if every team is eliminated or 50 minutes elapse with more
-than one team alive. After results, everyone returns to the lobby to pick a
+than one team alive. A match that began with only one team has nobody to beat: it
+goes on until that team leaves, is eliminated or time is up. After results, everyone returns to the lobby to pick a
 mode, and the match and its arena are removed.

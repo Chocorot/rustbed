@@ -156,7 +156,7 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `ban <player> [reason]` | Disconnect and keep out. Works for players who are away |
 | `unban <player>` | Lift a ban |
 | `banlist` | List the bans |
-| `start` | Start every waiting match now (in chat: your own). Two players needed |
+| `start` | Start every waiting match now (in chat: your own). One player is enough |
 | `start <mode or number>` | Start a mode (`bedwars_eight_one`) or one match (`12`) |
 | `reload` | Read both files, the maps, the bans and the admins again |
 | `map list`, `map check <name>`, `map reload` | The maps. See [Maps](maps.md) |

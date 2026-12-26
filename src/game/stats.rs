@@ -663,11 +663,16 @@ fn settle(
             let back = seats.online.iter().find(|(_, u)| u.0 == absentee.uuid);
             let Some((entity, _)) = back else {
                 let mode = game.mode.name();
-                absentee.profile.settle(mode, tally, result, seconds, day);
+                if !game.unranked {
+                    absentee.profile.settle(mode, tally, result, seconds, day);
+                }
                 store.write(&absentee);
                 continue;
             };
             player = entity;
+        }
+        if game.unranked {
+            continue;
         }
         let Ok((_, mut profile, _)) = store.profiles.get_mut(player) else {
             continue;

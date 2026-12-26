@@ -83,6 +83,11 @@ pub struct Match {
     pub time_up: bool,
     /// Started by a host, with however many are here.
     pub forced: bool,
+    /// Only one team is in it, so there is nobody to beat and it goes on until
+    /// that team is out.
+    pub practice: bool,
+    /// It changes no statistics and leaves no record.
+    pub unranked: bool,
     /// A player asked for this map, so no vote changes it.
     pub locked: bool,
     /// The votes for a map, by player.
@@ -103,6 +108,8 @@ impl Match {
             placed: HashSet::new(),
             time_up: false,
             forced: false,
+            practice: false,
+            unranked: false,
             locked: false,
             votes: HashMap::new(),
             decided: false,
@@ -119,11 +126,10 @@ impl Match {
             && self.roster.len() < self.mode.capacity()
     }
 
-    /// Skips the waiting. Two players are needed, or nobody would be left to
-    /// play against.
+    /// Skips the waiting, for as few as one player.
     pub fn force_start(&mut self, tick: i64) -> bool {
         let waiting = matches!(self.phase, Phase::Waiting | Phase::Countdown(_));
-        let can = waiting && self.roster.len() >= 2;
+        let can = waiting && !self.roster.is_empty();
         if can {
             self.forced = true;
             self.phase = Phase::Countdown(Timer::after(tick, 0));
@@ -239,7 +245,7 @@ fn countdown(
     let tick = server.current_tick();
     for (id, mut game, mut chunks) in &mut matches {
         let needed = if game.forced {
-            2
+            1
         } else {
             required(&settings, *development, game.mode)
         };
@@ -309,6 +315,8 @@ fn start(
             chunks.set_block(pos, BlockState::AIR);
         }
     }
+    game.practice = game.teams.iter().filter(|team| !team.eliminated).count() == 1;
+    game.unranked |= game.practice;
     game.phase = Phase::Playing { started: tick };
 }
 
@@ -352,7 +360,7 @@ fn judge(
         let mut remaining = (0..alive.len()).filter(|&team| alive[team]);
         let (winner, reason) = match (remaining.next(), remaining.next()) {
             (None, _) => (None, EndReason::AllEliminated),
-            (Some(team), None) => (Some(team), EndReason::LastTeam),
+            (Some(team), None) if !game.practice => (Some(team), EndReason::LastTeam),
             _ if game.time_up => (None, EndReason::TimeUp),
             _ => continue,
         };

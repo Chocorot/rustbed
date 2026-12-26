@@ -332,7 +332,7 @@ fn start(
             let text = if game.force_start(server.current_tick()) {
                 format!("Starting {label}.")
             } else {
-                format!("{label} needs at least two players.")
+                format!("{label} has no players.")
             };
             replies.send(Reply::new(command.sender, text));
         }

@@ -349,6 +349,9 @@ fn save(
         let (Some(saver), Some(dir), Ok((game, log))) = (&saver, &dir, logs.get(event.id)) else {
             continue;
         };
+        if game.unranked {
+            continue;
+        }
         let record = record_of(game, log, event, server.current_tick());
         saver.append_json(month_file(&dir.matches(), record.time), &record);
     }

@@ -86,3 +86,31 @@ fn a_finished_match_leaves_one_line() {
     assert!(record.winner.is_some());
     assert_eq!(record.players.len(), 2);
 }
+
+#[test]
+fn a_match_with_one_team_goes_on_and_counts_for_nobody() {
+    let folder = Folder::new("alone");
+    let mut app = hosted(&folder);
+    leaving_is_final(&mut app);
+    crate::game::support::record::<signals::MatchEnded>(&mut app);
+    let (first, mut client) = connect(&mut app, "First");
+    tick(&mut app, 3);
+    queue(&mut client, Mode::Solo);
+    tick(&mut app, 3);
+    let id = match_of(&app, Mode::Solo);
+    let now = app.world().resource::<Server>().current_tick();
+    let mut game = app.world_mut().get_mut::<Match>(id).unwrap();
+    assert!(game.force_start(now));
+    tick(&mut app, 60);
+    assert!(round(&app, Mode::Solo).playing());
+    assert!(recorded::<signals::MatchEnded>(&app).is_empty());
+
+    command(&mut client, "lobby");
+    tick(&mut app, 3);
+    assert_eq!(recorded::<signals::MatchEnded>(&app).len(), 1);
+    app.world().resource::<crate::server::Saver>().flush();
+    let found = read_records(&folder.0.join("data/matches"), 1, super::format::now());
+    assert!(found.is_empty(), "{found:?}");
+    let profile = app.world().get::<crate::game::stats::Profile>(first);
+    assert_eq!(profile.unwrap().xp, 0);
+}

@@ -306,7 +306,7 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
 }
 
 #[test]
-fn start_skips_the_waiting_when_two_are_there() {
+fn start_skips_the_waiting_even_for_one() {
     let scratch = Scratch::new("start");
     let (mut app, typed, _) = host(&scratch);
     app.insert_resource(crate::game::Development(false));
@@ -314,12 +314,7 @@ fn start_skips_the_waiting_when_two_are_there() {
     let (_, mut one) = connect(&mut app, "One");
     queue(&mut one, Mode::Solo);
     tick(&mut app, 3);
-    run(&mut app, &typed, "start");
     assert!(!round(&app, Mode::Solo).playing());
-
-    let (_, mut two) = connect(&mut app, "Two");
-    queue(&mut two, Mode::Solo);
-    tick(&mut app, 3);
     run(&mut app, &typed, "start bedwars_eight_one");
     tick(&mut app, 3);
     assert!(round(&app, Mode::Solo).playing());
