@@ -37,6 +37,9 @@ for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
     esac
 done
 
+# Without this, the programs hold the paths of the crates, with your user name.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
+
 # build TARGET FILE_IN_TARGET NAME_IN_DIST
 build() {
     echo "Building dist/$3"
@@ -50,6 +53,10 @@ build x86_64-pc-windows-gnu rustbed.exe rustbed-windows-x64.exe
 build x86_64-unknown-linux-musl rustbed rustbed-linux-x64
 build aarch64-unknown-linux-musl rustbed rustbed-linux-arm64
 build universal2-apple-darwin rustbed rustbed-macos
+
+if grep -aqF "$HOME" dist/rustbed-*; then
+    fail "a program in dist/ holds the path $HOME"
+fi
 
 (cd dist && shasum -a 256 rustbed-* >SHA256SUMS)
 echo
