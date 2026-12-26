@@ -146,7 +146,8 @@ world. After that the signs do nothing:
 | `[stats]` | | Where players see their own numbers |
 | `[board]` | | A leaderboard. Three of them: wins, final kills, level |
 
-Changed blocks of the lobby apply after a restart.
+Changed blocks of the lobby apply after a `reload`, which sends everyone in it to
+its start. `/setlobby <map>` uses [another map](customize.md#a-lobby-of-your-own).
 
 ## The included maps
 

@@ -6,6 +6,7 @@ pub mod admin;
 pub mod args;
 pub mod config_file;
 pub mod console;
+mod editor;
 pub mod folder;
 pub mod gate;
 mod logging;

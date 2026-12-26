@@ -34,7 +34,7 @@ impl Scratch {
         &self.0
     }
 
-    fn dir(&self) -> DataDir {
+    pub fn dir(&self) -> DataDir {
         DataDir::new(self.0.clone())
     }
 }
@@ -174,7 +174,7 @@ fn a_misspelled_price_is_only_a_warning() {
 }
 
 /// A game with the hosting commands, as a real server has them.
-fn host(scratch: &Scratch) -> (App, Sender<Input>, Gate) {
+pub fn host(scratch: &Scratch) -> (App, Sender<Input>, Gate) {
     let dir = scratch.dir();
     dir.prepare().unwrap();
     let mut settings = Settings::default();
@@ -193,13 +193,13 @@ fn host(scratch: &Scratch) -> (App, Sender<Input>, Gate) {
     (app, typed, gate)
 }
 
-fn run(app: &mut App, typed: &Sender<Input>, line: &str) {
+pub fn run(app: &mut App, typed: &Sender<Input>, line: &str) {
     typed.send(Input::Line(line.to_owned())).unwrap();
     tick(app, 2);
 }
 
 /// The reason a client was disconnected for, and its chat lines.
-fn told(client: &mut MockClientHelper) -> Vec<String> {
+pub fn told(client: &mut MockClientHelper) -> Vec<String> {
     let frames = client.collect_received().0;
     client.clear_received();
     frames

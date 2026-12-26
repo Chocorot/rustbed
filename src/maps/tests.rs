@@ -36,7 +36,7 @@ fn fixture(age: &str) -> BTreeMap<String, Vec<u8>> {
 }
 
 fn load(files: BTreeMap<String, Vec<u8>>) -> Report {
-    library::load("test", &Files::Memory(files), None)
+    library::load("test", &Files::Memory(files), None, false)
 }
 
 /// A folder that is removed again when the test ends.
@@ -437,7 +437,7 @@ fn a_folder_is_read_but_the_world_is_left_as_it_is() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(folder.0.join("fine"), folder.0.join("link")).unwrap();
 
-    let reports = library::load_folder(&folder.0, &Generators::default()).unwrap();
+    let reports = library::load_folder(&folder.0, &Generators::default(), "lobby").unwrap();
     let loaded: Vec<_> = reports
         .iter()
         .filter(|report| report.loaded())
@@ -457,7 +457,7 @@ fn a_folder_is_read_but_the_world_is_left_as_it_is() {
     // A changed map.toml is used and kept.
     let changed = "name = \"Mine \\\"§c\\\"\"\nauthor = \"me\"\nmodes = [\"solo\"]\n";
     std::fs::write(folder.0.join("fine/map.toml"), changed).unwrap();
-    let report = library::load_entry(&folder.0, "fine", &Generators::default()).unwrap();
+    let report = library::load_entry(&folder.0, "fine", &Generators::default(), "lobby").unwrap();
     assert!(text(&report).contains("needs 8 bases"), "{}", text(&report));
     assert_eq!(report.map.unwrap().title, "Mine \"c\"");
     let kept = std::fs::read_to_string(folder.0.join("fine/map.toml")).unwrap();
@@ -475,10 +475,10 @@ fn included_maps_are_unpacked_once_and_never_overwritten() {
         std::fs::read_to_string(edited).unwrap(),
         "name = \"Edited\"\n"
     );
-    let reports = library::load_folder(&folder.0, &Generators::default()).unwrap();
+    let reports = library::load_folder(&folder.0, &Generators::default(), "lobby").unwrap();
     let loaded = reports.iter().filter(|report| report.loaded()).count();
     assert_eq!(loaded, library::INCLUDED.len());
-    assert!(library::lobby_of(&reports).is_some());
+    assert!(library::report_of_lobby(&reports, "lobby").is_some());
 }
 
 #[test]
@@ -769,7 +769,8 @@ fn sponge_schematics_of_both_versions_are_read() {
 
         let folder = Folder::new(&format!("schem{version}"));
         std::fs::write(folder.0.join("hall.schem"), schematic(version)).unwrap();
-        let report = library::load_entry(&folder.0, "hall.schem", &Generators::default()).unwrap();
+        let report =
+            library::load_entry(&folder.0, "hall.schem", &Generators::default(), "lobby").unwrap();
         assert!(report.lobby.is_some(), "{}", text(&report));
     }
     let whole = schematic(2);
@@ -794,7 +795,7 @@ fn a_new_map_toml_lists_every_setting_with_its_value() {
         iron_ticks: 33,
         ..Default::default()
     };
-    library::load_entry(&folder.0, "fine", &rates).unwrap();
+    library::load_entry(&folder.0, "fine", &rates, "lobby").unwrap();
     let written = std::fs::read_to_string(folder.0.join("fine/map.toml")).unwrap();
     let table: toml::Table = written.parse().unwrap();
     let section: Generators = table["generators"].clone().try_into().unwrap();
@@ -805,7 +806,7 @@ fn a_new_map_toml_lists_every_setting_with_its_value() {
     assert_eq!(keep, meta::Protection::default());
     assert_eq!(table["protection"].as_table().unwrap().len(), 6);
     assert!(written.contains("# Tiers II and III"), "{written}");
-    let report = library::load_entry(&folder.0, "fine", &rates).unwrap();
+    let report = library::load_entry(&folder.0, "fine", &rates, "lobby").unwrap();
     assert!(report.findings.0.is_empty(), "{}", text(&report));
 
     // The included maps have the same lines.

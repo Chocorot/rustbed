@@ -110,6 +110,8 @@ pub enum Args {
     MaybePlayer,
     /// A player's name and a text. Whether the text is needed.
     PlayerText(&'static str, bool),
+    /// A word, and what follows it.
+    Then(&'static str, Box<Args>),
     /// Words with something of their own after them, or else what the last says.
     Words(Vec<(&'static str, Args)>, Option<Box<Args>>),
 }
@@ -125,6 +127,7 @@ impl Args {
                 args.len() == 1 && words.iter().any(|w| w.eq_ignore_ascii_case(&args[0]))
             }
             Self::PlayerText(_, needed) => args.len() > usize::from(*needed),
+            Self::Then(_, rest) => !args.is_empty() && rest.fit(&args[1..]),
             Self::Words(words, other) => {
                 let word = args.first().and_then(|first| after(words, first));
                 match (word, other) {
@@ -146,6 +149,7 @@ impl Args {
             Self::MaybePlayer => "[player]".into(),
             Self::PlayerText(name, true) => format!("<player> <{name}>"),
             Self::PlayerText(name, false) => format!("<player> [{name}]"),
+            Self::Then(name, rest) => format!("<{name}> {}", rest.shape()),
             Self::Words(words, other) => {
                 let player = other.is_some().then_some("player");
                 let words: Vec<_> = player
@@ -172,6 +176,10 @@ impl Args {
                     (None, Some(other)) => other.next(typed, names),
                     (None, None) => Vec::new(),
                 },
+            },
+            Self::Then(_, rest) => match typed {
+                [] => Vec::new(),
+                [_, typed @ ..] => rest.next(typed, names),
             },
             _ if !typed.is_empty() => Vec::new(),
             Self::Nothing | Self::Word(_) | Self::Text(_) => Vec::new(),
@@ -220,6 +228,16 @@ impl Args {
             Self::PlayerText(name, needed) => {
                 let text = add(argument(name, phrase, false), true, vec![]);
                 (vec![add(player(), !needed, vec![text])], false)
+            }
+            Self::Then(name, rest) => {
+                let (children, ends) = rest.grow(nodes);
+                nodes.push(Node {
+                    data: argument(name, word, false),
+                    executable: ends,
+                    children,
+                    redirect_node: None,
+                });
+                (vec![VarInt(nodes.len() as i32 - 1)], false)
             }
             Self::Words(words, other) => {
                 let mut first = Vec::new();

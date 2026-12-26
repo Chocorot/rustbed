@@ -2,7 +2,7 @@
 
 use valence::prelude::*;
 
-use super::check::{at, Findings};
+use super::check::{at, open, Findings, HIGHEST, LOWEST};
 use super::markers::{Kind, Marker};
 use super::places::{BoardPlace, NpcPlace, Places, Shows, Spot, LIFT};
 use super::source::Source;
@@ -12,6 +12,8 @@ use crate::map::{chunk_of, BlockEntities, Blocks, Chunks};
 /// The world that players arrive in and return to.
 #[derive(Resource, Clone)]
 pub struct Lobby {
+    /// The name of its folder.
+    pub name: String,
     pub spawn: [f64; 3],
     pub yaw: f32,
     /// Below this height a player is put back.
@@ -50,6 +52,7 @@ impl Lobby {
 /// Makes a lobby of a world whose markers include `[lobby]`, or whose own file
 /// says where players arrive. The file, if there is one, decides over the signs.
 pub fn build(
+    name: &str,
     source: Source,
     markers: &[Marker],
     own: Option<Places>,
@@ -63,8 +66,9 @@ pub fn build(
         at: arena::feet(marker.pos),
         yaw: marker.yaw,
     });
-    let Some(spawn) = own.as_ref().and_then(|own| own.spawn).or(sign) else {
-        findings.error("no [lobby] sign, which marks where players arrive");
+    let marked = own.as_ref().and_then(|own| own.spawn).or(sign);
+    let Some(spawn) = marked.or_else(|| somewhere(&source, markers)) else {
+        findings.error("nowhere to stand: the world is empty near x 0, z 0");
         return None;
     };
     let mut places = own.unwrap_or_else(|| of_signs(markers, findings));
@@ -81,6 +85,7 @@ pub fn build(
         findings.stands(&source.blocks, npc.spot.at.into(), &what, false);
     }
     let mut lobby = Lobby {
+        name: name.into(),
         spawn: spawn.at.into(),
         yaw: spawn.yaw,
         void_height: 0.0,
@@ -91,6 +96,30 @@ pub fn build(
     };
     lobby.set_places(places);
     Some(lobby)
+}
+
+/// A place for players in a world that does not say one: where they would wait
+/// for a match, or on top of whatever is closest to the middle.
+fn somewhere(source: &Source, markers: &[Marker]) -> Option<Spot> {
+    const FAR: i32 = 64;
+    let marker = |kind| markers.iter().find(|marker| marker.kind == kind);
+    if let Some(found) = marker(Kind::Waiting).or(marker(Kind::Center)) {
+        return Some(Spot {
+            at: arena::feet(found.pos),
+            yaw: found.yaw,
+        });
+    }
+    let mut columns: Vec<_> = (-FAR..=FAR)
+        .flat_map(|x| (-FAR..=FAR).map(move |z| (x, z)))
+        .collect();
+    columns.sort_by_key(|(x, z)| x * x + z * z);
+    let top = |(x, z)| {
+        let ground = |y: &i32| !open(source.blocks.get(BlockPos::new(x, *y, z)));
+        let y = (LOWEST..HIGHEST - 2).rev().find(ground)?;
+        let at = arena::feet(BlockPos::new(x, y + 1, z));
+        Some(Spot { at, yaw: 0.0 })
+    };
+    columns.into_iter().find_map(top)
 }
 
 /// What the signs of a lobby stand for.

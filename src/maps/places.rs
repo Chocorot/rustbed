@@ -450,7 +450,8 @@ pub fn parse(source: &str) -> Result<Places, Vec<String>> {
             Err(what) => reader.say(start, format!("spawn: {what}")),
         }
     }
-    let lobby = places.spawn.is_some();
+    // In a lobby these ids are free, for a character that stands somewhere.
+    let arrives = places.spawn.is_some();
     let mut keepers: [Keeper; 2] = Default::default();
     places.npcs = reader.all(
         "npc",
@@ -458,7 +459,7 @@ pub fn parse(source: &str) -> Result<Places, Vec<String>> {
         |npc| &npc.id,
         |npc| {
             let keeper = KEEPERS.iter().position(|id| *id == npc.id);
-            match keeper.filter(|_| !lobby) {
+            match keeper.filter(|_| npc.at.is_none() || !arrives) {
                 Some(index) => {
                     keepers[index] = npc.keeper()?;
                     Ok(None)
@@ -517,7 +518,8 @@ pub fn read(files: &Files) -> Result<Option<Places>, Vec<String>> {
 
 const HEADER: &str = "\
 # What stands in this world besides its blocks: characters, floating texts and
-# leaderboards. Change it here and use reload.
+# leaderboards. Change it here and use reload, or use /npc, /text, /board and
+# /setspawn in game.
 # docs/customize.md explains every line.
 #
 # at    x, y and z, as F3 shows them. For a text or a board: its lowest line.
@@ -603,7 +605,7 @@ impl Click {
 
 impl Places {
     /// The file that says all this, as it is first written.
-    fn write(&self) -> String {
+    pub fn write(&self) -> String {
         let mut out = String::from(HEADER);
         out.push_str(EXAMPLE);
         match &self.spawn {
@@ -664,6 +666,11 @@ fn seal(text: String) -> String {
 pub fn untouched(text: &str) -> bool {
     text.rsplit_once(SEAL)
         .is_some_and(|(text, seal)| seal.trim_end() == digest(text))
+}
+
+/// The text without the line that says so.
+pub fn without_seal(text: &str) -> &str {
+    text.rsplit_once(SEAL).map_or(text, |(text, _)| text)
 }
 
 /// Writes the file into a map's folder if there is none.

@@ -50,6 +50,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `chat`, `sounds` | Chat, routing and announcements; sounds, particles, fireworks |
 | `party` | Parties: ranks, invites, and who shares a team (`Parties::teams`) |
 | `friends` | Friends and their requests, in `data/friends.json` |
+| `lobby` | The world of the lobby, and changing it while people play |
 | `scenery` | Puts up what `places.toml` says: characters, texts, boards, keepers |
 | `npc` | Characters: their skins, clicks and where they look |
 | `map_menu` | Map chooser, leave item |
@@ -175,6 +176,8 @@ Learned the hard way:
   those; never spawn a character yourself.
 - A text with a value of the viewer, such as `{player}`, is sent to each client as
   its own entities. One without is a normal `Hologram`.
+- `server/editor.rs` has the commands for all this. They change the text of the file
+  through `maps::Draft`, which keeps comments, and read it again before it is saved.
 - A click that runs a command sends `ConsoleCommand` with the player as sender, so
   it has that player's rights. Keep it that way.
 - A `places.toml` ends with a digest of itself. While it fits, the file is as
@@ -242,8 +245,11 @@ in `places`.
   `maps::HostedMaps`, added after it, replaces them with those in
   `maps::MapsDir` (`maps` by default), after writing the included ones there.
 - Send `maps::ReloadMaps` to read the folder again. Running matches keep their
-  `Arc<Map>`. The lobby takes its new `places.toml`, but its blocks change only at a
-  restart. A `places.toml` with a mistake changes nothing.
+  `Arc<Map>`. If the blocks of the lobby changed, or `Settings::lobby` names another
+  one, everyone in it moves to a new world. A `places.toml` with a mistake changes
+  nothing.
+- Send `lobby::NewLobby` to change the lobby. Read `Layers::lobby` when you need it;
+  do not keep it, as it changes.
 - A file from a stranger must never stop the server: every size is limited,
   links are not followed, and a broken map is skipped with its reason.
 - `maps/world.rs` reads both palette forms: `Name` and `Properties`, and the
@@ -315,7 +321,7 @@ for command in invoked.read().filter(|c| c.name == "kick") {
 ```
 
 - `Args` says what may follow: nothing, a word, a text, one of some words, a
-  player, or subcommands (`Words`). The usage line, the check, the command tree
+  player, subcommands (`Words`), or a word with more after it (`Then`). The usage line, the check, the command tree
   and Tab all follow from it, so the handler only sees lines that fit.
 - An alias is `(name, word)`: `("pc", "chat")` makes `/pc hi` mean `/party chat
   hi`. The handler always gets the real name.

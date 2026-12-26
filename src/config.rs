@@ -22,6 +22,8 @@ pub struct Settings {
     /// Look up skins by name where accounts are not checked.
     pub skins: bool,
     pub countdown_seconds: u32,
+    /// The name of the map that is the lobby.
+    pub lobby: String,
     /// Names of the maps in use. None of them means all.
     pub maps: Vec<String>,
     /// Names of the players who may run admin commands.
@@ -39,6 +41,7 @@ impl Default for Settings {
             max_players: crate::game::MAX_PLAYERS,
             skins: true,
             countdown_seconds: 10,
+            lobby: "lobby".into(),
             maps: Vec::new(),
             admins: Vec::new(),
             minimum_players: BTreeMap::new(),
@@ -62,6 +65,8 @@ max_players = 128
 skins = true
 # Seconds between enough players and the start of a match.
 countdown_seconds = 10
+# The map in maps/ where players arrive. /setlobby changes it.
+lobby = "lobby"
 # Maps in use, by name. Empty means every map.
 maps = []
 # Names of the players who may run admin commands.

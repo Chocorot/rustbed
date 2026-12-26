@@ -109,6 +109,17 @@ impl Skins {
     }
 }
 
+/// The signed skin of the account of a name, or `None` if nobody has the name.
+pub fn skin_of(name: &str) -> Result<Option<Property>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    // Two questions, each with a limit of its own.
+    let found = runtime.block_on(Skins::ask(name))?;
+    let signed = |one: &Property| one.name == "textures" && one.signature.is_some();
+    Ok(found.into_iter().find(signed))
+}
+
 /// The key an account signs with, used by clients from 1.19 to 1.19.2.
 pub(super) struct PlayerKey(RsaPublicKey);
 

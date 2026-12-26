@@ -132,7 +132,7 @@ fn an_update_replaces_a_map_only_if_its_places_were_not_changed() {
         let map = folder.0.join(name);
         let _ = std::fs::remove_dir_all(&map);
         files::unpack(&old, &map, &[]).unwrap();
-        library::load_entry(&folder.0, name, &rates).unwrap();
+        library::load_entry(&folder.0, name, &rates, "lobby").unwrap();
         let path = map.join(NAME);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
@@ -153,7 +153,7 @@ fn an_update_replaces_a_map_only_if_its_places_were_not_changed() {
 fn the_file_of_a_lobby_decides_over_its_signs() {
     let mut files = files::unbundle(INCLUDED[0].1).unwrap();
     files.insert(NAME.into(), FILE.as_bytes().to_vec());
-    let load = |files| library::load("lobby", &Files::Memory(files), None);
+    let load = |files| library::load("lobby", &Files::Memory(files), None, false);
     let report = load(files.clone());
     let lobby = report.lobby.unwrap();
     assert_eq!((lobby.spawn, lobby.yaw), ([0.5, 65.0, 4.5], 180.0));

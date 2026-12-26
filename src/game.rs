@@ -4,8 +4,6 @@
 
 use valence::prelude::*;
 
-use crate::maps::Lobby;
-
 pub mod blocks;
 pub mod chat;
 pub mod chests;
@@ -22,6 +20,7 @@ pub mod generators;
 pub mod hologram;
 pub mod items;
 pub mod leaderboard;
+pub mod lobby;
 pub mod map_menu;
 pub mod matches;
 pub mod mining;
@@ -130,7 +129,6 @@ impl Plugin for GamePlugin {
                     .chain()
                     .in_set(GameSet::Present),
             )
-            .add_systems(Startup, setup_lobby)
             // The one list of features. `/help` lists the commands in the order
             // in which their plugins are added.
             .add_plugins((
@@ -166,6 +164,7 @@ impl Plugin for GamePlugin {
                 spectate::plugin,
                 reconnect::plugin,
                 scenery::plugin,
+                lobby::plugin,
             ))
             .add_plugins((
                 effects::plugin,
@@ -185,18 +184,4 @@ impl Plugin for GamePlugin {
                 dragons::plugin,
             ));
     }
-}
-
-/// `scenery` adds what stands in it after this.
-pub fn setup_lobby(
-    mut commands: Commands,
-    lobby: Res<Lobby>,
-    server: Res<Server>,
-    dimensions: Res<DimensionTypeRegistry>,
-    biomes: Res<BiomeRegistry>,
-) {
-    let lobby = commands
-        .spawn(lobby.layer(&dimensions, &biomes, &server))
-        .id();
-    commands.insert_resource(Layers { lobby });
 }

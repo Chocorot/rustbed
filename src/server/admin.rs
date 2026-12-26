@@ -476,6 +476,11 @@ fn general(
                 | "smite"
                 | "kill"
                 | "items"
+                | "npc"
+                | "text"
+                | "board"
+                | "setspawn"
+                | "setlobby"
         ) {
             let name = command.sender.player().and_then(|p| online.get(p).ok());
             let by = name.map_or("Console", |name| &name.0);
@@ -505,6 +510,7 @@ pub struct HostPlugin;
 impl Plugin for HostPlugin {
     fn build(&self, app: &mut App) {
         register(app);
+        super::editor::plugin(app);
         app.init_resource::<Shutdown>()
             .add_event::<StopRequest>()
             .add_systems(

@@ -33,7 +33,7 @@ impl Region {
 }
 
 /// The blocks of a map, in sections of 16 blocks a side. Air takes no room.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Blocks {
     sections: BTreeMap<[i32; 3], Box<[BlockState; 4096]>>,
 }

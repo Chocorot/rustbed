@@ -32,6 +32,7 @@ use valence::{CompressionThreshold, PROTOCOL_VERSION};
 
 mod again;
 mod auth;
+pub use auth::skin_of;
 mod clicks;
 mod legacy;
 mod order;

@@ -80,4 +80,42 @@ skin = "default:3"
 lines = ["&a&lBUY HERE"]
 ```
 
-A change of a match map counts for matches made after it.
+A change of a match map in its file counts for matches made after it. A change by
+command shows in the matches that are running on it too.
+
+### In game
+
+Admins can do the same without opening a file. The commands work where you stand,
+show at once, and are saved in the `places.toml` of that world: the lobby, or the
+map of the match you are in. Comments in the file stay.
+
+| Command | Does |
+| --- | --- |
+| `/npc create <id>` | Makes a character where you stand, looking where you look |
+| `/npc skin <id> <player>` | Gives it a player's skin, or one of the game's own: `default:3` |
+| `/npc line <id> <number> <text>` | Changes a line of its text. The number after the last adds one; `-` as the text takes one away |
+| `/npc click <id> <action>` | `play <mode>`, `maps <mode>`, `command <command>`, `message <text>`, `shop`, `upgrades` or `none` |
+| `/text create <id> <text>` | Makes a floating text |
+| `/text line <id> <number> <text>` | Changes a line of it, as above |
+| `/board create <id> <what>` | Makes a leaderboard: `wins`, `final_kills`, `level`, `beds`, `kills` or `own` |
+| `/npc`, `/text`, `/board` with `move <id>`, `remove <id>` or `list` | Brings it to you, takes it away, lists all |
+| `/setspawn` | Players arrive where you stand, looking where you look. Only in the lobby |
+| `/setlobby <map>` | Uses another map as the lobby |
+
+- In a match, `/npc skin shop` and `/npc line shop` (or `upgrades`) change the look
+  of the shopkeepers.
+- **Skins** of players are looked up at Mojang once and then kept in the file. If
+  that fails, the character keeps the skin it had and you are told. A name that you
+  write into the file yourself is looked up when the file is read.
+- In the console the commands work on the lobby, except those that need a place to
+  stand.
+
+### A lobby of your own
+
+1. Copy a world into `maps/`, such as `maps/my_lobby/`. It needs no signs.
+2. `/setlobby my_lobby`. Everyone in the old lobby comes along; matches go on.
+3. Stand where players should arrive and use `/setspawn`. Then add guides:
+   `/npc create solo`, `/npc click solo play solo`.
+
+The choice is kept in `config.toml` (`lobby`). A match map can be the lobby too; it
+is not played while it is. `/setlobby lobby` goes back to the included one.

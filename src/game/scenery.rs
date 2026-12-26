@@ -372,7 +372,7 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<npc::Numbers>()
         .add_systems(
             Startup,
-            (follow_lobby, arrange).chain().after(super::setup_lobby),
+            (follow_lobby, arrange).chain().after(super::lobby::setup),
         )
         .add_systems(
             Update,

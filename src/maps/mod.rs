@@ -4,6 +4,7 @@
 mod build;
 mod check;
 mod convert;
+mod draft;
 pub mod files;
 mod library;
 pub mod lobby;
@@ -20,11 +21,13 @@ use std::sync::Arc;
 
 use valence::prelude::*;
 
-use crate::config::{Gameplay, Generators};
+use crate::config::{Gameplay, Generators, Settings};
 use crate::game::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
+use crate::game::lobby::NewLobby;
 use crate::game::matches::Maps;
 use crate::game::signals::Reloaded;
 use crate::game::GameSet;
+pub use draft::Draft;
 pub use library::Report;
 pub use lobby::Lobby;
 
@@ -48,9 +51,9 @@ pub struct Catalog(Vec<Vec<String>>);
 
 /// The maps of the folder, with the included ones written into it first. If the
 /// folder cannot be used, the included ones are played from the program.
-fn load_all(dir: &MapsDir, rates: &Generators) -> Vec<Report> {
+fn load_all(dir: &MapsDir, rates: &Generators, lobby: &str) -> Vec<Report> {
     let loaded =
-        library::unpack_included(&dir.0).and_then(|()| library::load_folder(&dir.0, rates));
+        library::unpack_included(&dir.0).and_then(|()| library::load_folder(&dir.0, rates, lobby));
     loaded.unwrap_or_else(|error| {
         tracing::warn!(
             "Cannot use the maps folder {}: {error:#}. Playing the included maps.",
@@ -95,11 +98,17 @@ impl Plugin for HostedMaps {
     fn build(&self, app: &mut App) {
         app.init_resource::<MapsDir>();
         let dir = app.world().resource::<MapsDir>().clone();
-        app.init_resource::<Gameplay>();
-        let reports = load_all(&dir, &app.world().resource::<Gameplay>().generators);
+        app.init_resource::<Gameplay>().init_resource::<Settings>();
+        let wanted = app.world().resource::<Settings>().lobby.clone();
+        let rates = &app.world().resource::<Gameplay>().generators;
+        let reports = load_all(&dir, rates, &wanted);
         let (maps, catalog) = apply(&reports);
         tracing::info!("Loaded {} maps from {}", maps.len(), dir.0.display());
-        let lobby = library::lobby_of(&reports).cloned().or_else(|| {
+        let found = library::report_of_lobby(&reports, &wanted);
+        if found.is_none_or(|report| report.name != wanted) {
+            tracing::warn!("The lobby {wanted:?} of config.toml cannot be used. Using another.");
+        }
+        let lobby = found.and_then(|report| report.lobby.clone()).or_else(|| {
             let (name, bundle) = library::INCLUDED[0];
             library::included(name, bundle).lobby
         });
@@ -110,14 +119,22 @@ impl Plugin for HostedMaps {
     }
 }
 
+/// What `reload` changes.
+#[derive(bevy_ecs::system::SystemParam)]
+struct Loaded<'w> {
+    maps: ResMut<'w, Maps>,
+    catalog: ResMut<'w, Catalog>,
+    lobby: ResMut<'w, Lobby>,
+    lobbies: EventWriter<'w, NewLobby>,
+}
+
 fn reload(
     mut requests: EventReader<ReloadMaps>,
     mut reloaded: EventReader<Reloaded>,
     dir: Option<Res<MapsDir>>,
     gameplay: Res<Gameplay>,
-    mut maps: ResMut<Maps>,
-    mut catalog: ResMut<Catalog>,
-    mut lobby: ResMut<Lobby>,
+    settings: Res<Settings>,
+    mut loaded: Loaded,
 ) {
     let Some(dir) = dir else {
         requests.clear();
@@ -128,7 +145,8 @@ fn reload(
     if requests.read().count() + reloaded.read().count() == 0 {
         return;
     }
-    let mut reports = load_all(&dir, &gameplay.generators);
+    let Loaded { maps, catalog, .. } = &mut loaded;
+    let mut reports = load_all(&dir, &gameplay.generators, &settings.lobby);
     // A mistake in a places.toml keeps what stood there before.
     for report in reports.iter_mut().filter(|r| !r.misplaced.is_empty()) {
         let old = maps.0.iter().find(|map| map.name == report.name);
@@ -136,39 +154,71 @@ fn reload(
             new.places = old.places.clone();
         }
     }
-    (maps.0, *catalog) = apply(&reports);
-    if let Some(found) = library::report_of_lobby(&reports) {
-        if let Some(new) = found.lobby.as_ref().filter(|_| found.misplaced.is_empty()) {
-            if new.places != lobby.places {
-                lobby.set_places(new.places.clone());
-            }
-        }
-    }
+    (maps.0, **catalog) = apply(&reports);
     tracing::info!("Loaded {} maps from {}", maps.0.len(), dir.0.display());
+    let found = library::report_of_lobby(&reports, &settings.lobby);
+    let Some((found, new)) = found.and_then(|found| Some((found, found.lobby.as_ref()?))) else {
+        return;
+    };
+    let lobby = &mut loaded.lobby;
+    let mut new = new.clone();
+    if new.name == lobby.name && !found.misplaced.is_empty() {
+        new.set_places(lobby.places.clone());
+    }
+    let same = new.name == lobby.name
+        && new.blocks == lobby.blocks
+        && new.block_entities == lobby.block_entities;
+    if !same {
+        loaded.lobbies.send(NewLobby(new));
+    } else if new.places != lobby.places {
+        lobby.set_places(new.places);
+    }
+}
+
+/// The folder of a map, where its files can be changed.
+pub fn folder_of(dir: &MapsDir, name: &str) -> Result<PathBuf, String> {
+    let entry = library::entry_of(&dir.0, name)
+        .ok_or_else(|| format!("The map {name} has no folder in maps/."))?;
+    let folder = dir.0.join(entry);
+    if folder.is_dir() {
+        return Ok(folder);
+    }
+    Err(format!(
+        "{name} is a single file. Put it into a folder maps/{name}/ to change what stands in it."
+    ))
+}
+
+/// Reads one map of the folder. `lobby` is the name of the one that is the lobby.
+pub fn load_one(
+    dir: &MapsDir,
+    name: &str,
+    rates: &Generators,
+    lobby: &str,
+) -> Result<Report, String> {
+    let missing = || format!("There is no map called {name}. Try /map list.");
+    if !library::valid_name(name) {
+        return Err(missing());
+    }
+    let entry = library::entry_of(&dir.0, name).ok_or_else(missing)?;
+    library::load_entry(&dir.0, &entry, rates, lobby).map_err(|error| format!("{name}: {error:#}"))
 }
 
 /// The report on one map, read afresh so that changes show.
-fn check(dir: Option<&MapsDir>, rates: &Generators, name: &str) -> Vec<String> {
-    let missing = || vec![format!("There is no map called {name}. Try /map list.")];
-    if !library::valid_name(name) {
-        return missing();
-    }
-    let report = match dir {
-        Some(dir) => library::entry_of(&dir.0, name).map(|entry| {
-            library::load_entry(&dir.0, &entry, rates).map_err(|error| format!("{name}: {error:#}"))
-        }),
-        None => None,
+fn check(dir: Option<&MapsDir>, rates: &Generators, name: &str, lobby: &str) -> Vec<String> {
+    let Some(dir) = dir else {
+        return vec![format!("There is no map called {name}. Try /map list.")];
     };
-    match report {
-        Some(Ok(report)) => report.lines(),
-        Some(Err(error)) => vec![error],
-        None => missing(),
+    match load_one(dir, name, rates, lobby) {
+        Ok(report) => report.lines(),
+        Err(error) => vec![error],
     }
 }
 
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn command(
     dir: Option<Res<MapsDir>>,
     gameplay: Res<Gameplay>,
+    settings: Res<Settings>,
     maps: Res<Maps>,
     catalog: Res<Catalog>,
     mut invoked: EventReader<CommandInvoked>,
@@ -184,10 +234,10 @@ fn command(
                 .map(|map| format!("{}: {} bases", map.name, map.bases.len()))
                 .collect(),
             ["list"] => catalog.0.concat(),
-            ["check", name] => check(dir.as_deref(), &gameplay.generators, name),
+            ["check", name] => check(dir.as_deref(), &gameplay.generators, name, &settings.lobby),
             ["reload"] => {
                 reloads.send(ReloadMaps);
-                vec!["Reading the maps again. The blocks of the lobby need a restart.".into()]
+                vec!["Reading the maps again.".into()]
             }
             _ => Vec::new(),
         };

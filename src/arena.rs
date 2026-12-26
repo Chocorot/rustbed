@@ -326,6 +326,7 @@ pub fn lobby() -> Lobby {
     ];
     let boards = boards.map(|(shows, x, z)| BoardPlace::new(shows, place(x, z) + DVec3::Y * LIFT));
     Lobby {
+        name: "lobby".into(),
         spawn: LOBBY,
         yaw: 0.0,
         void_height: VOID_HEIGHT,

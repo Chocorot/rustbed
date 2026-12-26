@@ -15,9 +15,11 @@ use valence::protocol::status_effects::StatusEffect;
 
 use crate::config::Gameplay;
 use crate::game::effects::ApplyEffect;
+use crate::game::lobby::NewLobby;
 use crate::game::matches::Match;
 use crate::game::player::Player;
 use crate::game::projectiles::Flight;
+use crate::maps::Lobby;
 
 use super::*;
 
@@ -1178,6 +1180,13 @@ fn meet(server: &mut Server, protocols: [i32; 2], delay: usize, fight: bool) -> 
     walk(server, &mut pair, delay).context("walking in the lobby")?;
     if fight {
         play_match(server, &mut pair, delay)?;
+    } else {
+        // An admin takes another lobby while both are in this one.
+        let lobby = server.app.world().resource::<Lobby>().clone();
+        server.app.world_mut().send_event(NewLobby(lobby));
+        run(server, &mut pair, 40, delay)?;
+        check(server, &mut pair, delay).context("in a new lobby")?;
+        walk(server, &mut pair, delay).context("walking in a new lobby")?;
     }
     let names = pair.each_ref().map(|peep| peep.name.clone());
     drop(pair);

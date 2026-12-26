@@ -86,6 +86,7 @@ with the file, the line and what is wrong.
 | `max_players` | `128` | Most players at once, 1 to 1000 |
 | `skins` | `true` | Without account checks, ask Mojang for the skin of a player's name. Sends the name to Mojang; joining waits 3 seconds at most |
 | `countdown_seconds` | `10` | From enough players to the start |
+| `lobby` | `"lobby"` | The map in `maps/` where players arrive. `/setlobby` changes it |
 | `maps` | `[]` | Names of the maps to use. Empty: all |
 | `admins` | `[]` | Player names that may run admin commands |
 | `[minimum_players]` | empty | Players needed to start, per mode, at least 2, in at least two teams. A mode left out waits for a full roster |
@@ -117,7 +118,8 @@ with the file, the line and what is wrong.
 
 ## Player data
 
-Everything stays on this computer; the server sends none of it anywhere.
+Everything stays on this computer; the server sends none of it anywhere. It asks
+Mojang only for accounts and skins, by name.
 
 | File | Holds |
 | --- | --- |
@@ -166,6 +168,8 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `start <mode or number>` | Start a mode (`solo`, `4v4`) or one match (`12`). Also `forcestart` |
 | `reload` | Read both files, the maps, the bans and the admins again |
 | `map list`, `map check <name>`, `map reload` | The maps. See [Maps](maps.md) |
+| `npc`, `text`, `board`, `setspawn` | What stands in the lobby or a map. See [in game](customize.md#in-game) |
+| `setlobby <map>` | Use another map as the lobby, at once |
 | `stop` | Disconnect everyone, save and exit |
 | `restart` | Like `stop`, then start again with the same options |
 | `op <player>`, `deop <player>` | Make a player an op (an admin), or no longer one |
