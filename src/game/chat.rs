@@ -523,17 +523,17 @@ fn shopping(
         let text = match &event.refusal {
             Refusal::Unknown => "§cThere is no such item.".to_owned(),
             Refusal::TooFar => "§cMove closer to a shopkeeper.".to_owned(),
-            Refusal::CannotAfford(cost) => format!("§cYou need {cost}."),
+            Refusal::CannotAfford(why) => why.clone(),
             Refusal::AlreadyOwned => "§cYour team already has that upgrade.".to_owned(),
             Refusal::NoRoom => "§cMake room in your inventory first.".to_owned(),
         };
         audience.one(event.player, text);
     }
     for event in bought.read() {
-        audience.one(event.player, format!("§aPurchased §6{}§a.", event.name));
+        audience.one(event.player, format!("§aYou purchased §6{}", event.name));
     }
     for event in upgraded.read() {
-        audience.one(event.player, format!("§aPurchased §6{}§a.", event.name));
+        audience.one(event.player, format!("§aYou purchased §6{}", event.name));
     }
 }
 

@@ -37,7 +37,8 @@ pub struct Upgrades {
 
 pub enum Offer {
     Upgrade {
-        max: u8,
+        /// What each level gives.
+        tiers: &'static [&'static str],
         level: fn(&Upgrades) -> u8,
         raise: fn(&mut Upgrades),
     },
@@ -72,8 +73,16 @@ const fn upgrade(
     }
 }
 
-const fn levels(max: u8, level: fn(&Upgrades) -> u8, raise: fn(&mut Upgrades)) -> Offer {
-    Offer::Upgrade { max, level, raise }
+const fn levels(
+    tiers: &'static [&'static str],
+    level: fn(&Upgrades) -> u8,
+    raise: fn(&mut Upgrades),
+) -> Offer {
+    Offer::Upgrade {
+        tiers,
+        level,
+        raise,
+    }
 }
 
 pub const UPGRADES: [Upgrade; 10] = [
@@ -82,55 +91,85 @@ pub const UPGRADES: [Upgrade; 10] = [
         "Sharpened Swords",
         ItemKind::IronSword,
         10,
-        "Sharpness for your team's swords and axes.",
-        levels(1, |u| u.sharpness.into(), |u| u.sharpness = true),
+        "Your team's swords and axes hit harder, for the rest of the match.",
+        levels(
+            &["Sharpness I"],
+            |u| u.sharpness.into(),
+            |u| u.sharpness = true,
+        ),
     ),
     upgrade(
         "protection",
         "Reinforced Armor",
         ItemKind::IronChestplate,
         11,
-        "Protection I to IV for your team's armor.",
-        levels(4, |u| u.protection, |u| u.protection += 1),
+        "Everyone in your team gets better armor, for the rest of the match.",
+        levels(
+            &[
+                "Protection I",
+                "Protection II",
+                "Protection III",
+                "Protection IV",
+            ],
+            |u| u.protection,
+            |u| u.protection += 1,
+        ),
     ),
     upgrade(
         "haste",
         "Maniac Miner",
         ItemKind::GoldenPickaxe,
         12,
-        "Haste I and II for your team.",
-        levels(2, |u| u.haste, |u| u.haste += 1),
+        "Everyone in your team digs faster.",
+        levels(&["Haste I", "Haste II"], |u| u.haste, |u| u.haste += 1),
     ),
     upgrade(
         "forge",
         "Forge",
         ItemKind::Furnace,
         13,
-        "Iron, Golden, Emerald and Molten: more resources at your base.",
-        levels(4, |u| u.forge, |u| u.forge += 1),
+        "More resources at your base.",
+        levels(
+            &[
+                "Iron Forge, half as fast again",
+                "Golden Forge, twice as fast",
+                "Emerald Forge, also emeralds",
+                "Molten Forge, three times as fast",
+            ],
+            |u| u.forge,
+            |u| u.forge += 1,
+        ),
     ),
     upgrade(
         "heal_pool",
         "Heal Pool",
         ItemKind::Beacon,
         14,
-        "Your team heals near its base.",
-        levels(1, |u| u.heal_pool.into(), |u| u.heal_pool = true),
+        "Your team heals while it is near its bed.",
+        levels(
+            &["Heal Pool"],
+            |u| u.heal_pool.into(),
+            |u| u.heal_pool = true,
+        ),
     ),
     upgrade(
         "dragon_buff",
         "Dragon Buff",
         ItemKind::DragonEgg,
         15,
-        "Two dragons for your team in sudden death.",
-        levels(1, |u| u.dragon_buff.into(), |u| u.dragon_buff = true),
+        "Your team has two dragons in sudden death, not one.",
+        levels(
+            &["Dragon Buff"],
+            |u| u.dragon_buff.into(),
+            |u| u.dragon_buff = true,
+        ),
     ),
     upgrade(
         "its_a_trap",
         "It's a Trap!",
         ItemKind::TripwireHook,
         28,
-        "Blinds and slows the next enemy for 8 seconds.",
+        "Blinds and slows the next enemy at your base for 8 seconds.",
         Offer::Trap(Trap::Trespass),
     ),
     upgrade(
@@ -138,7 +177,7 @@ pub const UPGRADES: [Upgrade; 10] = [
         "Counter-Offensive Trap",
         ItemKind::Feather,
         29,
-        "Speed and jumping for your team for 15 seconds.",
+        "Speed and high jumps for 15 seconds, for your team near its base.",
         Offer::Trap(Trap::CounterOffensive),
     ),
     upgrade(
@@ -146,7 +185,7 @@ pub const UPGRADES: [Upgrade; 10] = [
         "Alarm Trap",
         ItemKind::RedstoneTorch,
         30,
-        "Shows an invisible enemy and warns your team.",
+        "Shows an invisible enemy at your base, and warns your team.",
         Offer::Trap(Trap::Alarm),
     ),
     upgrade(
@@ -154,7 +193,7 @@ pub const UPGRADES: [Upgrade; 10] = [
         "Miner Fatigue Trap",
         ItemKind::IronPickaxe,
         31,
-        "Slows the next enemy's mining for 10 seconds.",
+        "The next enemy at your base digs slowly for 10 seconds.",
         Offer::Trap(Trap::MinerFatigue),
     ),
 ];
@@ -162,19 +201,21 @@ pub const UPGRADES: [Upgrade; 10] = [
 /// Where the queued traps are shown.
 const QUEUE_SLOTS: [u16; 3] = [39, 40, 41];
 
+/// The price name of a level of an upgrade, the first being 1.
+fn tier_price(upgrade: &Upgrade, tiers: usize, level: usize) -> String {
+    if tiers == 1 {
+        upgrade.id.to_owned()
+    } else {
+        format!("{}_{level}", upgrade.id)
+    }
+}
+
 /// The price name of what a team would buy, or `None` if it has all of it.
 fn price_name(upgrade: &Upgrade, upgrades: &Upgrades) -> Option<String> {
     match upgrade.offer {
-        Offer::Upgrade { max, level, .. } => {
-            let level = level(upgrades);
-            let numbered = || format!("{}_{}", upgrade.id, level + 1);
-            (level < max).then(|| {
-                if max == 1 {
-                    upgrade.id.to_owned()
-                } else {
-                    numbered()
-                }
-            })
+        Offer::Upgrade { tiers, level, .. } => {
+            let next = usize::from(level(upgrades)) + 1;
+            (next <= tiers.len()).then(|| tier_price(upgrade, tiers.len(), next))
         }
         Offer::Trap(_) => {
             let queued = upgrades.traps.iter().flatten().count();
@@ -212,26 +253,46 @@ pub fn menu(
         let price: Option<Price> =
             price_name(upgrade, upgrades).and_then(|name| gameplay.cost(&name, team_size));
         let price = price.map(|price| (price, shop::missing(inventory, price)));
-        let owned = match upgrade.offer {
-            Offer::Upgrade { max, level, .. } => {
-                format!("Owned: {} of {max}.", level(upgrades))
+        let more = match upgrade.offer {
+            Offer::Upgrade { tiers, level, .. } if tiers.len() > 1 => {
+                let level = usize::from(level(upgrades));
+                let line = |(tier, text): (usize, &&str)| {
+                    let name = tier_price(upgrade, tiers.len(), tier);
+                    let cost = gameplay.cost(&name, team_size).map(shop::cost);
+                    let color = if tier <= level { 'a' } else { '7' };
+                    format!("§{color}Tier {tier}: {text}, {}", cost.unwrap_or_default())
+                };
+                let mut lines: Vec<_> = (1..).zip(tiers).map(line).collect();
+                lines.push(String::new());
+                lines
             }
-            Offer::Trap(_) if price.is_none() => "The trap queue is full.".to_owned(),
-            Offer::Trap(_) => "Joins your trap queue.".to_owned(),
+            _ => Vec::new(),
         };
         let icon = ItemStack::new(upgrade.icon, 1, None);
-        let lines = [upgrade.text, &owned];
-        slots[usize::from(upgrade.slot)] = shop::offer(icon, upgrade.name, price, &lines);
+        let mut shown = shop::offer(icon, upgrade.name, price, upgrade.text, &more);
+        if price.is_none() && matches!(upgrade.offer, Offer::Trap(_)) {
+            let icon = ItemStack::new(upgrade.icon, 1, None);
+            shown = icon;
+            let full = ["§cYour trap queue is full!".to_owned()];
+            shop::describe(&mut shown, upgrade.name, "red", &full);
+        }
+        slots[usize::from(upgrade.slot)] = shown;
     }
     for (number, (trap, slot)) in (1..).zip(upgrades.traps.iter().zip(QUEUE_SLOTS)) {
         slots[usize::from(slot)] = match trap {
             Some(trap) => {
-                let name = format!("Trap {number}: {}", trap.name());
+                let name = format!("Trap #{number}: {}", trap.name());
                 shop::button(ItemKind::TripwireHook, &name, "green")
             }
             None => {
-                let name = format!("Trap {number}: none");
-                shop::button(ItemKind::LightGrayStainedGlass, &name, "gray")
+                let mut glass = ItemStack::new(ItemKind::LightGrayStainedGlass, 1, None);
+                let lines = [
+                    "§7The next enemy at your base",
+                    "§7sets off your first trap.",
+                ];
+                let name = format!("Trap #{number}: No Trap!");
+                shop::describe(&mut glass, &name, "red", &lines.map(str::to_owned));
+                glass
             }
         };
     }
@@ -273,8 +334,9 @@ fn buy(
             refuse(Refusal::AlreadyOwned);
             continue;
         };
-        if shop::missing(&entry.inventory, price) > 0 {
-            refuse(Refusal::CannotAfford(shop::cost(price)));
+        let short = shop::missing(&entry.inventory, price);
+        if short > 0 {
+            refuse(shop::unaffordable(price, short));
             continue;
         }
         apply(upgrade, owned);

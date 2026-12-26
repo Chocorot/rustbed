@@ -41,11 +41,14 @@ Right-click any Item Shop keeper, at your base or another team's.
 | --- | --- |
 | Left or right | Buys |
 | Number key 1 to 9 | Buys into that hotbar slot. What was there moves to another slot; with no room, nothing is bought |
-| Shift-click | Adds the item to your Quick Buy page, or removes it |
+| Shift-click | In a category: puts the item on your Quick Buy page. On that page: takes it off |
 
-Shift-click something on the Quick Buy page to free its place. Quick Buy is
-saved with your profile. A better sword replaces the worse one, and blocks fill
-stacks you already have.
+**Quick Buy.** Shift-click an item in any category, then click the place where it
+goes. What was there is replaced, and an item that was on the page already moves.
+A red pane marks an empty place. The page is saved with your profile.
+
+An item you can pay for has a green name, the others a red one. A better sword
+replaces the worse one, and blocks fill stacks you already have.
 
 Where two prices are given, they are for Solo and Doubles, then for 3s, 4s and
 4v4.

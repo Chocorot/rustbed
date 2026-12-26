@@ -111,16 +111,55 @@ fn quick_buy_is_changed_by_shift_clicks_and_kept_in_the_profile() {
     );
     let quick = |app: &App| app.world().get::<Profile>(first).unwrap().quick_buy.clone();
     assert_eq!(quick(&app)[0], None);
-    assert!(shown(&app, first, ITEM_SLOTS[0]).is_empty());
+    let pane = |app: &App, slot| shown(app, first, slot).item == ItemKind::RedStainedGlassPane;
+    assert!(pane(&app, ITEM_SLOTS[0]));
+    // A click there buys nothing and changes nothing.
+    press(
+        &mut app,
+        first,
+        &mut client,
+        ITEM_SLOTS[0],
+        ClickMode::Click,
+    );
+    assert_eq!(quick(&app)[0], None);
+
+    // Shift-click in a category asks for the place, and a click there puts it.
+    let add = |app: &mut App, client: &mut MockClientHelper, item: usize, place: usize| {
+        category(app, first, client, Category::Blocks);
+        press(app, first, client, ITEM_SLOTS[item], ClickMode::ShiftClick);
+        assert_eq!(shown(app, first, super::BACK_SLOT).item, ItemKind::Arrow);
+        press(app, first, client, ITEM_SLOTS[place], ClickMode::Click);
+    };
+    add(&mut app, &mut client, 6, 0);
+    assert_eq!(quick(&app)[0].as_deref(), Some("obsidian"));
+    assert_eq!(
+        shown(&app, first, ITEM_SLOTS[0]).item,
+        ItemKind::Obsidian,
+        "the Quick Buy page is shown again"
+    );
+    // What is there already is replaced, and what moves leaves its old place.
+    add(&mut app, &mut client, 6, 3);
+    assert_eq!(quick(&app)[0], None);
+    assert_eq!(quick(&app)[3].as_deref(), Some("obsidian"));
+    // The arrow goes back without a change.
+    let before = quick(&app);
     category(&mut app, first, &mut client, Category::Blocks);
     press(
         &mut app,
         first,
         &mut client,
-        ITEM_SLOTS[6],
+        ITEM_SLOTS[1],
         ClickMode::ShiftClick,
     );
-    assert_eq!(quick(&app)[0].as_deref(), Some("obsidian"));
+    press(
+        &mut app,
+        first,
+        &mut client,
+        super::BACK_SLOT,
+        ClickMode::Click,
+    );
+    assert_eq!(quick(&app), before);
+    assert!(pane(&app, ITEM_SLOTS[0]));
 }
 
 #[test]
@@ -129,10 +168,10 @@ fn the_menu_shows_what_can_be_afforded_and_is_removed_when_closed() {
     let [(first, mut client, _), _] = solo(&mut app);
     visit(&mut app, first, false);
     let lore = |app: &App| format!("{:?}", shown(app, first, ITEM_SLOTS[0]).nbt);
-    assert!(lore(&app).contains("You need 4 more iron."));
+    assert!(lore(&app).contains("You don't have enough Iron!"));
     give(&mut app, first, 9, ItemKind::IronIngot, 4);
     tick(&mut app, 1);
-    assert!(lore(&app).contains("You can afford this."));
+    assert!(lore(&app).contains("Click to purchase!"));
 
     app.world_mut()
         .resource_mut::<Gameplay>()
@@ -142,7 +181,7 @@ fn the_menu_shows_what_can_be_afforded_and_is_removed_when_closed() {
         .unwrap()
         .currency = Currency::Gold;
     tick(&mut app, 1);
-    assert!(lore(&app).contains("4 gold"));
+    assert!(lore(&app).contains("§64 Gold"));
 
     let window = app.world().get::<OpenInventory>(first).unwrap().entity;
     client.send(&CloseHandledScreenC2s { window_id: 1 });
@@ -313,5 +352,14 @@ fn an_open_menu_follows_new_prices() {
     app.world_mut().send_event(signals::Reloaded);
     tick(&mut app, 2);
     let lore = format!("{:?}", shown(&app, first, ITEM_SLOTS[0]).nbt);
-    assert!(lore.contains("Cost: 2 iron"), "{lore}");
+    assert!(lore.contains("Cost: §f2 Iron"), "{lore}");
+}
+
+#[test]
+fn every_product_and_upgrade_has_a_short_text() {
+    for product in &super::PRODUCTS {
+        let lines = super::wrap(super::about(product.id));
+        assert!((1..=4).contains(&lines.len()), "{}: {lines:?}", product.id);
+        assert!(lines.iter().all(|line| line.len() <= super::LINE));
+    }
 }

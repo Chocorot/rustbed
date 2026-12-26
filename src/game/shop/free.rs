@@ -14,10 +14,10 @@ const TABS: [(Category, &str, ItemKind); 8] = {
 };
 
 const RESOURCES: [Product; 4] = [
-    resource("iron", "64 Iron", ItemKind::IronIngot),
-    resource("gold", "64 Gold", ItemKind::GoldIngot),
-    resource("diamond", "64 Diamonds", ItemKind::Diamond),
-    resource("emerald", "64 Emeralds", ItemKind::Emerald),
+    resource("iron", "Iron", ItemKind::IronIngot),
+    resource("gold", "Gold", ItemKind::GoldIngot),
+    resource("diamond", "Diamond", ItemKind::Diamond),
+    resource("emerald", "Emerald", ItemKind::Emerald),
 ];
 
 const fn resource(id: &'static str, name: &'static str, item: ItemKind) -> Product {
@@ -36,14 +36,17 @@ fn products(category: Category) -> impl Iterator<Item = &'static Product> {
 pub(super) fn menu(category: Category, gear: &Gear, color: TeamColor) -> Vec<ItemStack> {
     let mut slots = tabs(&TABS, category);
     for (product, &slot) in products(category).zip(&ITEM_SLOTS) {
-        let (color_of_name, line) = if price_name(product, gear).is_some() {
-            ("green", "Free. Number key: take into that slot.")
+        let mut lines = wrap(about(product.id));
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(if price_name(product, gear).is_some() {
+            "§eClick to take!".into()
         } else {
-            ("gray", "You have this.")
-        };
+            "§aUNLOCKED".into()
+        });
         let mut icon = stack(product, gear, color);
-        let lore = vec![items::json(line, "gray")];
-        describe(&mut icon, product.name, color_of_name, lore);
+        describe(&mut icon, product.name, "green", &lines);
         slots[usize::from(slot)] = icon;
     }
     slots
@@ -73,7 +76,7 @@ fn open_items(
         });
         let Some((player, mut entry, seat)) = found else {
             let text = "Use /items while you are alive in a match.";
-            replies.send(Reply::new(command.sender, text));
+            replies.send(Reply::error(command.sender, text));
             continue;
         };
         let mut inventory = Inventory::with_title(InventoryKind::Generic9x6, "Free Items");
