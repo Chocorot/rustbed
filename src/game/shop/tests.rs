@@ -243,6 +243,35 @@ fn armor_and_tools_stay_and_tools_lose_a_tier_at_death() {
     assert_eq!(app.world().get::<Gear>(first).unwrap().pickaxe, 1);
 }
 
+/// The slots of the armor are not in the shop's window, and Valence sends only
+/// those that are.
+#[test]
+fn armor_bought_in_an_open_shop_shows_at_once() {
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    give(&mut app, first, 9, ItemKind::GoldIngot, 64);
+    give(&mut app, first, 10, ItemKind::Diamond, 64);
+    let boots = |client: &mut MockClientHelper| {
+        let frames = client.collect_received().0;
+        let windows = frames.iter().filter(|frame| frame.id == InventoryS2c::ID);
+        let mut own = windows
+            .map(|frame| frame.decode::<InventoryS2c<'_>>().unwrap())
+            .filter(|packet| packet.window_id == 0);
+        own.next_back().map(|packet| packet.slots[8].clone())
+    };
+    visit(&mut app, first, &mut client, false);
+    command(&mut client, "buy iron_armor");
+    tick(&mut app, 2);
+    let worn = boots(&mut client).expect("nothing sent");
+    assert_eq!(worn.item, ItemKind::IronBoots);
+
+    visit(&mut app, first, &mut client, true);
+    command(&mut client, "buy protection");
+    tick(&mut app, 2);
+    let worn = boots(&mut client).expect("nothing sent");
+    assert_eq!(items::enchantment(&worn, "protection"), 1);
+}
+
 #[test]
 fn armor_cannot_be_taken_off() {
     let mut app = setup(true);

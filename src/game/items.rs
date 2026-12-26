@@ -5,9 +5,13 @@
 //! hand for good: `outfit` puts the player's inventory back in order, so a bound
 //! item that was taken off, stored or thrown away is simply made again.
 
+use std::borrow::Cow;
+
 use valence::nbt::{compound, Compound, List, Value};
 use valence::prelude::bevy_ecs::change_detection::DetectChangesMut;
 use valence::prelude::*;
+use valence::protocol::packets::play::InventoryS2c;
+use valence::protocol::{VarInt, WritePacket};
 
 use super::matches::{Match, MatchId};
 use super::player::{Life, Player, PlayerQueryItem};
@@ -561,6 +565,8 @@ type Dressed = (
     &'static mut CursorItem,
     &'static mut valence::inventory::HeldItem,
     Option<&'static valence::inventory::OpenInventory>,
+    &'static mut Client,
+    &'static valence::inventory::ClientInventoryState,
 );
 
 /// Dresses players who are alive and keeps their gear where it belongs.
@@ -568,7 +574,9 @@ fn maintain(
     matches: Query<&Match, Without<Despawned>>,
     mut players: Query<Dressed, Without<Despawned>>,
 ) {
-    for (player, mut gear, mut inventory, mut cursor, mut held, open) in &mut players {
+    for (player, mut gear, mut inventory, mut cursor, mut held, open, mut client, state) in
+        &mut players
+    {
         let Some(seat) = player.alive() else {
             continue;
         };
@@ -593,6 +601,16 @@ fn maintain(
             inventory.changed = u64::MAX;
         } else if changed {
             resend(&mut inventory, open.is_some());
+            if open.is_some() {
+                // The open window has no armor slots, so Valence leaves them
+                // out. Clients take their own window whole at any time.
+                client.write_packet(&InventoryS2c {
+                    window_id: 0,
+                    state_id: VarInt(state.state_id().0),
+                    slots: Cow::Owned(inventory.slots().cloned().collect()),
+                    carried_item: Cow::Borrowed(&cursor.0),
+                });
+            }
         }
     }
 }
