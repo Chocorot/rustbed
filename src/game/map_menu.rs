@@ -1,12 +1,7 @@
-//! Choosing a map: the menu at a lobby guide, and the vote and the leave item
-//! in the waiting area.
-//!
-//! A match's world is its map from the start, so that players can wait in it.
-//! When a vote picks another map, five seconds before the start, the match is
-//! made anew and everyone is moved over, the same way as on joining.
+//! Choosing a map: the menu at a lobby guide, and the leave item in the waiting
+//! area.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::HashSet;
 
 use valence::interact_block::InteractBlockEvent;
 use valence::interact_item::InteractItemEvent;
@@ -15,23 +10,16 @@ use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 
 use super::commands::{CommandInvoked, Reply, Sender};
-use super::matches::{self, Maps, Match, MatchId, Phase};
+use super::matches::{Maps, Match};
 use super::player::{self, Life, Player, PlayerQuery, PlayerQueryItem};
 use super::queue::JoinQueue;
-use super::signals::MatchCreated;
 use super::stats::Profile;
-use super::timer::Timer;
 use super::{items, shop, GameSet, Layers};
 use crate::arena::Mode;
 use crate::config::Settings;
-use crate::map::Map;
 
 const LEAVE: &str = "leave";
-const VOTE: &str = "vote";
 const LEAVE_SLOT: u16 = 44;
-const VOTE_SLOT: u16 = 40;
-/// Ticks before the start at which the vote is counted.
-const DECIDE: i64 = 100;
 /// Where the maps of a page are shown: three rows of seven.
 const MAP_SLOTS: [u16; 21] = [
     10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34,
@@ -57,8 +45,6 @@ pub enum Purpose {
     Guide,
     /// Choosing a map to join, from the lobby.
     Select,
-    /// A vote for the map of the match one waits in.
-    Vote,
 }
 
 /// An open map menu. The entity also holds its `Inventory`.
@@ -122,9 +108,7 @@ impl Contents<'_, '_> {
             .collect();
         let waiting = names.iter().find(|name| {
             let mut games = self.matches.iter();
-            games.any(|game| {
-                game.mode == mode && game.locked && game.open() && game.map.name == ***name
-            })
+            games.any(|game| game.mode == mode && game.open() && game.map.name == ***name)
         });
         let any = || names.get(rand::random::<usize>() % names.len().max(1));
         waiting.or_else(any).map(|name| (*name).clone())
@@ -134,7 +118,7 @@ impl Contents<'_, '_> {
     fn of(&self, menu: &MapMenu) -> Shown {
         match menu.purpose {
             Purpose::Guide => self.guide(menu),
-            Purpose::Select | Purpose::Vote => self.list(menu),
+            Purpose::Select => self.list(menu),
         }
     }
 
@@ -183,8 +167,6 @@ impl Contents<'_, '_> {
     fn list(&self, menu: &MapMenu) -> Shown {
         let found = self.players.get(menu.player).ok();
         let profile = found.and_then(|found| found.2);
-        let own = found.and_then(|(_, player, _)| self.matches.get(player.match_id?).ok());
-        let vote = menu.purpose == Purpose::Vote;
         let find = |name: &String| self.maps.find(&self.settings, menu.mode, Some(name));
         let maps: Vec<_> = menu.order.iter().filter_map(find).collect();
         let mut shown = Vec::new();
@@ -195,32 +177,19 @@ impl Contents<'_, '_> {
             if !map.author.is_empty() {
                 lines.push(format!("§7By: §f{}", map.author));
             }
-            if vote {
-                let votes = own.map_or(0, |game| {
-                    game.votes
-                        .values()
-                        .filter(|name| **name == map.name)
-                        .count()
-                });
-                lines.push(format!("§7Votes: §a{votes}"));
-            } else {
-                let games = self.matches.iter().filter(|game| {
-                    game.mode == menu.mode && game.map.name == map.name && game.open()
-                });
-                let (games, waiting) = games.fold((0, 0), |(games, waiting), game| {
-                    (games + 1, waiting + game.roster.len())
-                });
-                lines.push(format!("§7Open Games: §a{games}"));
-                lines.push(format!("§7Players Waiting: §a{waiting}"));
-            }
+            let games = self
+                .matches
+                .iter()
+                .filter(|game| game.mode == menu.mode && game.map.name == map.name && game.open());
+            let (games, waiting) = games.fold((0, 0), |(games, waiting), game| {
+                (games + 1, waiting + game.roster.len())
+            });
+            lines.push(format!("§7Open Games: §a{games}"));
+            lines.push(format!("§7Players Waiting: §a{waiting}"));
             let played = profile.and_then(|profile| profile.maps_played.get(&map.name));
             lines.push(format!("§7Times Played: §a{}", played.unwrap_or(&0)));
             lines.push(String::new());
-            lines.push(if vote {
-                "§eClick to vote!".into()
-            } else {
-                "§eClick to play!".into()
-            });
+            lines.push("§eClick to play!".into());
             lines.push("§eRight-click to toggle favorite!".into());
             let star = if favorite { "§6✯ " } else { "" };
             // Map names come from strangers. `Map::title` has no color codes.
@@ -244,17 +213,12 @@ impl Contents<'_, '_> {
         if maps.len() > (menu.page + 1) * MAP_SLOTS.len() {
             shown.push((NEXT_SLOT, Choice::Page(menu.page + 1), arrow("Next Page")));
         }
-        if vote {
-            let close = shop::button(ItemKind::Barrier, "Close", "red");
-            shown.push((LAST_SLOT, Choice::Close, close));
-        } else {
-            let icon = shop::button(ItemKind::Compass, "Random Map", "green");
-            shown.push((RANDOM_SLOT, Choice::Play, icon));
-            let icon = shop::button(ItemKind::Diamond, "Random Favorite", "green");
-            shown.push((FAVORITE_SLOT, Choice::AnyFavorite, icon));
-            let back = Choice::Open(Purpose::Guide);
-            shown.push((LAST_SLOT, back, shop::back_button()));
-        }
+        let icon = shop::button(ItemKind::Compass, "Random Map", "green");
+        shown.push((RANDOM_SLOT, Choice::Play, icon));
+        let icon = shop::button(ItemKind::Diamond, "Random Favorite", "green");
+        shown.push((FAVORITE_SLOT, Choice::AnyFavorite, icon));
+        let back = Choice::Open(Purpose::Guide);
+        shown.push((LAST_SLOT, back, shop::back_button()));
         shown
     }
 }
@@ -264,8 +228,8 @@ fn named(mut stack: ItemStack, name: &str, lore: &[String]) -> ItemStack {
     stack
 }
 
-/// The items that a player waits with.
-pub fn waiting_kit(entry: &mut PlayerQueryItem, game: &Match, maps: &Maps, settings: &Settings) {
+/// The item that a player waits with.
+pub fn waiting_kit(entry: &mut PlayerQueryItem) {
     let leave = items::tagged(ItemKind::RedBed, 1, LEAVE);
     let leave = named(
         leave,
@@ -273,11 +237,6 @@ pub fn waiting_kit(entry: &mut PlayerQueryItem, game: &Match, maps: &Maps, setti
         &["§7Right-click to leave.".into()],
     );
     entry.inventory.set_slot(LEAVE_SLOT, leave);
-    if !game.locked && maps.fitting(settings, game.mode).count() > 1 {
-        let vote = items::tagged(ItemKind::Paper, 1, VOTE);
-        let vote = named(vote, "§aMap Vote", &["§7Right-click to vote.".into()]);
-        entry.inventory.set_slot(VOTE_SLOT, vote);
-    }
 }
 
 /// Keeps what the open menus show up to date.
@@ -320,7 +279,6 @@ fn choose(
         let (kind, title) = match request.purpose {
             Purpose::Guide => (InventoryKind::Generic9x4, format!("Play Bed Wars {mode}")),
             Purpose::Select => (InventoryKind::Generic9x6, format!("Bed Wars {mode}: Maps")),
-            Purpose::Vote => (InventoryKind::Generic9x6, "Map Vote".to_owned()),
         };
         let mut inventory = Inventory::with_title(kind, title);
         inventory.readonly = true;
@@ -336,18 +294,14 @@ fn choose(
     }
 }
 
-/// What a player does with the items of the waiting area.
-#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
+/// Leaves the waiting area with the item for it.
 fn use_items(
     mut commands: Commands,
     server: Res<Server>,
     layers: Res<Layers>,
-    mut menus: EventWriter<ChooseMap>,
-    matches: Query<&Match, Without<Despawned>>,
     mut used: EventReader<InteractItemEvent>,
     mut clicked: EventReader<InteractBlockEvent>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
-    mut replies: EventWriter<Reply>,
 ) {
     // A click on a block reports both, so each player counts once.
     let clicked = clicked
@@ -367,24 +321,9 @@ fn use_items(
             continue;
         }
         let held = entry.inventory.slot(entry.held.slot());
-        match items::tag(held) {
-            Some(LEAVE) => {
-                let tick = server.current_tick();
-                player::return_to_lobby(&mut commands, player, &mut entry, layers.lobby, tick);
-            }
-            Some(VOTE) => {
-                let game = entry.player.match_id.and_then(|id| matches.get(id).ok());
-                let Some(game) = game.filter(|game| !game.locked && !game.decided) else {
-                    replies.send(Reply::to_player(player, "The map is already chosen."));
-                    continue;
-                };
-                menus.send(ChooseMap {
-                    player,
-                    mode: game.mode,
-                    purpose: Purpose::Vote,
-                });
-            }
-            _ => {}
+        if items::tag(held) == Some(LEAVE) {
+            let tick = server.current_tick();
+            player::return_to_lobby(&mut commands, player, &mut entry, layers.lobby, tick);
         }
     }
 }
@@ -399,17 +338,12 @@ struct Answers<'w> {
 }
 
 /// A click in a map menu.
-#[allow(clippy::type_complexity)] // A system asks for all that it uses.
 fn pick(
     mut commands: Commands,
     mut clicks: EventReader<ClickSlotEvent>,
     open_menus: Query<&OpenInventory, (With<Player>, Without<Despawned>)>,
     mut menus: Query<&mut MapMenu>,
-    mut set: ParamSet<(
-        Contents,
-        Query<&mut Profile>,
-        Query<&mut Match, Without<Despawned>>,
-    )>,
+    mut set: ParamSet<(Contents, Query<&mut Profile>)>,
     mut answers: Answers,
 ) {
     // Two clicks of one tick may both be on a menu that the first one closed.
@@ -445,11 +379,6 @@ fn pick(
                 menu.page = page;
                 continue;
             }
-            Choice::Map(name) if menu.purpose == Purpose::Vote => {
-                if let Some(text) = vote(&mut set, player, &name) {
-                    answers.replies.send(Reply::to_player(player, text));
-                }
-            }
             Choice::Map(name) => drop(answers.queue.send(join(Some(name)))),
             Choice::Play => drop(answers.queue.send(join(None))),
             Choice::AnyFavorite => {
@@ -482,37 +411,8 @@ fn pick(
     }
 }
 
-/// Notes a vote, and returns what to tell the player.
-#[allow(clippy::type_complexity)]
-fn vote(
-    set: &mut ParamSet<(
-        Contents,
-        Query<&mut Profile>,
-        Query<&mut Match, Without<Despawned>>,
-    )>,
-    player: Entity,
-    name: &str,
-) -> Option<String> {
-    let contents = set.p0();
-    let (_, voter, _) = contents.players.get(player).ok()?;
-    let id = voter.match_id.filter(|_| voter.life == Life::Waiting)?;
-    let mode = contents.matches.get(id).ok()?.mode;
-    let map = contents.maps.find(&contents.settings, mode, Some(name))?;
-    let mut matches = set.p2();
-    let mut game = matches.get_mut(id).ok()?;
-    if game.locked || game.decided {
-        return None;
-    }
-    game.votes.insert(player, map.name.clone());
-    Some(format!("You voted for {}.", map.title))
-}
-
-/// Puts the waiting items back where they were: they cannot be moved or thrown
-/// away.
+/// Puts the waiting item back where it was: it cannot be moved or thrown away.
 fn keep_items(
-    maps: Res<Maps>,
-    settings: Res<Settings>,
-    matches: Query<&Match, Without<Despawned>>,
     mut clicks: EventReader<ClickSlotEvent>,
     mut drops: EventReader<DropItemStackEvent>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
@@ -525,84 +425,10 @@ fn keep_items(
         let Ok(mut entry) = players.get_mut(player) else {
             continue;
         };
-        let game = entry.player.match_id.and_then(|id| matches.get(id).ok());
-        if let Some(game) = game.filter(|_| entry.player.life == Life::Waiting) {
+        if entry.player.life == Life::Waiting {
             items::clear(&mut entry);
-            waiting_kit(&mut entry, game, &maps, &settings);
+            waiting_kit(&mut entry);
         }
-    }
-}
-
-/// The map with the most votes. A tie goes to the current one.
-fn winner(game: &Match, maps: &Maps, settings: &Settings) -> Option<Arc<Map>> {
-    let mut votes: HashMap<&str, usize> = HashMap::new();
-    for (player, name) in &game.votes {
-        if game.roster.contains(player) {
-            *votes.entry(name).or_insert(0) += 1;
-        }
-    }
-    let most = *votes.values().max()?;
-    if votes.get(game.map.name.as_str()) == Some(&most) {
-        return None;
-    }
-    let mut fitting = maps.fitting(settings, game.mode);
-    fitting
-        .find(|map| votes.get(map.name.as_str()) == Some(&most))
-        .cloned()
-}
-
-/// Counts the votes shortly before the start, and moves the match to the map
-/// that won.
-#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
-fn decide(
-    mut commands: Commands,
-    server: Res<Server>,
-    maps: Res<Maps>,
-    settings: Res<Settings>,
-    dimensions: Res<DimensionTypeRegistry>,
-    biomes: Res<BiomeRegistry>,
-    mut matches: Query<(Entity, &mut Match), Without<Despawned>>,
-    mut players: Query<PlayerQuery, Without<Despawned>>,
-    mut created: EventWriter<MatchCreated>,
-    mut replies: EventWriter<Reply>,
-) {
-    let tick = server.current_tick();
-    for (_, mut game) in &mut matches {
-        let Phase::Countdown(timer) = game.phase else {
-            // A cancelled countdown opens the vote again.
-            if game.phase == Phase::Waiting && game.decided {
-                game.decided = false;
-            }
-            continue;
-        };
-        if game.decided || timer.left(tick) > DECIDE {
-            continue;
-        }
-        game.decided = true;
-        let Some(map) = winner(&game, &maps, &settings) else {
-            continue;
-        };
-        let id: MatchId = commands.spawn_empty().id();
-        let mut next = Match::new(game.mode, map);
-        next.phase = game.phase;
-        next.decided = true;
-        next.forced = game.forced;
-        next.roster = std::mem::take(&mut game.roster);
-        for &player in &next.roster {
-            if let Ok(mut entry) = players.get_mut(player) {
-                commands.entity(player).remove::<OpenInventory>();
-                player::enter_match(&mut entry, id, tick);
-                let text = format!("The vote is in: {}.", next.map.title);
-                replies.send(Reply::to_player(player, text));
-            }
-        }
-        game.phase = Phase::Closing(Timer::after(tick, matches::CLOSING_TICKS));
-        created.send(MatchCreated {
-            id,
-            mode: next.mode,
-        });
-        let layer = next.map.layer(&dimensions, &biomes, &server);
-        commands.entity(id).insert((next, layer));
     }
 }
 
@@ -629,15 +455,7 @@ pub(super) fn plugin(app: &mut App) {
                 // What is chosen is queued in the same tick.
                 .before(super::queue::QueueSystems),
         )
-        .add_systems(
-            Update,
-            (
-                decide
-                    .in_set(GameSet::Lifecycle)
-                    .before(matches::MatchSystems),
-                (keep_items, tidy, draw).in_set(GameSet::Present),
-            ),
-        );
+        .add_systems(Update, (keep_items, tidy, draw).in_set(GameSet::Present));
 }
 
 #[cfg(test)]

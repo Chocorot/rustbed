@@ -50,7 +50,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `party` | Parties: ranks, invites, and who shares a team (`Parties::teams`) |
 | `friends` | Friends and their requests, in `data/friends.json` |
 | `npc` | Lobby guides and shop keepers |
-| `map_menu` | Map chooser, map vote, leave item |
+| `map_menu` | Map chooser, leave item |
 | `hologram`, `leaderboard` | Floating text; the lobby boards |
 | `dragons` | Sudden death dragons and their boss bar |
 | `format` | Color codes, cleaning of names and text, clock and date |
@@ -238,9 +238,7 @@ positions from the map. `Lobby` is the same idea for the lobby.
 - `arena::MAX_VIEW` is the view distance limit that the adapters use.
 - New blocks and items also need an entry in the protocol tables (see
   [Add a Minecraft release](../README.md#add-a-minecraft-release)).
-- A match is made with its map. When a vote changes it, `map_menu` makes a new
-  match and moves the players with `player::enter_match`, so `MatchCreated` is
-  sent again, and `PlayerJoinedMatch` is not.
+- A match is made with its map and keeps it.
 
 ## Configuration
 

@@ -120,9 +120,8 @@ open the **Map Selector**.
   star and come first the next time the menu opens.
 - Below the maps are a random map, a random favorite, and arrows for more pages.
 
-In the waiting area, a paper item opens a vote with the same look. Five seconds before the start the most voted map wins; a tie keeps the
-current one. A match whose map was chosen has no vote. The vote and leave items
-cannot be moved or thrown away.
+A match keeps its map from the moment it is made. In the waiting area the bed item
+leaves; it cannot be moved or thrown away.
 
 ## The lobby
 

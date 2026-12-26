@@ -7,10 +7,8 @@ bed item leaves.
 
 Maps of a mode take turns. A lobby guide opens a menu to play on any map, to pick
 one in the Map Selector, or to rejoin the match you left. The selector shows how
-many wait on each map; right-click one to make it a favorite. In the waiting area the paper item opens a
-vote when there are several maps: five seconds before the start the most voted
-one wins, and everyone is moved to it. A tie keeps the map. A chosen map is not
-voted on. See [maps](maps.md) for the maps and how to make your own.
+many wait on each map; right-click one to make it a favorite.
+See [maps](maps.md) for the maps and how to make your own.
 
 Once the match has enough players, a 10-second countdown begins. Leaving before
 the start cancels it if too few remain. At the start the platform disappears and

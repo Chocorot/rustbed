@@ -3,7 +3,7 @@
 //! A match is one entity that holds its `Match` and its world, so the entity
 //! that a player's `EntityLayerId` names is the match the player is in.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use valence::inventory::OpenInventory;
@@ -89,12 +89,6 @@ pub struct Match {
     pub practice: bool,
     /// It changes no statistics and leaves no record.
     pub unranked: bool,
-    /// A player asked for this map, so no vote changes it.
-    pub locked: bool,
-    /// The votes for a map, by player.
-    pub votes: HashMap<Entity, String>,
-    /// The votes have been counted for this countdown.
-    pub decided: bool,
 }
 
 impl Match {
@@ -111,9 +105,6 @@ impl Match {
             forced: false,
             practice: false,
             unranked: false,
-            locked: false,
-            votes: HashMap::new(),
-            decided: false,
         }
     }
 

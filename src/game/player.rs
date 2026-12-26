@@ -17,12 +17,12 @@ use super::combat::{self, Cause, Hurt};
 use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::effects::Effects;
 use super::map_menu;
-use super::matches::{Maps, Match, MatchId};
+use super::matches::{Match, MatchId};
 use super::reconnect::{Departures, Leaver};
 use super::signals::{ItemPickedUp, PlayerDied, PlayerRespawned, RespawnCountdown};
 use super::timer::Timer;
 use super::{drops, items, physics, GameSet, Layers};
-use crate::config::{Currency, Gameplay, Settings};
+use crate::config::{Currency, Gameplay};
 use crate::map::Base;
 use crate::maps::Lobby;
 
@@ -377,6 +377,7 @@ fn settle(entry: &mut PlayerQueryItem, position: [f64; 3], gameplay: &Gameplay) 
 #[query_data(mutable)]
 struct JoiningClient {
     entity: Entity,
+    client: &'static mut Client,
     layer: &'static mut EntityLayerId,
     chunks: &'static mut VisibleChunkLayer,
     entities: &'static mut VisibleEntityLayers,
@@ -391,7 +392,6 @@ fn join(
     mut commands: Commands,
     layers: Res<Layers>,
     lobby: Res<Lobby>,
-    client: &'static mut Client,
     gameplay: Res<Gameplay>,
     mut clients: Query<JoiningClient, Added<Client>>,
 ) {
@@ -407,6 +407,7 @@ fn join(
             EntityAttribute::GenericAttackSpeed,
             gameplay.speeds.attack_speed,
         );
+        entry.client.set_brand(crate::config::SERVER_NAME);
         commands.entity(entry.entity).insert((
             Player::default(),
             valence::equipment::EquipmentInventorySync,
@@ -421,7 +422,6 @@ const FARTHEST: f64 = 3e7;
 /// Puts a client back that says it is impossibly far away.
 fn refuse_far(mut moves: EventReader<MovementEvent>, mut clients: Query<&mut Position>) {
     let far = |position: DVec3| position.abs().max_element() > FARTHEST;
-        entry.client.set_brand(crate::config::SERVER_NAME);
     for event in moves.read() {
         if far(event.position) && !far(event.old_position) {
             if let Ok(mut position) = clients.get_mut(event.client) {
@@ -559,8 +559,6 @@ fn arrive(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
     lobby: Res<Lobby>,
-    maps: Res<Maps>,
-    settings: Res<Settings>,
     matches: Query<&Match, Without<Despawned>>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
 ) {
@@ -578,7 +576,7 @@ fn arrive(
                 if let Ok(game) = matches.get(id) {
                     entry.player.life = Life::Waiting;
                     settle(&mut entry, game.map.waiting_spawn, &gameplay);
-                    map_menu::waiting_kit(&mut entry, game, &maps, &settings);
+                    map_menu::waiting_kit(&mut entry);
                 }
             }
             _ => {}

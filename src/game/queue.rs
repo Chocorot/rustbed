@@ -163,7 +163,7 @@ fn handle(
                 && request
                     .map
                     .as_ref()
-                    .is_none_or(|name| game.locked && game.map.name == *name)
+                    .is_none_or(|name| game.map.name == *name)
         };
         let whole = |game: &Match| group.iter().all(|player| game.roster.contains(player));
         let here = current.is_some_and(|id| {
@@ -211,8 +211,7 @@ fn handle(
                     continue;
                 };
                 let id = commands.spawn_empty().id();
-                let mut game = Match::new(request.mode, map);
-                game.locked = request.map.is_some();
+                let game = Match::new(request.mode, map);
                 fresh.push((id, game));
                 created.send(MatchCreated {
                     id,
