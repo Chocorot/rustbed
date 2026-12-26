@@ -335,9 +335,11 @@ fn a_1_20_1_client_never_gets_a_slot_its_window_lacks() {
     };
     batch.append_packet(&last).unwrap();
     let mut encoder = PacketEncoder::new();
-    session
-        .clientbound(batch.take(), &mut PacketDecoder::new(), &mut encoder)
-        .unwrap();
+    let mut order = crate::net::order::Order::default();
+    let batch = order.arrange(batch.take(), &mut PacketDecoder::new());
+    for sent in batch.unwrap() {
+        session.clientbound(sent, &mut encoder).unwrap();
+    }
     let sent = frames(encoder);
     let ids: Vec<_> = sent.iter().map(|(id, _)| *id).collect();
     let expected = [

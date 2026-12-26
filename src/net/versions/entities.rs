@@ -59,6 +59,10 @@ pub(super) fn own(table: &Table) -> i32 {
     }
 }
 
+/// Metadata for 1.8 that says nothing: flags of 0, then the end. That release
+/// throws an error over a list without a field.
+const OLD_METADATA: [u8; 3] = [0, 0, 127];
+
 /// Puts that number into a packet about one entity, which starts with its ID.
 pub(super) fn renumber(table: &Table, frame: &mut PacketFrame) -> Result<()> {
     if own(table) == 0 {
@@ -400,7 +404,7 @@ impl Entities {
             p.pitch.encode(&mut *out)?;
             if table.protocol == V1_8 {
                 0i16.encode(&mut *out)?; // Nothing in the hand yet.
-                127u8.encode(out)?;
+                OLD_METADATA.encode(out)?;
             } else if table.protocol < V1_15 {
                 255u8.encode(out)?; // The metadata follows in its own packet.
             }
@@ -604,7 +608,7 @@ fn spawn_mob(
         p.head_yaw.encode(&mut *out)?;
         p.velocity.encode(&mut *out)?;
         if protocol == V1_8 {
-            127u8.encode(out)?;
+            OLD_METADATA.encode(out)?;
         } else if protocol < V1_15 {
             255u8.encode(out)?; // The metadata follows in its own packet.
         }
