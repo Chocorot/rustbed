@@ -15,6 +15,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `src/game/` | One module for each feature, listed below |
 | `src/net*` | The network and the protocol translators |
 | `tools/release.sh` | Builds the downloads into `dist/` |
+| `.github/workflows/test.yml` | Runs the tests on GitHub, for pushes to `master` and pull requests |
 
 ## Modules
 
