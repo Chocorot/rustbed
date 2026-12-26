@@ -49,6 +49,7 @@ fn config(table: &Table) -> Result<Arc<Config>> {
 /// Sends the registries and returns the settings the client reported on the way.
 pub(super) async fn configure(
     table: &Table,
+    name: &str,
     reader: &mut (impl AsyncRead + Unpin),
     writer: &mut (impl AsyncWrite + Unpin),
     decoder: &mut PacketDecoder,
@@ -90,7 +91,7 @@ pub(super) async fn configure(
     // is there before the world.
     write(encoder, table.clientbound(Out::ConfigPayload)?, |out| {
         "minecraft:brand".encode(&mut *out)?;
-        crate::config::SERVER_NAME.encode(out)
+        name.encode(out)
     })?;
     let config = config(table)?;
     for (id, data) in if known { &config.known } else { &config.full } {

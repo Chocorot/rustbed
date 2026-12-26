@@ -1,4 +1,5 @@
 use super::{death_line, Guard};
+use crate::config::Texts;
 use crate::game::combat::Cause;
 use crate::game::support::*;
 
@@ -20,6 +21,7 @@ fn fast_and_repeated_messages_are_refused() {
 
 #[test]
 fn every_death_has_something_to_say() {
+    let texts = Texts::default();
     for cause in [
         Cause::Melee,
         Cause::Fall,
@@ -30,9 +32,9 @@ fn every_death_has_something_to_say() {
         Cause::Fire,
     ] {
         for pick in 0..12 {
-            let blamed = death_line(cause, "Vic", Some("Kit"), pick);
+            let blamed = death_line(&texts, cause, "Vic", Some("Kit"), pick);
             assert!(blamed.contains("Vic") && blamed.contains("Kit"), "{blamed}");
-            let alone = death_line(cause, "Vic", None, pick);
+            let alone = death_line(&texts, cause, "Vic", None, pick);
             assert!(!alone.contains('{'), "{alone}");
         }
     }

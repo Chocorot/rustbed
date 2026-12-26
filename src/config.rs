@@ -7,10 +7,12 @@ use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
 mod shop;
+mod texts;
 pub use shop::*;
+pub use texts::*;
 
-/// What the F3 screen calls the server.
-pub const SERVER_NAME: &str = "Rustbed";
+/// Mistakes in a file, by the key they are at.
+pub type Mistakes = Vec<(String, String)>;
 
 /// A day, the longest time that a setting in ticks may name.
 pub const MAX_TICKS: i64 = 20 * 60 * 60 * 24;

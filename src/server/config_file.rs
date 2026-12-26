@@ -7,9 +7,9 @@ use std::io;
 use serde::de::DeserializeOwned;
 use toml_edit::{ImDocument, Item};
 
-use super::folder::{DataDir, GAMEPLAY_NAME, SETTINGS_NAME, SHOP_NAME};
+use super::folder::{DataDir, GAMEPLAY_NAME, SETTINGS_NAME, SHOP_NAME, TEXTS_NAME};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Settings, Shop, ShopFile};
+use crate::config::{Gameplay, Mistakes, Settings, Shop, ShopFile, Texts};
 
 const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
 
@@ -18,6 +18,7 @@ pub struct Config {
     pub settings: Settings,
     pub gameplay: Gameplay,
     pub shop: Shop,
+    pub texts: Texts,
     /// Mistakes that the server can live with.
     pub warnings: Vec<String>,
 }
@@ -66,21 +67,30 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
     let shop = reading.file(dir, SHOP_NAME, |file, raw: ShopFile| {
         let (mut errors, mut warnings) = (Vec::new(), Vec::new());
         let shop = Shop::build(raw, &mut errors, &mut warnings);
-        for (key, message) in errors {
-            file.error(&key, message);
-        }
+        file.errors(errors);
         for (key, message) in warnings {
             file.warn(&key, &message);
         }
         shop
     });
-    match (settings, gameplay, shop) {
-        (Some(settings), Some(gameplay), Some(shop)) if reading.errors.is_empty() => Ok(Config {
-            settings,
-            gameplay,
-            shop,
-            warnings: reading.warnings,
-        }),
+    let texts = reading.file(dir, TEXTS_NAME, |file, raw: toml::Table| {
+        let mut errors = Vec::new();
+        let texts = Texts::build(&raw, &mut errors);
+        file.errors(errors);
+        texts
+    });
+    let warnings = std::mem::take(&mut reading.warnings);
+    let config = || {
+        Some(Config {
+            settings: settings?,
+            gameplay: gameplay?,
+            shop: shop?,
+            texts: texts?,
+            warnings,
+        })
+    };
+    match config() {
+        Some(config) if reading.errors.is_empty() => Ok(config),
         _ => Err(reading.errors),
     }
 }
@@ -144,6 +154,12 @@ impl File {
     fn error(&mut self, key: &str, message: impl std::fmt::Display) {
         let place = self.place(key);
         self.errors.push(format!("{place}: {key} {message}"));
+    }
+
+    fn errors(&mut self, mistakes: Mistakes) {
+        for (key, message) in mistakes {
+            self.error(&key, message);
+        }
     }
 
     fn warn(&mut self, key: &str, message: &str) {

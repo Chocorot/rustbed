@@ -16,7 +16,7 @@ use super::gate::{Ban, Closing, Gate};
 use super::save::{self, Saver};
 use super::stop::{self, Shutdown, StopRequest};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Settings, Store};
+use crate::config::{Gameplay, Say, Settings, Store, Texts};
 use crate::game::commands::{
     Args, CommandAppExt, CommandInvoked, CommandSpec, ConsoleCommand, Permission, Reply, Sender,
 };
@@ -347,6 +347,7 @@ struct Configuration<'w> {
     settings: ResMut<'w, Settings>,
     gameplay: ResMut<'w, Gameplay>,
     store: ResMut<'w, Store>,
+    texts: ResMut<'w, Texts>,
 }
 
 impl Configuration<'_> {
@@ -374,6 +375,8 @@ impl Configuration<'_> {
         *self.settings = settings;
         *self.gameplay = config.gameplay;
         self.store.0 = Arc::new(config.shop);
+        self.gate.rename(config.texts.say(Say::Name, &[]));
+        *self.texts = config.texts;
         Ok(notes)
     }
 
@@ -444,7 +447,9 @@ fn configure(
                     }
                     reloaded.send(Reloaded);
                     notes.into_iter().for_each(&mut reply);
-                    reply("Reloaded config.toml, gameplay.toml and shop.toml.".to_owned());
+                    reply(
+                        "Reloaded config.toml, gameplay.toml, shop.toml and texts.toml.".to_owned(),
+                    );
                 }
                 Err(errors) => {
                     errors

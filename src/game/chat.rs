@@ -17,7 +17,7 @@ use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::signals::*;
 use super::stats::Profile;
-use crate::config::TimelineStep;
+use crate::config::{Say, Texts, TimelineStep, Values};
 
 /// The longest message.
 const LENGTH: usize = 100;
@@ -41,12 +41,12 @@ struct Guard {
 
 impl Guard {
     /// Whether a message may go out now.
-    fn allow(&mut self, text: &str, tick: i64) -> Result<(), &'static str> {
+    fn allow(&mut self, text: &str, tick: i64) -> Result<(), Say> {
         if text == self.last && tick - self.last_at < REPEAT {
-            return Err("§cYou already said that.");
+            return Err(Say::ChatSaidAlready);
         }
         if self.used_until.max(tick) - tick > (BURST - 1) * PACE {
-            return Err("§cYou are sending messages too quickly.");
+            return Err(Say::ChatTooQuick);
         }
         self.used_until = self.used_until.max(tick) + PACE;
         self.last = text.to_owned();
@@ -62,9 +62,13 @@ struct Audience<'w, 's> {
 }
 
 impl Audience<'_, '_> {
-    fn one(&mut self, player: Entity, text: impl Into<String>) {
+    /// An empty text is one that the host does not want.
+    fn one(&mut self, player: Entity, text: &str) {
+        if text.is_empty() {
+            return;
+        }
         if let Ok(mut client) = self.clients.get_mut(player) {
-            client.send_chat_message(text.into());
+            client.send_chat_message(text.to_owned());
         }
     }
 
@@ -72,6 +76,9 @@ impl Audience<'_, '_> {
         let Ok(game) = self.matches.get(id) else {
             return;
         };
+        if text.is_empty() {
+            return;
+        }
         for &player in &game.roster {
             if let Ok(mut client) = self.clients.get_mut(player) {
                 client.send_chat_message(text.to_owned());
@@ -83,6 +90,7 @@ impl Audience<'_, '_> {
 /// Names as chat writes them.
 #[derive(bevy_ecs::system::SystemParam)]
 struct Names<'w, 's> {
+    texts: Res<'w, Texts>,
     people: Query<'w, 's, (&'static Username, &'static Player, Option<&'static Profile>)>,
     matches: Query<'w, 's, &'static Match>,
 }
@@ -111,7 +119,7 @@ impl Names<'_, '_> {
         let Ok((name, state, profile)) = self.people.get(player) else {
             return String::new();
         };
-        let prefix = profile.map_or_else(String::new, Profile::prefix);
+        let prefix = profile.map_or_else(String::new, |profile| profile.prefix(&self.texts));
         let name = format::clean(&name.0, 16);
         let team = state.match_id.and_then(|id| {
             let game = self.matches.get(id).ok()?;
@@ -119,11 +127,18 @@ impl Names<'_, '_> {
         });
         match team {
             Some(color) => {
-                let code = format::code(color);
-                let tag = color.name().to_uppercase();
-                format!("{prefix}§{code}[{tag}] {name}")
+                let values: Values = &[
+                    ("prefix", &prefix),
+                    ("color", &format::color(color)),
+                    ("team", &color.name().to_uppercase()),
+                    ("player", &name),
+                ];
+                self.texts.say(Say::NameChatTeam, values)
             }
-            None => format!("{prefix}§7{name}"),
+            None => {
+                let values: Values = &[("prefix", &prefix), ("player", &name)];
+                self.texts.say(Say::NameLobby, values)
+            }
         }
     }
 }
@@ -155,30 +170,33 @@ fn route(
     shout: bool,
     matches: &Query<&Match>,
     players: &Query<(Entity, &Player), Without<Despawned>>,
-) -> (Vec<Entity>, &'static str) {
+) -> (Vec<Entity>, Option<Say>) {
     let Some(game) = player.match_id.and_then(|id| matches.get(id).ok()) else {
         let lobby = players.iter().filter(|(_, p)| p.match_id.is_none());
-        return (lobby.map(|(entity, _)| entity).collect(), "");
+        return (lobby.map(|(entity, _)| entity).collect(), None);
     };
     let members = || players.iter_many(&game.roster);
     if !matches!(game.phase, Phase::Playing { .. }) {
-        return (game.roster.clone(), "");
+        return (game.roster.clone(), None);
     }
     if player.life == Life::Eliminated {
         let watching = members().filter(|(_, p)| p.life == Life::Eliminated);
         return (
             watching.map(|(entity, _)| entity).collect(),
-            "§7[SPECTATOR] ",
+            Some(Say::ChatTagSpectator),
         );
     }
     if game.mode.team_size() == 1 {
-        return (game.roster.clone(), "");
+        return (game.roster.clone(), None);
     }
     if shout {
-        return (game.roster.clone(), "§6[SHOUT] ");
+        return (game.roster.clone(), Some(Say::ChatTagShout));
     }
     let team = members().filter(|(entity, p)| *entity == speaker || p.team == player.team);
-    (team.map(|(entity, _)| entity).collect(), "§a[TEAM] ")
+    (
+        team.map(|(entity, _)| entity).collect(),
+        Some(Say::ChatTagTeam),
+    )
 }
 
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
@@ -194,6 +212,7 @@ fn talk(
     mut clients: Query<&mut Client, Without<Despawned>>,
 ) {
     let tick = server.current_tick();
+    let texts = &names.texts;
     let said = typed
         .read()
         .map(|event| (event.client, event.message.to_string(), Channel::Near));
@@ -225,6 +244,9 @@ fn talk(
             continue;
         }
         let mut tell = |player: Entity, line: String| {
+            if line.is_empty() {
+                return;
+            }
             if let Ok(mut client) = clients.get_mut(player) {
                 client.send_chat_message(line);
             }
@@ -236,12 +258,15 @@ fn talk(
                     .is_ok_and(|g| g.playing() && g.mode.team_size() > 1)
             });
             if !team_match {
-                tell(speaker, "§cShouting is for players in a team match.".into());
+                tell(speaker, texts.say(Say::ChatShoutOnlyTeams, &[]));
                 continue;
             }
             if tick < guard.shout_from {
                 let wait = (guard.shout_from - tick + 19) / 20;
-                tell(speaker, format!("§cWait {wait}s before you shout again."));
+                tell(
+                    speaker,
+                    texts.say(Say::ChatShoutWait, &[("seconds", &wait)]),
+                );
                 continue;
             }
         }
@@ -272,7 +297,7 @@ fn talk(
             }
         }
         if let Err(why) = guard.allow(&text, tick) {
-            tell(speaker, why.into());
+            tell(speaker, texts.say(why, &[]));
             continue;
         }
         if shout {
@@ -280,11 +305,13 @@ fn talk(
         }
         if let Some(partner) = partner {
             // Not for the log either.
-            tell(speaker, format!("§dTo {}§7: §f{text}", names.full(partner)));
-            tell(
-                partner,
-                format!("§dFrom {}§7: §f{text}", names.full(speaker)),
-            );
+            for (to, say, about) in [
+                (speaker, Say::ChatPrivateTo, partner),
+                (partner, Say::ChatPrivateFrom, speaker),
+            ] {
+                let values: Values = &[("name", &names.full(about)), ("message", &text)];
+                tell(to, texts.say(say, values));
+            }
             guard.partner = Some(partner);
             if let Ok(mut guard) = guards.get_mut(partner) {
                 guard.partner = Some(speaker);
@@ -293,14 +320,21 @@ fn talk(
         }
         if let Some(party) = party.filter(|_| channel == Channel::Party) {
             // Not for the log: it is between them.
-            let line = format!("§9Party §8> {}§7: §f{text}", names.full(speaker));
+            let values: Values = &[("name", &names.full(speaker)), ("message", &text)];
+            let line = texts.say(Say::ChatParty, values);
             for player in party.online() {
                 tell(player, line.clone());
             }
             continue;
         }
         let (to, tag) = route(speaker, player, shout, &matches, &players);
-        let line = format!("{tag}{}§7: §f{text}", names.full(speaker));
+        let tag = tag.map_or_else(String::new, |tag| texts.say(tag, &[]));
+        let values: Values = &[
+            ("tag", &tag),
+            ("name", &names.full(speaker)),
+            ("message", &text),
+        ];
+        let line = texts.say(Say::ChatLine, values);
         tracing::info!(target: "chat", "{}", format::clean(&line, 200));
         for player in to {
             tell(player, line.clone());
@@ -310,6 +344,7 @@ fn talk(
 
 /// Lines about who comes and goes.
 fn comings(
+    texts: Res<Texts>,
     joined: Query<(Entity, &Username), Added<Player>>,
     quit: Query<(Entity, &Username, &Player), Added<Despawned>>,
     players: Query<(Entity, &Player), Without<Despawned>>,
@@ -317,16 +352,18 @@ fn comings(
 ) {
     let lobby = || players.iter().filter(|(_, p)| p.match_id.is_none());
     for (newcomer, name) in &joined {
-        let text = format!("§7{} §ejoined the lobby.", format::clean(&name.0, 16));
+        let name = format::clean(&name.0, 16);
+        let text = texts.say(Say::MsgJoinedLobby, &[("player", &name)]);
         for (other, _) in lobby().filter(|(other, _)| *other != newcomer) {
-            audience.one(other, text.clone());
+            audience.one(other, &text);
         }
     }
     for (_, name, player) in &quit {
         if player.match_id.is_none() {
-            let text = format!("§7{} §eleft the server.", format::clean(&name.0, 16));
+            let name = format::clean(&name.0, 16);
+            let text = texts.say(Say::MsgLeftServer, &[("player", &name)]);
             for (other, _) in lobby() {
-                audience.one(other, text.clone());
+                audience.one(other, &text);
             }
         }
     }
@@ -334,7 +371,7 @@ fn comings(
 
 /// Answers to commands, for players and the console.
 fn replies(mut replies: EventReader<Reply>, mut audience: Audience) {
-    for reply in replies.read() {
+    for reply in replies.read().filter(|reply| !reply.text.is_empty()) {
         match reply.to {
             Sender::Player(player) => {
                 let mut text = Text::text(reply.text.clone());
@@ -371,135 +408,67 @@ fn queue(
     mut audience: Audience,
     names: Names,
 ) {
+    let texts = &names.texts;
     let name = |player| {
         everyone
             .get(player)
             .map_or_else(|_| "Someone".into(), |n| format::clean(&n.0, 16))
     };
     for event in events.joined.read() {
-        let text = format!(
-            "§7{} §ehas joined (§b{}§e/§b{}§e)!",
-            name(event.player),
-            event.count,
-            event.capacity
-        );
-        audience.all(event.id, &text);
+        let values: Values = &[
+            ("player", &name(event.player)),
+            ("players", &event.count),
+            ("capacity", &event.capacity),
+        ];
+        audience.all(event.id, &texts.say(Say::MsgJoinedMatch, values));
     }
     for event in events.left.read() {
         let playing = audience.matches.get(event.id).is_ok_and(Match::playing);
-        let what = if playing && gone.contains(event.player) {
-            "disconnected."
+        let (say, who) = if playing && gone.contains(event.player) {
+            (Say::MsgDisconnected, names.colored(event.player))
         } else if playing {
-            "left the match."
+            (Say::MsgLeftMatch, names.colored(event.player))
         } else {
-            "has quit!"
+            (Say::MsgLeftQueue, name(event.player))
         };
-        let who = if playing {
-            names.colored(event.player)
-        } else {
-            format!("§7{}", name(event.player))
-        };
-        audience.all(event.id, &format!("{who} §e{what}"));
+        audience.all(event.id, &texts.say(say, &[("player", &who)]));
     }
     for event in events.rejoined.read() {
         let who = names.colored(event.player);
-        audience.all(event.id, &format!("{who} §eis back."));
+        audience.all(event.id, &texts.say(Say::MsgRejoined, &[("player", &who)]));
     }
     for event in events.cancelled.read() {
-        audience.all(event.id, "§cNot enough players. The start is cancelled.");
+        audience.all(event.id, &texts.say(Say::MsgStartCancelled, &[]));
     }
     for event in events.started.read() {
-        let text = format!("§eThe game starts in §c{} §eseconds!", event.seconds);
+        let text = texts.say(Say::MsgStarting, &[("seconds", &event.seconds)]);
         audience.all(event.id, &text);
-    }
-}
-
-/// Ways to die: alone, and with someone to blame. `{v}` died, `{k}` did it.
-fn death_lines(cause: Cause, by: bool) -> &'static [&'static str] {
-    match (cause, by) {
-        (Cause::Melee, _) => &[
-            "{v} §7was slain by {k}§7.",
-            "{v} §7lost a duel with {k}§7.",
-            "{v} §7was outplayed by {k}§7.",
-            "{v} §7ran into {k}§7's sword.",
-            "{v} §7was sent home by {k}§7.",
-            "{v} §7could not out-click {k}§7.",
-        ],
-        (Cause::Void, true) => &[
-            "{v} §7was knocked into the void by {k}§7.",
-            "{v} §7was shown the edge by {k}§7.",
-            "{v} §7was bridged off by {k}§7.",
-            "{v} §7took {k}§7's advice to jump.",
-            "{v} §7learned to fly, thanks to {k}§7.",
-        ],
-        (Cause::Void, false) => &[
-            "{v} §7fell into the void.",
-            "{v} §7missed a block.",
-            "{v} §7walked off the edge.",
-            "{v} §7went looking for the bottom.",
-            "{v} §7forgot to hold sneak.",
-        ],
-        (Cause::Fall, true) => &[
-            "{v} §7was knocked off a high place by {k}§7.",
-            "{v} §7hit the ground thanks to {k}§7.",
-            "{v} §7could not land after meeting {k}§7.",
-        ],
-        (Cause::Fall, false) => &[
-            "{v} §7hit the ground too hard.",
-            "{v} §7misjudged the height.",
-            "{v} §7forgot the water bucket.",
-        ],
-        (Cause::Projectile, true) => &[
-            "{v} §7was shot by {k}§7.",
-            "{v} §7stood still for {k}§7's aim.",
-            "{v} §7was picked off by {k}§7.",
-            "{v} §7caught {k}§7's arrow.",
-        ],
-        (Cause::Projectile, false) => &["{v} §7was shot down.", "{v} §7met a stray arrow."],
-        (Cause::Mob, true) => &[
-            "{v} §7was hunted down by {k}§7's pet.",
-            "{v} §7lost to {k}§7's little helper.",
-        ],
-        (Cause::Mob, false) => &["{v} §7was mauled.", "{v} §7made a fine snack."],
-        (Cause::Explosion, true) => &[
-            "{v} §7was blown up by {k}§7.",
-            "{v} §7opened {k}§7's present.",
-            "{v} §7was launched by {k}§7's fireball.",
-        ],
-        (Cause::Explosion, false) => &["{v} §7blew up.", "{v} §7stood too close to the TNT."],
-        (Cause::Fire, true) => &[
-            "{v} §7was burnt up by {k}§7.",
-            "{v} §7could not take {k}§7's heat.",
-        ],
-        (Cause::Operator, _) => &[
-            "{v} §7was struck down.",
-            "{v} §7angered the gods.",
-            "{v} §7is no longer needed.",
-        ],
-        (Cause::Fire, false) => &["{v} §7burned to a crisp.", "{v} §7played with fire."],
     }
 }
 
 /// The line about a death. `pick` chooses among the ways of saying it.
-fn death_line(cause: Cause, victim: &str, killer: Option<&str>, pick: usize) -> String {
-    let lines = death_lines(cause, killer.is_some());
-    // Only the lines for a blame can name one.
-    let line = match killer {
-        None if cause == Cause::Melee => "{v} §7died.",
-        _ => lines[pick % lines.len()],
+fn death_line(
+    texts: &Texts,
+    cause: Cause,
+    victim: &str,
+    killer: Option<&str>,
+    pick: usize,
+) -> String {
+    let (blamed, alone) = match cause {
+        Cause::Melee => (Say::DeathMeleeBy, Say::DeathMelee),
+        Cause::Void => (Say::DeathVoidBy, Say::DeathVoid),
+        Cause::Fall => (Say::DeathFallBy, Say::DeathFall),
+        Cause::Projectile => (Say::DeathShotBy, Say::DeathShot),
+        Cause::Mob => (Say::DeathMobBy, Say::DeathMob),
+        Cause::Explosion => (Say::DeathExplosionBy, Say::DeathExplosion),
+        Cause::Fire => (Say::DeathFireBy, Say::DeathFire),
+        Cause::Operator => (Say::DeathSmite, Say::DeathSmite),
     };
-    line.replace("{v}", victim)
-        .replace("{k}", killer.unwrap_or_default())
+    match killer {
+        Some(killer) => texts.pick(blamed, pick, &[("player", &victim), ("killer", &killer)]),
+        None => texts.pick(alone, pick, &[("player", &victim)]),
+    }
 }
-
-const BED_LINES: [&str; 6] = [
-    "was destroyed by",
-    "was smashed by",
-    "was torn apart by",
-    "was turned into firewood by",
-    "was put to sleep by",
-    "was mistaken for kindling by",
-];
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Fighting<'w, 's> {
@@ -520,19 +489,20 @@ fn match_events(
     mut audience: Audience,
 ) {
     let tick = server.current_tick();
+    let texts = &names.texts;
     for (index, event) in events.died.read().enumerate() {
         let victim = names.colored(event.victim);
         let dragon = struck.get(event.victim).is_ok_and(|s| tick - s.0 <= 40);
         let killer = event.killer.filter(|k| *k != event.victim);
         let killer = killer.map(|killer| names.colored(killer));
+        let pick = tick as usize + index + event.victim.index() as usize;
         let mut line = if dragon && killer.is_none() {
-            format!("{victim} §7was roasted by a dragon.")
+            texts.pick(Say::DeathDragon, pick, &[("player", &victim)])
         } else {
-            let pick = tick as usize + index + event.victim.index() as usize;
-            death_line(event.cause, &victim, killer.as_deref(), pick)
+            death_line(texts, event.cause, &victim, killer.as_deref(), pick)
         };
-        if event.final_kill {
-            line.push_str(" §b§lFINAL KILL!");
+        if event.final_kill && !line.is_empty() {
+            line.push_str(&texts.say(Say::DeathFinalKill, &[]));
         }
         audience.all(event.id, &line);
     }
@@ -541,69 +511,75 @@ fn match_events(
             continue;
         };
         let color = game.base(event.team).color;
-        let pick = (tick as usize + event.team) % BED_LINES.len();
-        let line = format!(
-            "\n§f§lBED DESTRUCTION > §r{} §7Bed {} {}§7!\n",
-            format::team(color),
-            BED_LINES[pick],
-            names.colored(event.breaker)
-        );
-        audience.all(event.id, &line);
+        let values: Values = &[
+            ("team", &format::team(color)),
+            (
+                "how",
+                &texts.pick(Say::MsgBedWays, tick as usize + event.team, &[]),
+            ),
+            ("player", &names.colored(event.breaker)),
+        ];
+        audience.all(event.id, &texts.say(Say::MsgBedDestroyed, values));
     }
     for event in events.out.read() {
         let Ok(game) = audience.matches.get(event.id) else {
             continue;
         };
-        let line = format!(
-            "\n§f§lTEAM ELIMINATED > §r{} Team §7has been eliminated!\n",
-            format::team(game.base(event.team).color)
-        );
+        let team = format::team(game.base(event.team).color);
+        let line = texts.say(Say::MsgTeamEliminated, &[("team", &team)]);
         audience.all(event.id, &line);
     }
     for event in events.reached.read() {
-        let text = match event.step {
-            TimelineStep::DiamondTwo => "§bDiamond §egenerators have been upgraded to Tier §cII",
-            TimelineStep::DiamondThree => "§bDiamond §egenerators have been upgraded to Tier §cIII",
-            TimelineStep::EmeraldTwo => "§2Emerald §egenerators have been upgraded to Tier §cII",
-            TimelineStep::EmeraldThree => "§2Emerald §egenerators have been upgraded to Tier §cIII",
-            TimelineStep::BedsGone => "§c§lAll beds have been destroyed!",
-            TimelineStep::SuddenDeath => "§c§lSUDDEN DEATH! §r§cThe dragons attack.",
-            TimelineStep::TimeUp => "§c§lThe time is up.",
+        let say = match event.step {
+            TimelineStep::DiamondTwo => Say::MsgDiamondTwo,
+            TimelineStep::DiamondThree => Say::MsgDiamondThree,
+            TimelineStep::EmeraldTwo => Say::MsgEmeraldTwo,
+            TimelineStep::EmeraldThree => Say::MsgEmeraldThree,
+            TimelineStep::BedsGone => Say::MsgBedsGone,
+            TimelineStep::SuddenDeath => Say::MsgSuddenDeath,
+            TimelineStep::TimeUp => Say::MsgTimeUp,
         };
-        audience.all(event.id, text);
+        audience.all(event.id, &texts.say(say, &[]));
     }
     for event in events.ended.read() {
-        let text = match (event.reason, event.winner) {
-            (EndReason::TimeUp, _) => "Draw. Time expired.".to_owned(),
-            (_, None) => "Draw. All teams were eliminated.".to_owned(),
+        let result = match (event.reason, event.winner) {
+            (EndReason::TimeUp, _) => texts.say(Say::ResultTimeUp, &[]),
+            (_, None) => texts.say(Say::ResultAllOut, &[]),
             (_, Some(team)) => {
                 let Ok(game) = audience.matches.get(event.id) else {
                     continue;
                 };
-                format!("Team {} wins!", game.base(team).name())
+                texts.say(Say::ResultWon, &[("team", &game.base(team).name())])
             }
         };
-        let mut lines = vec![
-            "§a▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬".to_owned(),
-            format!("§f§l{text}"),
-        ];
-        if let Ok(log) = logs.get(event.id) {
-            for ((tally, kills), place) in log.top_killers(3).into_iter().zip(["1st", "2nd", "3rd"])
-            {
+        let best = logs.get(event.id).map(|log| log.top_killers(3));
+        let best = best.unwrap_or_default().into_iter();
+        let killers = best
+            .zip(["1st", "2nd", "3rd"])
+            .map(|((tally, kills), place)| {
                 let name = format::clean(&tally.name, 16);
-                lines.push(format!("§e{place} Killer §7- {name} §7- §a{kills}"));
+                let values: Values = &[("place", &place), ("player", &name), ("kills", &kills)];
+                texts.say(Say::ResultKiller, values)
+            });
+        let killers: Vec<_> = killers.collect();
+        let mut lines = Vec::new();
+        for line in texts.templates(Say::ResultLines) {
+            if line.uses(&["killers"]) {
+                lines.extend_from_slice(&killers);
+            } else {
+                lines.push(Texts::fill(line, &[("result", &result)]));
             }
         }
-        lines.push("§a▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬".to_owned());
+        // One text, whose empty lines are kept.
+        let text = lines.join("\n");
         for &(player, _) in &event.players {
-            for line in &lines {
-                audience.one(player, line.clone());
-            }
+            audience.one(player, &text);
         }
     }
 }
 
 fn shopping(
+    texts: Res<Texts>,
     mut bought: EventReader<Purchased>,
     mut upgraded: EventReader<UpgradeBought>,
     mut refused: EventReader<PurchaseRefused>,
@@ -611,19 +587,22 @@ fn shopping(
 ) {
     for event in refused.read() {
         let text = match &event.refusal {
-            Refusal::Unknown => "§cThere is no such item.".to_owned(),
-            Refusal::TooFar => "§cMove closer to a shopkeeper.".to_owned(),
-            Refusal::CannotAfford(why) => why.clone(),
-            Refusal::AlreadyOwned => "§cYour team already has that upgrade.".to_owned(),
-            Refusal::NoRoom => "§cMake room in your inventory first.".to_owned(),
+            Refusal::Unknown => texts.say(Say::MsgNoSuchItem, &[]),
+            Refusal::TooFar => texts.say(Say::MsgTooFar, &[]),
+            Refusal::CannotAfford(currency, short) => {
+                let values: Values = &[("currency", currency), ("amount", short)];
+                texts.say(Say::MsgCannotAfford, values)
+            }
+            Refusal::AlreadyOwned => texts.say(Say::MsgAlreadyOwned, &[]),
+            Refusal::NoRoom => texts.say(Say::MsgNoRoom, &[]),
         };
-        audience.one(event.player, text);
+        audience.one(event.player, &text);
     }
-    for event in bought.read() {
-        audience.one(event.player, format!("§aYou purchased §6{}", event.name));
-    }
-    for event in upgraded.read() {
-        audience.one(event.player, format!("§aYou purchased §6{}", event.name));
+    let bought = bought.read().map(|event| (event.player, &event.name));
+    let upgraded = upgraded.read().map(|event| (event.player, &event.name));
+    for (player, name) in bought.chain(upgraded) {
+        let text = texts.say(Say::MsgPurchased, &[("item", name)]);
+        audience.one(player, &text);
     }
 }
 

@@ -1,0 +1,367 @@
+# What players read. The `reload` command reads this again. A line left out takes
+# its default.
+#
+# Colors start with "&": &a green, &b aqua, &c red, &e yellow, &6 gold, &7 gray,
+# &f white, &l bold, &r plain; "&&" is a plain &. Values stand in braces, such
+# as {player}; the comment above a text names its values. An empty text, "", is
+# not shown at all.
+
+# What the F3 screen calls the server.
+name = "Rustbed"
+
+# The lines at the right of the screen, 15 at most and 40 letters long, colors
+# included.
+[sidebar]
+title = "&e&lBED WARS"
+# {date} {server} {player} {level} {xp} {xp_needed} {wins} {streak} {kills}
+# {final_kills} {beds} {online}
+lobby = [
+    "&7{date}  &8{server}",
+    "",
+    "Level: &7{level}✫",
+    "Progress: &b{xp}&7/&a{xp_needed}",
+    "",
+    "Wins: &a{wins}",
+    "Win Streak: &a{streak}",
+    "Kills: &a{kills}",
+    "Final Kills: &a{final_kills}",
+    "Beds Broken: &a{beds}",
+    "",
+    "Online: &a{online}",
+    "",
+    "&erustbed",
+]
+# {date} {server} {player} {map} {mode} {players} {capacity}, and {status}: one
+# of the two texts below it.
+waiting = [
+    "&7{date}  &8{server}",
+    "",
+    "Map: &a{map}",
+    "Players: &a{players}/{capacity}",
+    "",
+    "{status}",
+    "",
+    "Mode: &a{mode}",
+    "",
+    "&erustbed",
+]
+status_waiting = "Waiting..."
+# {seconds}
+status_starting = "Starting in &a{seconds}s"
+# {date} {server} {player} {map} {mode} {kills} {final_kills} {beds}
+# {event} {time}: what comes next and when. A line with either is left out when
+#   nothing comes, and so is an empty line after it.
+# {teams}: a line for each team, as `team` below says.
+# {footer}: `footer`, or `spectating` for those who are out.
+match = [
+    "&7{date}  &8{server}",
+    "",
+    "{event} in &a{time}",
+    "",
+    "{teams}",
+    "",
+    "Kills: &a{kills}",
+    "Final Kills: &a{final_kills}",
+    "Beds Broken: &a{beds}",
+    "",
+    "{footer}",
+]
+# The same with more than four teams, which leave less room.
+match_many = [
+    "&7{date}  &8{server}",
+    "",
+    "{event} in &a{time}",
+    "",
+    "{teams}",
+    "",
+    "K: &a{kills} &rFinal: &a{final_kills} &rBeds: &a{beds}",
+    "&erustbed",
+]
+footer = "&erustbed"
+spectating = "&7Spectating"
+# {color} {letter} {team}, {state}: one of the three below it, {you}
+team = "{color}{letter} &r{team}: {state}{you}"
+team_bed = "&a✔"
+# {players}
+team_alive = "&a{players}"
+team_out = "&c✘"
+you = " &7YOU"
+# {date} {server} {player} {map} {mode} {kills} {final_kills} {beds}, and
+# {winner}: one of the two texts below it.
+results = [
+    "&7{date}  &8{server}",
+    "",
+    "&6&lGAME OVER",
+    "{winner}",
+    "",
+    "Kills: &a{kills}",
+    "Final Kills: &a{final_kills}",
+    "Beds Broken: &a{beds}",
+    "",
+    "&erustbed",
+]
+# {team}
+winner = "Winner: {team}"
+draw = "&eDraw"
+
+# The names of what comes next.
+[timeline]
+diamond_two = "Diamond II"
+diamond_three = "Diamond III"
+emerald_two = "Emerald II"
+emerald_three = "Emerald III"
+beds_gone = "Bed gone"
+sudden_death = "Sudden Death"
+time_up = "Game End"
+
+# Above and below the list of players. A list has a line for each text.
+[tab]
+# {online} {player}
+lobby_header = ["&e&lRUSTBED", "&7Bed Wars"]
+lobby_footer = "&7Players online: &a{online}"
+# {online} {player} {mode} {map} {players}
+match_header = "&e&lBED WARS &r&7{mode} on &a{map}"
+waiting_footer = "&7Players: &a{players}"
+# {online} {player} {mode} {map} {players} {kills} {final_kills} {beds}
+match_footer = "&7Kills: &a{kills} &7Final kills: &a{final_kills} &7Beds: &a{beds}"
+
+# How players are called.
+[names]
+# {level} {title}: before a name in the lobby and in chat.
+prefix = "&7[{level}✫] {title}"
+# {prefix} {player}
+lobby = "{prefix}&7{player}"
+# {prefix} {color} {team} {player}: in chat during a match.
+chat_team = "{prefix}{color}[{team}] {player}"
+# {color} {letter} {title} {player}: in the list of players during a match.
+tab_team = "{color}&l{letter} &r{title}{color}{player}"
+
+# The big words in the middle of the screen: the first, and the smaller one
+# under it.
+[titles]
+# {seconds}
+countdown = ["&e&l{seconds}", ""]
+# {seconds}: the last three.
+countdown_end = ["&c&l{seconds}", ""]
+# {team}
+start = ["&e&lBED WARS", "&7You are on the {team} &7team"]
+victory = ["&6&lVICTORY!", "&7Your team won"]
+defeat = ["&c&lGAME OVER!", "&7Your team was defeated"]
+draw = ["&e&lDRAW!", "&7Nobody won"]
+beds_gone = ["&c&lBEDS DESTROYED!", "&7Nobody respawns any more"]
+sudden_death = ["&c&lSUDDEN DEATH!", "&7The dragons are here"]
+# {seconds}
+died = ["&c&lYOU DIED!", "&eYou will respawn in &c{seconds} &eseconds!"]
+respawned = ["&a&lRESPAWNED!", ""]
+died_for_good = ["&c&lYOU DIED!", "&7You are now spectating"]
+# For whoever did it.
+final_kill = [" ", "&b&lFINAL KILL!"]
+bed_destroyed = ["&c&lBED DESTROYED!", "&fYou will no longer respawn!"]
+team_eliminated = ["&c&lTEAM ELIMINATED!", ""]
+# {trap}
+trap = ["&c&lTRAP TRIGGERED!", "&fSet off: {trap}"]
+
+# The line above the hotbar.
+[hotbar]
+# {player} {health}
+target = "&7{player} is on &c{health} HP"
+# {player} {distance}: with a player tracker in the hand.
+tracking = "&fTracking: &a{player} &f- {distance}m"
+# {distance}
+tracked_team = "Tracked player: {distance} blocks away"
+tracked_nobody = "Nobody of that team to track."
+no_building = "&cYou cannot build here!"
+
+# The bar at the top of the screen.
+[boss_bar]
+# {time}
+sudden_death = "&c&lSUDDEN DEATH &r&7- ends in &f{time}"
+
+# Floating texts.
+[holograms]
+# {tier}
+tier = "&eTier &c{tier}"
+diamond = "&b&lDiamond"
+emerald = "&2&lEmerald"
+# {seconds}
+spawns = "&eSpawns in &c{seconds} &eseconds"
+# {color} {team}
+bed = "{color}&l{team} Bed"
+
+# The leaderboards of places.toml.
+[boards]
+wins = "&b&lTop Wins"
+final_kills = "&b&lTop Final Kills"
+level = "&b&lTop Level"
+beds = "&b&lTop Beds Broken"
+kills = "&b&lTop Kills"
+# {place} {player} {value}
+place = "&e{place}. &7{player} &8- &a{value}"
+# {place}
+empty_place = "&8{place}. -"
+# {player} {level} {wins} {kills} {final_kills} {beds}
+own = [
+    "&6&lYour Statistics",
+    "&7Level: &e{level}",
+    "&7Wins: &a{wins}",
+    "&7Final Kills: &a{final_kills}",
+    "&7Beds Broken: &a{beds}",
+]
+
+# What players say to each other. {name} is a name with all that goes before it.
+[chat]
+# {tag} {name} {message}
+line = "{tag}{name}&7: &f{message}"
+tag_team = "&a[TEAM] "
+tag_shout = "&6[SHOUT] "
+tag_spectator = "&7[SPECTATOR] "
+# {name} {message}
+party = "&9Party &8> {name}&7: &f{message}"
+private_to = "&dTo {name}&7: &f{message}"
+private_from = "&dFrom {name}&7: &f{message}"
+said_already = "&cYou already said that."
+too_quick = "&cYou are sending messages too quickly."
+shout_only_teams = "&cShouting is for players in a team match."
+# {seconds}
+shout_wait = "&cWait {seconds}s before you shout again."
+
+# Lines in chat about what happens.
+[messages]
+# {player}
+joined_lobby = "&7{player} &ejoined the lobby."
+left_server = "&7{player} &eleft the server."
+# {player} {players} {capacity}
+joined_match = "&7{player} &ehas joined (&b{players}&e/&b{capacity}&e)!"
+# {player}: before the start. In the three after it the name has its color.
+left_queue = "&7{player} &ehas quit!"
+left_match = "{player} &eleft the match."
+disconnected = "{player} &edisconnected."
+rejoined = "{player} &eis back."
+start_cancelled = "&cNot enough players. The start is cancelled."
+# {seconds}
+starting = "&eThe game starts in &c{seconds} &eseconds!"
+rejoin = "&e/rejoin &7within &c{seconds} &7seconds to go back."
+# {team} {player} {how}: how is one of `bed_ways`, by chance.
+bed_destroyed = ["", "&f&lBED DESTRUCTION > &r{team} &7Bed {how} {player}&7!", ""]
+bed_ways = [
+    "was destroyed by",
+    "was smashed by",
+    "was torn apart by",
+    "was turned into firewood by",
+    "was put to sleep by",
+    "was mistaken for kindling by",
+]
+# {team}
+team_eliminated = ["", "&f&lTEAM ELIMINATED > &r{team} Team &7has been eliminated!", ""]
+diamond_two = "&bDiamond &egenerators have been upgraded to Tier &cII"
+diamond_three = "&bDiamond &egenerators have been upgraded to Tier &cIII"
+emerald_two = "&2Emerald &egenerators have been upgraded to Tier &cII"
+emerald_three = "&2Emerald &egenerators have been upgraded to Tier &cIII"
+beds_gone = "&c&lAll beds have been destroyed!"
+sudden_death = "&c&lSUDDEN DEATH! &r&cThe dragons attack."
+time_up = "&c&lThe time is up."
+# {item}
+purchased = "&aYou purchased &6{item}"
+# {currency} {amount}
+cannot_afford = "&cYou don't have enough {currency}! Need {amount} more!"
+no_such_item = "&cThere is no such item."
+too_far = "&cMove closer to a shopkeeper."
+already_owned = "&cYour team already has that upgrade."
+no_room = "&cMake room in your inventory first."
+chest_locked = "You can't open this chest until its team is eliminated."
+
+# The end of a match, in chat.
+[results]
+# {result}: one of the three after it. {killers}: a line for each of the best.
+lines = [
+    "&a▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬",
+    "&f&l{result}",
+    "{killers}",
+    "&a▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬",
+]
+# {team}
+won = "Team {team} wins!"
+all_out = "Draw. All teams were eliminated."
+time_up = "Draw. Time expired."
+# {place} {player} {kills}
+killer = "&e{place} Killer &7- {player} &7- &a{kills}"
+
+# What a player gets for a match, in chat.
+[rewards]
+# {xp}
+xp = "&b+{xp} Bed Wars XP"
+first_win = "&6First win of the day! &b+{xp} XP"
+# {challenge} {xp}
+challenge = "&aDaily challenge done: {challenge}! &b+{xp} XP"
+# {level}
+level = "&a&lLEVEL UP! &r&7You are now level &e{level}&7."
+# {title} {id}
+title = "&aTitle unlocked: {title}&a. Use /title {id}"
+
+# How someone died, one of each list by chance. {player} died; {killer} is only
+# there in the lists that end with "_by".
+[deaths]
+melee_by = [
+    "{player} &7was slain by {killer}&7.",
+    "{player} &7lost a duel with {killer}&7.",
+    "{player} &7was outplayed by {killer}&7.",
+    "{player} &7ran into {killer}&7's sword.",
+    "{player} &7was sent home by {killer}&7.",
+    "{player} &7could not out-click {killer}&7.",
+]
+melee = ["{player} &7died."]
+void_by = [
+    "{player} &7was knocked into the void by {killer}&7.",
+    "{player} &7was shown the edge by {killer}&7.",
+    "{player} &7was bridged off by {killer}&7.",
+    "{player} &7took {killer}&7's advice to jump.",
+    "{player} &7learned to fly, thanks to {killer}&7.",
+]
+void = [
+    "{player} &7fell into the void.",
+    "{player} &7missed a block.",
+    "{player} &7walked off the edge.",
+    "{player} &7went looking for the bottom.",
+    "{player} &7forgot to hold sneak.",
+]
+fall_by = [
+    "{player} &7was knocked off a high place by {killer}&7.",
+    "{player} &7hit the ground thanks to {killer}&7.",
+    "{player} &7could not land after meeting {killer}&7.",
+]
+fall = [
+    "{player} &7hit the ground too hard.",
+    "{player} &7misjudged the height.",
+    "{player} &7forgot the water bucket.",
+]
+shot_by = [
+    "{player} &7was shot by {killer}&7.",
+    "{player} &7stood still for {killer}&7's aim.",
+    "{player} &7was picked off by {killer}&7.",
+    "{player} &7caught {killer}&7's arrow.",
+]
+shot = ["{player} &7was shot down.", "{player} &7met a stray arrow."]
+mob_by = [
+    "{player} &7was hunted down by {killer}&7's pet.",
+    "{player} &7lost to {killer}&7's little helper.",
+]
+mob = ["{player} &7was mauled.", "{player} &7made a fine snack."]
+explosion_by = [
+    "{player} &7was blown up by {killer}&7.",
+    "{player} &7opened {killer}&7's present.",
+    "{player} &7was launched by {killer}&7's fireball.",
+]
+explosion = ["{player} &7blew up.", "{player} &7stood too close to the TNT."]
+fire_by = [
+    "{player} &7was burnt up by {killer}&7.",
+    "{player} &7could not take {killer}&7's heat.",
+]
+fire = ["{player} &7burned to a crisp.", "{player} &7played with fire."]
+smite = [
+    "{player} &7was struck down.",
+    "{player} &7angered the gods.",
+    "{player} &7is no longer needed.",
+]
+dragon = ["{player} &7was roasted by a dragon."]
+# After the text of a death without a respawn.
+final_kill = " &b&lFINAL KILL!"

@@ -1,6 +1,7 @@
 //! The sidebar and the line above the hotbar.
 
 use std::collections::HashSet;
+use std::fmt::Display;
 
 use valence::prelude::bevy_ecs::query::QueryData;
 use valence::prelude::*;
@@ -20,7 +21,7 @@ use super::matches::{Match, Phase};
 use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::stats::{self, Profile};
-use crate::config::Gameplay;
+use crate::config::{Gameplay, Say, Texts, TimelineStep, Values};
 
 pub const OBJECTIVE: &str = "sidebar";
 /// The most lines that clients show.
@@ -31,6 +32,7 @@ pub const MAX_LINE: usize = 40;
 /// The lines of the sidebar that a client has, from the top.
 #[derive(Component, Default)]
 pub struct Sidebar {
+    title: String,
     shown: Vec<String>,
 }
 
@@ -79,16 +81,25 @@ impl Sidebar {
 
     /// Shows these lines from the top, sending only what changed. New lines go
     /// out before old ones leave, so nothing blinks.
-    pub fn show(&mut self, client: &mut Client, lines: Vec<String>) {
+    pub fn show(&mut self, client: &mut Client, title: &str, lines: Vec<String>) {
         let lines = fit(lines);
-        if lines == self.shown {
+        if lines == self.shown && title == self.title {
             return;
         }
-        if self.shown.is_empty() {
+        // Without lines clients show nothing, so it only goes with a new title.
+        if title != self.title {
+            if !self.title.is_empty() {
+                client.write_packet(&ScoreboardObjectiveUpdateS2c {
+                    objective_name: OBJECTIVE,
+                    mode: ObjectiveMode::Remove,
+                });
+                self.shown.clear();
+            }
+            self.title = title.to_owned();
             client.write_packet(&ScoreboardObjectiveUpdateS2c {
                 objective_name: OBJECTIVE,
                 mode: ObjectiveMode::Create {
-                    objective_display_name: "§e§lBED WARS".into_cow_text(),
+                    objective_display_name: title.to_owned().into_cow_text(),
                     render_type: ObjectiveRenderType::Integer,
                 },
             });
@@ -157,7 +168,7 @@ fn action_bars(
     mut players: Query<(&mut Client, &mut ActionBar), Without<Despawned>>,
 ) {
     let tick = server.current_tick();
-    for event in wanted.read() {
+    for event in wanted.read().filter(|event| !event.text.is_empty()) {
         let Ok((mut client, mut bar)) = players.get_mut(event.player) else {
             continue;
         };
@@ -170,143 +181,200 @@ fn action_bars(
     }
 }
 
-/// "12/25/26  m12", as Hypixel heads its sidebar.
-fn heading(server_id: Option<u32>) -> String {
+/// The date of today as "12/25/26".
+fn date() -> String {
     let (year, month, day) = format::date_of(format::today());
-    let id = server_id.map_or_else(|| "L".to_owned(), |id| format!("m{id}"));
-    format!("§7{month:02}/{day:02}/{:02}  §8{id}", year % 100)
+    format!("{month:02}/{day:02}/{:02}", year % 100)
 }
 
-const FOOTER: &str = "§erustbed";
+/// A sidebar as the host wrote it, with values that `value` gives.
+fn screen(texts: &Texts, say: Say, values: Values) -> Vec<String> {
+    let lines = texts.templates(say).iter();
+    lines.map(|line| Texts::fill(line, values)).collect()
+}
 
-fn lobby_lines(profile: Option<&Profile>, online: usize) -> Vec<String> {
+/// What every sidebar can show. A lobby is "L", a match "m12".
+struct Common {
+    date: String,
+    server: String,
+    player: String,
+}
+
+impl Common {
+    fn new(match_id: Option<u32>, player: &str) -> Self {
+        Self {
+            date: date(),
+            server: match_id.map_or_else(|| "L".to_owned(), |id| format!("m{id}")),
+            player: player.to_owned(),
+        }
+    }
+
+    fn values(&self) -> [(&str, &dyn Display); 3] {
+        [
+            ("date", &self.date),
+            ("server", &self.server),
+            ("player", &self.player),
+        ]
+    }
+}
+
+fn lobby_lines(
+    texts: &Texts,
+    common: &Common,
+    profile: Option<&Profile>,
+    online: usize,
+) -> Vec<String> {
     let empty = Profile::default();
     let profile = profile.unwrap_or(&empty);
     let (level, into) = stats::level(profile.xp);
     let total = &profile.total;
-    vec![
-        heading(None),
-        String::new(),
-        format!("Level: §7{level}✫"),
-        format!("Progress: §b{into}§7/§a{}", stats::level_cost(level)),
-        String::new(),
-        format!("Wins: §a{}", total.wins),
-        format!("Win Streak: §a{}", total.streak),
-        format!("Kills: §a{}", total.kills),
-        format!("Final Kills: §a{}", total.final_kills),
-        format!("Beds Broken: §a{}", total.beds),
-        String::new(),
-        format!("Online: §a{online}"),
-        String::new(),
-        FOOTER.into(),
-    ]
+    let values: Values = &[
+        ("level", &level),
+        ("xp", &into),
+        ("xp_needed", &stats::level_cost(level)),
+        ("wins", &total.wins),
+        ("streak", &total.streak),
+        ("kills", &total.kills),
+        ("final_kills", &total.final_kills),
+        ("beds", &total.beds),
+        ("online", &online),
+    ];
+    screen(texts, Say::SideLobby, &[&common.values(), values].concat())
 }
 
-fn waiting_lines(game: &Match, id: u32, tick: i64) -> Vec<String> {
+fn waiting_lines(texts: &Texts, common: &Common, game: &Match, tick: i64) -> Vec<String> {
     let status = match game.phase {
-        Phase::Countdown(timer) => format!("Starting in §a{}s", timer.seconds_left(tick)),
-        _ => "Waiting...".into(),
+        Phase::Countdown(timer) => {
+            let seconds = timer.seconds_left(tick);
+            texts.say(Say::SideStatusStarting, &[("seconds", &seconds)])
+        }
+        _ => texts.say(Say::SideStatusWaiting, &[]),
     };
-    vec![
-        heading(Some(id)),
-        String::new(),
-        format!("Map: §a{}", game.map.title),
-        format!("Players: §a{}/{}", game.roster.len(), game.mode.capacity()),
-        String::new(),
-        status,
-        String::new(),
-        format!("Mode: §a{}", game.mode.name()),
-        String::new(),
-        FOOTER.into(),
-    ]
+    let values: Values = &[
+        ("map", &game.map.title),
+        ("mode", &game.mode.name()),
+        ("players", &game.roster.len()),
+        ("capacity", &game.mode.capacity()),
+        ("status", &status),
+    ];
+    screen(
+        texts,
+        Say::SideWaiting,
+        &[&common.values(), values].concat(),
+    )
 }
 
 /// The state of each team: its bed, or how many are left, or out.
-fn team_lines(game: &Match, alive: &[usize], own: Option<usize>) -> Vec<String> {
-    game.map
-        .bases
-        .iter()
-        .map(|base| {
-            let team = &game.teams[base.index];
-            let state = if team.eliminated {
-                "§c✘".to_owned()
-            } else if team.bed {
-                "§a✔".to_owned()
-            } else {
-                format!("§a{}", alive[base.index])
-            };
-            let code = format::code(base.color);
-            let you = if own == Some(base.index) {
-                " §7YOU"
-            } else {
-                ""
-            };
-            format!(
-                "§{code}{} §r{}: {state}{you}",
-                &base.name()[..1],
-                base.name()
-            )
-        })
-        .collect()
+fn team_lines(texts: &Texts, game: &Match, alive: &[usize], own: Option<usize>) -> Vec<String> {
+    let line = |base: &crate::map::Base| {
+        let team = &game.teams[base.index];
+        let state = if team.eliminated {
+            texts.say(Say::SideTeamOut, &[])
+        } else if team.bed {
+            texts.say(Say::SideTeamBed, &[])
+        } else {
+            texts.say(Say::SideTeamAlive, &[("players", &alive[base.index])])
+        };
+        let you = if own == Some(base.index) {
+            texts.say(Say::SideYou, &[])
+        } else {
+            String::new()
+        };
+        let values: Values = &[
+            ("color", &format::color(base.color)),
+            ("letter", &&base.name()[..1]),
+            ("team", &base.name()),
+            ("state", &state),
+            ("you", &you),
+        ];
+        texts.say(Say::SideTeam, values)
+    };
+    game.map.bases.iter().map(line).collect()
 }
+
+/// The kills, final kills and beds of a player in a match.
+type Score = (u32, u32, u32);
 
 /// The sidebar of a running match, for one player in it.
 fn match_lines(
+    texts: &Texts,
+    common: &Common,
     game: &Match,
-    id: u32,
     alive: &[usize],
     player: &Player,
-    tally: (u32, u32, u32),
-    next: Option<(&str, i64)>,
+    (kills, finals, beds): Score,
+    next: Option<(TimelineStep, i64)>,
 ) -> Vec<String> {
-    let mut lines = vec![heading(Some(id)), String::new()];
-    if let Some((event, left)) = next {
-        lines.push(format!("{event} in §a{}", format::clock(left)));
-        lines.push(String::new());
-    }
     let watching = player.life == Life::Eliminated;
     let own = player.team.filter(|_| !watching);
-    lines.extend(team_lines(game, alive, own));
-    lines.push(String::new());
-    let (kills, finals, beds) = tally;
-    // Eight teams leave room for one line only.
-    if game.teams.len() > 4 {
-        lines.push(format!("K: §a{kills} §rFinal: §a{finals} §rBeds: §a{beds}"));
-        lines.push(FOOTER.into());
+    let event = next.map_or_else(String::new, |(step, _)| texts.say(events::label(step), &[]));
+    let time = next.map_or_else(String::new, |(_, left)| format::clock(left));
+    let footer = if watching {
+        Say::SideSpectating
     } else {
-        lines.push(format!("Kills: §a{kills}"));
-        lines.push(format!("Final Kills: §a{finals}"));
-        lines.push(format!("Beds Broken: §a{beds}"));
-        lines.push(String::new());
-        lines.push(if watching {
-            "§7Spectating".into()
-        } else {
-            FOOTER.into()
-        });
+        Say::SideFooter
+    };
+    let values: Values = &[
+        ("map", &game.map.title),
+        ("mode", &game.mode.name()),
+        ("kills", &kills),
+        ("final_kills", &finals),
+        ("beds", &beds),
+        ("event", &event),
+        ("time", &time),
+        ("footer", &texts.say(footer, &[])),
+        ("teams", &""),
+    ];
+    let values = [&common.values(), values].concat();
+    // Eight teams leave less room.
+    let say = if game.teams.len() > 4 {
+        Say::SideMatchMany
+    } else {
+        Say::SideMatch
+    };
+    let mut lines = Vec::new();
+    let mut skipped = false;
+    for line in texts.templates(say) {
+        let after = std::mem::take(&mut skipped);
+        if line.uses(&["teams"]) {
+            lines.extend(team_lines(texts, game, alive, own));
+        } else if next.is_none() && line.uses(&["event", "time"]) {
+            skipped = true;
+        } else if !(after && line.source().is_empty()) {
+            lines.push(Texts::fill(line, &values));
+        }
     }
     lines
 }
 
-fn results_lines(game: &Match, id: u32, tally: (u32, u32, u32)) -> Vec<String> {
+fn results_lines(
+    texts: &Texts,
+    common: &Common,
+    game: &Match,
+    (kills, finals, beds): Score,
+) -> Vec<String> {
     let alive = game.teams.iter().position(|team| !team.eliminated);
     let remaining = game.teams.iter().filter(|team| !team.eliminated).count();
     let winner = match alive.filter(|_| remaining == 1) {
-        Some(team) => format!("Winner: {}", format::team(game.base(team).color)),
-        None => "§eDraw".into(),
+        Some(team) => {
+            let team = format::team(game.base(team).color);
+            texts.say(Say::SideWinner, &[("team", &team)])
+        }
+        None => texts.say(Say::SideDraw, &[]),
     };
-    let (kills, finals, beds) = tally;
-    vec![
-        heading(Some(id)),
-        String::new(),
-        "§6§lGAME OVER".into(),
-        winner,
-        String::new(),
-        format!("Kills: §a{kills}"),
-        format!("Final Kills: §a{finals}"),
-        format!("Beds Broken: §a{beds}"),
-        String::new(),
-        FOOTER.into(),
-    ]
+    let values: Values = &[
+        ("map", &game.map.title),
+        ("mode", &game.mode.name()),
+        ("kills", &kills),
+        ("final_kills", &finals),
+        ("beds", &beds),
+        ("winner", &winner),
+    ];
+    screen(
+        texts,
+        Say::SideResults,
+        &[&common.values(), values].concat(),
+    )
 }
 
 fn add_screens(mut commands: Commands, players: Query<Entity, Added<Player>>) {
@@ -322,6 +390,7 @@ fn add_screens(mut commands: Commands, players: Query<Entity, Added<Player>>) {
 struct Screen {
     entity: Entity,
     client: &'static mut Client,
+    name: &'static Username,
     player: &'static Player,
     profile: Option<&'static Profile>,
     sidebar: &'static mut Sidebar,
@@ -329,6 +398,7 @@ struct Screen {
 
 fn sidebar(
     server: Res<Server>,
+    texts: Res<Texts>,
     gameplay: Res<Gameplay>,
     matches: Query<(&Match, Option<&MatchLog>), Without<Despawned>>,
     everyone: Query<&Player, Without<Despawned>>,
@@ -336,19 +406,23 @@ fn sidebar(
 ) {
     let tick = server.current_tick();
     let online = everyone.iter().count();
+    let title = texts.say(Say::SideTitle, &[]);
     for mut screen in &mut players {
         let found = screen
             .player
             .match_id
             .and_then(|id| Some((id.index(), matches.get(id).ok()?)));
+        let common = Common::new(found.as_ref().map(|(id, _)| *id), &screen.name.0);
         let lines = match found {
-            None => lobby_lines(screen.profile, online),
-            Some((id, (game, log))) => {
+            None => lobby_lines(&texts, &common, screen.profile, online),
+            Some((_, (game, log))) => {
                 let tally = log
                     .and_then(|log| log.of(screen.entity))
                     .map_or((0, 0, 0), |t| (t.kills, t.final_kills, t.beds));
                 match game.phase {
-                    Phase::Waiting | Phase::Countdown(_) => waiting_lines(game, id, tick),
+                    Phase::Waiting | Phase::Countdown(_) => {
+                        waiting_lines(&texts, &common, game, tick)
+                    }
                     Phase::Playing { started } => {
                         let mut alive = vec![0; game.teams.len()];
                         for player in everyone.iter_many(&game.roster) {
@@ -357,15 +431,17 @@ fn sidebar(
                                 alive[team] += 1;
                             }
                         }
-                        let next = events::next(&gameplay, tick - started)
-                            .map(|(step, left)| (events::label(step), left));
-                        match_lines(game, id, &alive, screen.player, tally, next)
+                        let next = events::next(&gameplay, tick - started);
+                        let player = screen.player;
+                        match_lines(&texts, &common, game, &alive, player, tally, next)
                     }
-                    Phase::Results(_) | Phase::Closing(_) => results_lines(game, id, tally),
+                    Phase::Results(_) | Phase::Closing(_) => {
+                        results_lines(&texts, &common, game, tally)
+                    }
                 }
             }
         };
-        screen.sidebar.show(&mut screen.client, lines);
+        screen.sidebar.show(&mut screen.client, &title, lines);
     }
 }
 

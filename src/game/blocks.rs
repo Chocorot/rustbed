@@ -16,7 +16,7 @@ use super::signals::{BedBroken, BlockBroken, BlockPlaced};
 use super::ui::{Priority, ShowActionBar};
 use super::{chests, drops, items, physics};
 use crate::arena;
-use crate::config::Gameplay;
+use crate::config::{Gameplay, Say, Texts};
 
 /// The part of a block's height that a bed takes up.
 const BED_HEIGHT: f64 = 0.5625;
@@ -164,6 +164,7 @@ fn place(
 
 /// Says why nothing came of placing something in a protected area.
 fn explain(
+    texts: Res<Texts>,
     matches: Query<(&Match, &ChunkLayer), Without<Despawned>>,
     mut events: EventReader<InteractBlockEvent>,
     clients: Query<PlayerQuery, Without<Despawned>>,
@@ -197,7 +198,7 @@ fn explain(
             bars.send(ShowActionBar {
                 player: event.client,
                 priority: Priority::Alert,
-                text: "§cYou cannot build here!".into(),
+                text: texts.say(Say::HotbarNoBuilding, &[]),
                 ticks: 30,
             });
         }

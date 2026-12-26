@@ -20,6 +20,11 @@ pub fn code(color: TeamColor) -> char {
     }
 }
 
+/// The color of a team, as it goes before a text.
+pub fn color(color: TeamColor) -> String {
+    format!("§{}", code(color))
+}
+
 /// The same color for a teams packet.
 pub fn packet_color(color: TeamColor) -> PacketColor {
     match color {

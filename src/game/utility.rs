@@ -22,7 +22,7 @@ use super::signals::BlockPlaced;
 use super::traps::TrapImmunity;
 use super::{blocks, items, physics, GameSet};
 use crate::arena;
-use crate::config::Gameplay;
+use crate::config::{Gameplay, Say, Texts};
 
 /// How long eating and drinking take.
 const CONSUME_TICKS: i64 = 32;
@@ -390,6 +390,7 @@ fn use_tracker(
 /// is carried.
 fn follow(
     mut commands: Commands,
+    texts: Res<Texts>,
     server: Res<Server>,
     mut clients: Query<(Entity, &mut Client, &Inventory, &Position, &Tracking)>,
     players: Query<(&super::player::Player, &Position), Without<Despawned>>,
@@ -422,7 +423,7 @@ fn follow(
                 a.total_cmp(&b)
             });
         let Some(target) = nearest else {
-            client.set_action_bar("Nobody of that team to track.");
+            client.set_action_bar(texts.say(Say::HotbarTrackedNobody, &[]));
             continue;
         };
         let block = target.floor().as_ivec3();
@@ -431,7 +432,8 @@ fn follow(
             angle: 0.0,
         });
         let distance = target.distance(position.0);
-        client.set_action_bar(format!("Tracked player: {distance:.0} blocks away"));
+        let distance = format!("{distance:.0}");
+        client.set_action_bar(texts.say(Say::HotbarTrackedTeam, &[("distance", &distance)]));
     }
 }
 

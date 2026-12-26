@@ -18,7 +18,7 @@ use super::upgrades;
 use super::utility::{self, Tracking};
 use super::{combat, GameSet};
 use crate::arena::{self, TeamColor};
-use crate::config::{Cost, Currency, Goods, Price, Product, Shop, PAGE};
+use crate::config::{Cost, Currency, Goods, Price, Product, Say, Shop, Texts, PAGE};
 
 mod free;
 
@@ -114,19 +114,23 @@ fn currency_name(currency: Currency) -> &'static str {
     }
 }
 
-/// What keeps a player from paying a price.
-fn lacking(price: Price) -> String {
-    let plural = match price.currency {
+/// A currency, as in "not enough Diamonds".
+fn currencies(currency: Currency) -> String {
+    let plural = match currency {
         Currency::Diamond | Currency::Emerald => "s",
         _ => "",
     };
-    let name = currency_name(price.currency);
-    format!("§cYou don't have enough {name}{plural}!")
+    format!("{}{plural}", currency_name(currency))
+}
+
+/// What keeps a player from paying a price.
+fn lacking(price: Price) -> String {
+    format!("§cYou don't have enough {}!", currencies(price.currency))
 }
 
 /// Why a purchase was refused, with how much is missing.
 pub fn unaffordable(price: Price, short: u16) -> Refusal {
-    Refusal::CannotAfford(format!("{} Need {short} more!", lacking(price)))
+    Refusal::CannotAfford(currencies(price.currency), short)
 }
 
 /// How many more of a currency a player needs for a price.
@@ -623,6 +627,7 @@ fn set_quick(shop: &Shop, quick: &mut Vec<Option<String>>, index: usize, product
 
 fn open_menu(
     mut commands: Commands,
+    texts: Res<Texts>,
     matches: Query<&Match, Without<Despawned>>,
     mut wanted: EventReader<OpenShop>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
@@ -637,7 +642,7 @@ fn open_menu(
             game.and_then(|game| at_shop(&entry.player, entry.position.0, game, request.upgrades));
         let Some(seat) = seat else {
             if !request.upgrades {
-                let text = "§cMove closer to a shopkeeper.";
+                let text = texts.say(Say::MsgTooFar, &[]);
                 replies.send(Reply::to_player(request.player, text));
             }
             continue;

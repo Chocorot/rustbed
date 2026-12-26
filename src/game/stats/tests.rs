@@ -1,4 +1,5 @@
 use super::{level, Outcome, Profile, Standings};
+use crate::config::Texts;
 use crate::game::records::Tally;
 use crate::game::support::*;
 
@@ -15,14 +16,20 @@ fn matches_add_up_to_levels_titles_and_challenges() {
         beds: 2,
         ..Tally::default()
     };
-    let lines = mine.settle("Solo", &tally, Outcome::Win, 600, 5).join("\n");
+    let texts = Texts::default();
+    let settle = |mine: &mut Profile| {
+        let news = mine.settle("Solo", &tally, Outcome::Win, 600, 5);
+        let lines: Vec<_> = news.iter().map(|news| news.text(&texts)).collect();
+        lines.join("\n")
+    };
+    let lines = settle(&mut mine);
     assert!(lines.contains("First win of the day"), "{lines}");
     assert!(lines.contains("Get 10 kills"), "{lines}");
     assert!(lines.contains("LEVEL UP"), "{lines}");
     assert!(lines.contains("Title unlocked: §7Rookie"), "{lines}");
     assert_eq!((mine.total.wins, mine.total.streak), (1, 1));
     assert_eq!(mine.modes["Solo"].beds, 2);
-    let lines = mine.settle("Solo", &tally, Outcome::Win, 600, 5).join("\n");
+    let lines = settle(&mut mine);
     assert!(!lines.contains("First win"), "once a day: {lines}");
     mine.settle("Solo", &tally, Outcome::Loss, 600, 6);
     assert_eq!((mine.total.streak, mine.total.best_streak), (0, 2));

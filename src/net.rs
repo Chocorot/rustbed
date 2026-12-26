@@ -449,6 +449,7 @@ async fn connect(
         if let Version::Translated(table) = version {
             settings = versions::login::finish(
                 table,
+                &server.gate.name(),
                 &profile,
                 &mut reader,
                 &mut writer,

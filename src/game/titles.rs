@@ -13,7 +13,7 @@ use super::matches::Match;
 use super::player::{Life, Player};
 use super::signals::*;
 use super::ui::{Priority, ShowActionBar};
-use crate::config::TimelineStep;
+use crate::config::{Say, Texts, TimelineStep, Values};
 
 /// Ask for a title. Anyone may send it.
 #[derive(Event, Clone, Debug)]
@@ -26,11 +26,11 @@ pub struct ShowTitle {
 }
 
 impl ShowTitle {
-    pub fn new(player: Entity, title: impl Into<String>, subtitle: impl Into<String>) -> Self {
+    pub fn new(player: Entity, (title, subtitle): (String, String)) -> Self {
         Self {
             player,
-            title: title.into(),
-            subtitle: subtitle.into(),
+            title,
+            subtitle,
             stay: 40,
         }
     }
@@ -43,6 +43,9 @@ impl ShowTitle {
 
 fn send(mut wanted: EventReader<ShowTitle>, mut clients: Query<&mut Client, Without<Despawned>>) {
     for event in wanted.read() {
+        if event.title.is_empty() && event.subtitle.is_empty() {
+            continue; // The host does not want this one.
+        }
         let Ok(mut client) = clients.get_mut(event.player) else {
             continue;
         };
@@ -92,12 +95,21 @@ struct Phases<'w, 's> {
     reached: EventReader<'w, 's, TimelineReached>,
 }
 
-fn match_titles(mut events: Phases, everyone: Everyone, mut titles: EventWriter<ShowTitle>) {
+fn match_titles(
+    texts: Res<Texts>,
+    mut events: Phases,
+    everyone: Everyone,
+    mut titles: EventWriter<ShowTitle>,
+) {
     for event in events.countdown.read() {
-        let color = if event.seconds > 3 { 'e' } else { 'c' };
+        let say = if event.seconds > 3 {
+            Say::TitleCountdown
+        } else {
+            Say::TitleCountdownEnd
+        };
+        let words = texts.pair(say, &[("seconds", &event.seconds)]);
         for (player, _) in everyone.of(event.id) {
-            let number = format!("§{color}§l{}", event.seconds);
-            titles.send(ShowTitle::new(player, number, "").lasting(15));
+            titles.send(ShowTitle::new(player, words.clone()).lasting(15));
         }
     }
     for event in events.started.read() {
@@ -105,33 +117,33 @@ fn match_titles(mut events: Phases, everyone: Everyone, mut titles: EventWriter<
             let Ok(game) = everyone.matches.get(event.id) else {
                 continue;
             };
-            let own = team.map_or_else(String::new, |team| {
-                format!(
-                    "§7You are on the {} §7team",
-                    format::team(game.base(team).color)
-                )
-            });
-            titles.send(ShowTitle::new(player, "§e§lBED WARS", own));
+            let own = team.map(|team| format::team(game.base(team).color));
+            let shown = own.clone().unwrap_or_default();
+            let mut words = texts.pair(Say::TitleStart, &[("team", &shown)]);
+            if own.is_none() {
+                words.1.clear();
+            }
+            titles.send(ShowTitle::new(player, words));
         }
     }
     for event in events.ended.read() {
         for &(player, team) in &event.players {
-            let (title, subtitle) = match event.winner {
-                Some(winner) if winner == team => ("§6§lVICTORY!", "§7Your team won"),
-                Some(_) => ("§c§lGAME OVER!", "§7Your team was defeated"),
-                None => ("§e§lDRAW!", "§7Nobody won"),
+            let say = match event.winner {
+                Some(winner) if winner == team => Say::TitleVictory,
+                Some(_) => Say::TitleDefeat,
+                None => Say::TitleDraw,
             };
-            titles.send(ShowTitle::new(player, title, subtitle).lasting(80));
+            titles.send(ShowTitle::new(player, texts.pair(say, &[])).lasting(80));
         }
     }
     for event in events.reached.read() {
-        let (title, subtitle) = match event.step {
-            TimelineStep::BedsGone => ("§c§lBEDS DESTROYED!", "§7Nobody respawns any more"),
-            TimelineStep::SuddenDeath => ("§c§lSUDDEN DEATH!", "§7The dragons are here"),
+        let say = match event.step {
+            TimelineStep::BedsGone => Say::TitleBedsGone,
+            TimelineStep::SuddenDeath => Say::TitleSuddenDeath,
             _ => continue,
         };
         for (player, _) in everyone.of(event.id) {
-            titles.send(ShowTitle::new(player, title, subtitle).lasting(60));
+            titles.send(ShowTitle::new(player, texts.pair(say, &[])).lasting(60));
         }
     }
 }
@@ -145,7 +157,13 @@ struct Fights<'w, 's> {
     traps: EventReader<'w, 's, TrapTriggered>,
 }
 
-fn fight_titles(mut events: Fights, everyone: Everyone, mut titles: EventWriter<ShowTitle>) {
+fn fight_titles(
+    texts: Res<Texts>,
+    mut events: Fights,
+    everyone: Everyone,
+    mut titles: EventWriter<ShowTitle>,
+) {
+    let plain = |player, say| ShowTitle::new(player, texts.pair(say, &[]));
     for event in events.died.read() {
         if event.final_kill {
             // Not to someone who died by leaving for the lobby.
@@ -154,43 +172,35 @@ fn fight_titles(mut events: Fights, everyone: Everyone, mut titles: EventWriter<
                 .iter()
                 .any(|(p, _)| *p == event.victim)
             {
-                let title =
-                    ShowTitle::new(event.victim, "§c§lYOU DIED!", "§7You are now spectating");
-                titles.send(title.lasting(60));
+                titles.send(plain(event.victim, Say::TitleDiedForGood).lasting(60));
             }
             if let Some(killer) = event.killer.filter(|k| *k != event.victim) {
-                titles.send(ShowTitle::new(killer, " ", "§b§lFINAL KILL!"));
+                titles.send(plain(killer, Say::TitleFinalKill));
             }
         }
     }
     for event in events.respawned.read() {
-        titles.send(ShowTitle::new(event.player, "§a§lRESPAWNED!", "").lasting(20));
+        titles.send(plain(event.player, Say::TitleRespawned).lasting(20));
     }
     for event in events.beds.read() {
         for (player, team) in everyone.of(event.id) {
             if team == Some(event.team) {
-                let title = ShowTitle::new(
-                    player,
-                    "§c§lBED DESTROYED!",
-                    "§fYou will no longer respawn!",
-                );
-                titles.send(title.lasting(60));
+                titles.send(plain(player, Say::TitleBedDestroyed).lasting(60));
             }
         }
     }
     for event in events.out.read() {
         for (player, team) in everyone.of(event.id) {
             if team == Some(event.team) {
-                let title = ShowTitle::new(player, "§c§lTEAM ELIMINATED!", "");
-                titles.send(title);
+                titles.send(plain(player, Say::TitleTeamEliminated));
             }
         }
     }
     for event in events.traps.read() {
         for (player, team) in everyone.of(event.id) {
             if team == Some(event.team) {
-                let subtitle = format!("§fSet off: {}", event.trap);
-                titles.send(ShowTitle::new(player, "§c§lTRAP TRIGGERED!", subtitle));
+                let words = texts.pair(Say::TitleTrap, &[("trap", &event.trap)]);
+                titles.send(ShowTitle::new(player, words));
             }
         }
     }
@@ -202,6 +212,7 @@ struct Counted(i64);
 
 fn respawn_countdown(
     mut commands: Commands,
+    texts: Res<Texts>,
     server: Res<Server>,
     mut players: Query<(Entity, &Player, Option<&Counted>), Without<Despawned>>,
     mut titles: EventWriter<ShowTitle>,
@@ -213,9 +224,8 @@ fn respawn_countdown(
                 let left = timer.seconds_left(tick);
                 if counted.is_none_or(|c| c.0 != left) {
                     commands.entity(entity).insert(Counted(left));
-                    let subtitle = format!("§eYou will respawn in §c{left} §eseconds!");
-                    let title = ShowTitle::new(entity, "§c§lYOU DIED!", subtitle);
-                    titles.send(title.lasting(30));
+                    let words = texts.pair(Say::TitleDied, &[("seconds", &left)]);
+                    titles.send(ShowTitle::new(entity, words).lasting(30));
                 }
             }
             _ if counted.is_some() => {
@@ -296,6 +306,7 @@ fn pickups(
 
 /// Tells an archer how much health the target has left.
 fn hits(
+    texts: Res<Texts>,
     mut hurt: EventReader<PlayerHurt>,
     players: Query<(&Player, &Username)>,
     mut bars: EventWriter<ShowActionBar>,
@@ -306,7 +317,9 @@ fn hits(
             continue;
         };
         if let Ok((victim, name)) = players.get(event.victim) {
-            let text = format!("§7{} is on §c{:.1} HP", name.0, victim.health);
+            let health = format!("{:.1}", victim.health);
+            let values: Values = &[("player", &name.0), ("health", &health)];
+            let text = texts.say(Say::HotbarTarget, values);
             bars.send(ShowActionBar {
                 player: attacker,
                 priority: Priority::Target,
@@ -329,6 +342,7 @@ type Tracked<'a> = (
 /// While a compass is in the hand, how far the nearest enemy is.
 fn tracker(
     server: Res<Server>,
+    texts: Res<Texts>,
     players: Query<Tracked, Without<Despawned>>,
     mut bars: EventWriter<ShowActionBar>,
 ) {
@@ -352,10 +366,12 @@ fn tracker(
             .map(|(_, _, at, name, ..)| (at.0.distance(position.0), name))
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((distance, name)) = nearest {
+            let distance = format!("{distance:.0}");
+            let values: Values = &[("player", &name.0), ("distance", &distance)];
             bars.send(ShowActionBar {
                 player: entity,
                 priority: Priority::Tracker,
-                text: format!("§fTracking: §a{} §f- {distance:.0}m", name.0),
+                text: texts.say(Say::HotbarTracking, values),
                 ticks: 15,
             });
         }

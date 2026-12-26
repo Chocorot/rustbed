@@ -19,6 +19,7 @@ use super::player::Player;
 use super::records::{MatchLog, Tally};
 use super::signals::*;
 use super::GameSet;
+use crate::config::{Say, Texts, Values};
 use crate::server::save::{load_json, Saver};
 use crate::server::{DataDir, Shutdown};
 
@@ -225,12 +226,12 @@ impl Profile {
     }
 
     /// "[5✫] ", then the title, as they go before a name.
-    pub fn prefix(&self) -> String {
+    pub fn prefix(&self, texts: &Texts) -> String {
         let (level, _) = level(self.xp);
         let title = self
             .title()
             .map_or_else(String::new, |title| format!("{}§r ", title.shown));
-        format!("§7[{level}✫] {title}")
+        texts.say(Say::NamePrefix, &[("level", &level), ("title", &title)])
     }
 
     fn played(&mut self, map: &str) {
@@ -245,7 +246,7 @@ impl Profile {
         result: Outcome,
         seconds: u64,
         day: u64,
-    ) -> Vec<String> {
+    ) -> Vec<News> {
         let before_level = level(self.xp).0;
         let before: Vec<_> = self.unlocked().map(|title| title.id).collect();
         self.total.add(tally, result, seconds);
@@ -258,11 +259,11 @@ impl Profile {
             + u64::from(tally.final_kills) * 20
             + u64::from(tally.beds) * 50
             + if won { 100 } else { 0 };
-        let mut lines = Vec::new();
+        let mut news = Vec::new();
         if won && self.first_win_day != day {
             self.first_win_day = day;
             xp += 150;
-            lines.push("§6First win of the day! §b+150 XP".into());
+            news.push(News::FirstWin(150));
         }
         if self.daily.day != day {
             self.daily = Daily {
@@ -278,27 +279,47 @@ impl Profile {
             *progress = (was + gained).min(challenge.goal);
             if was < challenge.goal && *progress == challenge.goal {
                 xp += challenge.xp;
-                lines.push(format!(
-                    "§aDaily challenge done: {}! §b+{} XP",
-                    challenge.name, challenge.xp
-                ));
+                news.push(News::Challenge(challenge));
             }
         }
         self.xp += xp;
-        lines.insert(0, format!("§b+{xp} Bed Wars XP"));
+        news.insert(0, News::Xp(xp));
         let after_level = level(self.xp).0;
         if after_level > before_level {
-            lines.push(format!(
-                "§a§lLEVEL UP! §r§7You are now level §e{after_level}§7."
-            ));
+            news.push(News::Level(after_level));
         }
         for title in self.unlocked().filter(|t| !before.contains(&t.id)) {
-            lines.push(format!(
-                "§aTitle unlocked: {}§a. Use /title {}",
-                title.shown, title.id
-            ));
+            news.push(News::Title(title));
         }
-        lines
+        news
+    }
+}
+
+/// What a player got for a match.
+#[derive(Clone, Copy)]
+pub enum News {
+    Xp(u64),
+    FirstWin(u64),
+    Challenge(&'static Challenge),
+    Level(u32),
+    Title(&'static Title),
+}
+
+impl News {
+    pub fn text(&self, texts: &Texts) -> String {
+        match self {
+            Self::Xp(xp) => texts.say(Say::RewardXp, &[("xp", xp)]),
+            Self::FirstWin(xp) => texts.say(Say::RewardFirstWin, &[("xp", xp)]),
+            Self::Challenge(challenge) => {
+                let values: Values = &[("challenge", &challenge.name), ("xp", &challenge.xp)];
+                texts.say(Say::RewardChallenge, values)
+            }
+            Self::Level(level) => texts.say(Say::RewardLevel, &[("level", level)]),
+            Self::Title(title) => {
+                let values: Values = &[("title", &title.shown), ("id", &title.id)];
+                texts.say(Say::RewardTitle, values)
+            }
+        }
     }
 }
 
@@ -609,6 +630,7 @@ impl Seats<'_, '_> {
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn settle(
     server: Res<Server>,
+    texts: Res<Texts>,
     stop: Option<Res<Shutdown>>,
     mut left: EventReader<PlayerLeft>,
     mut ended: EventReader<MatchEnded>,
@@ -691,12 +713,14 @@ fn settle(
             continue;
         };
         let before = level(profile.xp).0;
-        let lines = profile.settle(game.mode.name(), tally, result, seconds, day);
+        let news = profile.settle(game.mode.name(), tally, result, seconds, day);
         profile.played(&game.map.name);
         if level(profile.xp).0 > before {
             levels.send(LevelUp(player));
         }
-        replies.send_batch(lines.into_iter().map(|l| Reply::to_player(player, l)));
+        let lines = news.iter().map(|news| news.text(&texts));
+        let lines = lines.filter(|line| !line.is_empty());
+        replies.send_batch(lines.map(|line| Reply::to_player(player, line)));
         store.save(player);
     }
 }

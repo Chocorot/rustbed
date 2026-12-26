@@ -48,6 +48,8 @@ pub struct Gate(Arc<Inner>);
 
 struct Inner {
     motd: RwLock<String>,
+    /// What F3 calls the server.
+    name: RwLock<String>,
     max_players: AtomicUsize,
     skins: AtomicBool,
     bans: RwLock<Vec<Ban>>,
@@ -80,6 +82,7 @@ impl Gate {
     pub fn new(settings: &Settings, offline: bool) -> Self {
         Self(Arc::new(Inner {
             motd: RwLock::new(settings.motd.clone()),
+            name: RwLock::new("Rustbed".to_owned()),
             max_players: AtomicUsize::new(settings.max_players),
             skins: AtomicBool::new(settings.skins),
             bans: RwLock::default(),
@@ -96,6 +99,14 @@ impl Gate {
             .max_players
             .store(settings.max_players, Ordering::Relaxed);
         self.0.skins.store(settings.skins, Ordering::Relaxed);
+    }
+
+    pub fn rename(&self, name: String) {
+        *self.0.name.write().unwrap() = name;
+    }
+
+    pub fn name(&self) -> String {
+        self.0.name.read().unwrap().clone()
     }
 
     pub fn motd(&self) -> String {

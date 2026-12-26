@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, ItemKind, Resource};
 use valence::protocol::status_effects::StatusEffect;
 
+use super::Mistakes;
 use crate::game::items::{self, Armor};
 use crate::maps::valid_id;
 
@@ -291,9 +292,6 @@ struct RawEffect {
 fn one() -> i64 {
     1
 }
-
-/// Mistakes, by the key they are at.
-type Mistakes = Vec<(String, String)>;
 
 /// The effects that do something in Rustbed, and the colors of their drinks.
 const EFFECTS: [(&str, StatusEffect, i32); 12] = [

@@ -69,9 +69,11 @@ pub(in crate::net) fn compresses(table: &Table) -> bool {
 }
 
 /// Accepts the player and, from 1.20.2, goes through the configuration phase.
-/// Returns the client settings if they arrived there.
+/// Returns the client settings if they arrived there. `server` is the name
+/// that F3 shows.
 pub(in crate::net) async fn finish(
     table: &Table,
+    server: &str,
     profile: &Profile,
     reader: &mut (impl AsyncRead + Unpin),
     writer: &mut (impl AsyncWrite + Unpin),
@@ -108,5 +110,5 @@ pub(in crate::net) async fn finish(
         packet.id == ACKNOWLEDGED && packet.body.is_empty(),
         "expected login acknowledgement"
     );
-    config::configure(table, reader, writer, decoder, encoder).await
+    config::configure(table, server, reader, writer, decoder, encoder).await
 }

@@ -212,8 +212,8 @@ pub struct UpgradeBought {
 pub enum Refusal {
     Unknown,
     TooFar,
-    /// With the price, such as "4 iron".
-    CannotAfford(String),
+    /// The currency, such as "Diamonds", and how much is missing.
+    CannotAfford(String, u16),
     AlreadyOwned,
     NoRoom,
 }

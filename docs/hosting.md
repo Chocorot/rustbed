@@ -57,6 +57,7 @@ from a source you trust.
 | `config.toml` | Server settings |
 | `gameplay.toml` | Match rules: damage, knockback, timings |
 | `shop.toml` | What is sold and for how much, upgrades, traps. See [Making it yours](customize.md#shoptoml) |
+| `texts.toml` | What players read: the name on F3, sidebar, titles, chat. See [Making it yours](customize.md#textstoml) |
 | `maps/` | The included maps and your own. See [Maps](maps.md) |
 | `data/players/` | Player profiles |
 | `data/matches/` | Records of matches |
@@ -169,7 +170,7 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `banlist` | List the bans |
 | `start` | Start every waiting match now (in chat: your own). One player is enough |
 | `start <mode or number>` | Start a mode (`solo`, `4v4`) or one match (`12`). Also `forcestart` |
-| `reload` | Read both files, the maps, the bans and the admins again |
+| `reload` | Read all these files, the maps, the bans and the admins again |
 | `map list`, `map check <name>`, `map reload` | The maps. See [Maps](maps.md) |
 | `npc`, `text`, `board`, `setspawn` | What stands in the lobby or a map. See [in game](customize.md#in-game) |
 | `setlobby <map>` | Use another map as the lobby, at once |

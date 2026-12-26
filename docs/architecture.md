@@ -146,7 +146,12 @@ Learned the hard way:
 
 ## Showing things
 
-- `titles::ShowTitle::new(player, title, subtitle)`, sent as an event.
+- Texts that players read are in `src/config/texts.toml`, not in the code. Each has a
+  name in `config::Say`, with the values it may use: `texts.say(Say::MsgRejoin,
+  &[("seconds", &left)])`. A new one needs a line in both files. An empty result is
+  a text that the host does not want: send nothing. Menus, answers to commands,
+  parties and friends still have their words in the code.
+- `titles::ShowTitle::new(player, texts.pair(say, values))`, sent as an event.
 - `ui::ShowActionBar { player, priority, text, ticks }`: a lower `Priority`
   does not replace a higher one that still shows.
 - `hologram::spawn(commands, layer, bottom, lines)` returns an entity; change
@@ -277,7 +282,7 @@ them; do not add constants for anything a host may want to change. When you add
 a field, add it to the commented file in `config.rs` (a test compares them) and,
 if some values would break the game, a range in `server/config_file.rs`.
 
-`server::run` inserts both from the files before `GamePlugin`. `reload` replaces
+`Store` and `Texts` hold the shop and the texts. `server::run` inserts all from the files before `GamePlugin`. `reload` replaces
 them and sends `Reloaded`: whatever you build once from them must be rebuilt on
 that event. The address needs a restart.
 

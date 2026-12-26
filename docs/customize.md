@@ -177,3 +177,40 @@ level that you sell.
 near its base. `reveals = true` ends the invisibility of the intruder. `trap_prices`
 says what the first, second and third trap in the queue cost; with fewer prices
 fewer traps fit.
+
+## texts.toml
+
+What players read. It is beside `config.toml`, with every text and a comment that
+names its values. A line that you leave out is as in the included file.
+
+```toml
+name = "My Server"            # what the F3 screen says
+
+[sidebar]
+title = "&b&lMY SERVER"
+lobby = ["&7{date}", "", "Wins: &a{wins}", "Online: &a{online}", "", "&bmy.server.net"]
+
+[messages]
+joined_lobby = ""             # says nothing
+```
+
+| Section | Holds |
+| --- | --- |
+| `sidebar` | The lines at the right: in the lobby, waiting, in a match, with more than four teams, and at the end. At most 15 lines |
+| `timeline` | What the sidebar calls the next step |
+| `tab` | Above and below the list of players |
+| `names` | How names look in the lobby, chat and the list |
+| `titles` | The big words: always two texts, the second is the smaller one |
+| `hotbar`, `boss_bar`, `holograms` | Above the hotbar, the bar at the top, over generators and beds |
+| `boards` | The leaderboards that `places.toml` puts up |
+| `chat` | How messages of players look, and why one was refused |
+| `messages`, `results`, `rewards` | Who comes and goes, beds, purchases, the end of a match, what it gave |
+| `deaths` | Ways to say how someone died. One is picked by chance |
+
+- `""` shows nothing. Where one text is several lines, write a list.
+- `{teams}`, `{killers}` stand for several lines, so give each a line of its own.
+- Clients from 1.8 show 40 letters of a sidebar line, colors included.
+- `reload` changes everything at once. The name on F3 changes when a player joins
+  again.
+- Not in this file: the words in menus, the answers to commands, and what parties and
+  friends are told.

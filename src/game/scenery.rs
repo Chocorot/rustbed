@@ -16,6 +16,7 @@ use super::signals::MatchCreated;
 use super::stats::{self, Profile};
 use super::{leaderboard, Layers};
 use crate::arena::{self, Mode};
+use crate::config::{Say, Texts};
 use crate::maps::places::{Click, Places, Shows, Skin, Spot, PERSONAL};
 use crate::maps::Lobby;
 use crate::template::Template;
@@ -72,7 +73,7 @@ struct Personal {
 
 /// All that should stand in a world. The keepers of a match are at the places
 /// that its signs mark.
-fn wanted(places: &Places, game: Option<&Match>) -> BTreeMap<String, Piece> {
+fn wanted(places: &Places, game: Option<&Match>, texts: &Texts) -> BTreeMap<String, Piece> {
     let mut all = BTreeMap::new();
     for npc in &places.npcs {
         let piece = Piece::Npc {
@@ -91,7 +92,7 @@ fn wanted(places: &Places, game: Option<&Match>) -> BTreeMap<String, Piece> {
         let piece = match board.shows {
             Shows::Own => Piece::Text {
                 at: board.at,
-                lines: leaderboard::own_lines(),
+                lines: texts.templates(Say::BoardOwn).to_vec(),
             },
             shows => Piece::Board {
                 at: board.at,
@@ -190,17 +191,22 @@ fn follow_lobby(mut commands: Commands, lobby: Res<Lobby>, layers: Res<Layers>) 
     }
 }
 
-type Changing = (Changed<Scenery>, Without<Despawned>);
+/// A world, what stands in it, and its match.
+type Dressed<'a> = (Entity, Ref<'a, Scenery>, Option<&'a Match>);
 
 /// Takes away what should no longer stand there, and puts up what is new.
 pub(super) fn arrange(
     mut commands: Commands,
     mut numbers: ResMut<npc::Numbers>,
-    worlds: Query<(Entity, &Scenery, Option<&Match>), Changing>,
+    texts: Res<Texts>,
+    worlds: Query<Dressed, Without<Despawned>>,
     standing: Query<(Entity, &Standing), Without<Despawned>>,
 ) {
     for (world, scenery, game) in &worlds {
-        let mut wanted = wanted(&scenery.0, game);
+        if !scenery.is_changed() && !texts.is_changed() {
+            continue;
+        }
+        let mut wanted = wanted(&scenery.0, game, &texts);
         for (entity, there) in standing.iter().filter(|(_, there)| there.world == world) {
             if wanted.get(&there.key) == Some(&there.piece) {
                 wanted.remove(&there.key);

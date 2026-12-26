@@ -4,8 +4,8 @@ use valence::prelude::*;
 
 use super::hologram::{self, Hologram};
 use super::stats::{self, Standing, Standings};
-use crate::maps::places::{Shows, PERSONAL};
-use crate::template::Template;
+use crate::config::{Say, Texts, Values};
+use crate::maps::places::Shows;
 
 /// How often the boards are worked out again, in ticks.
 const UPDATE_TICKS: i64 = 100;
@@ -17,15 +17,16 @@ struct Board {
 }
 
 impl Board {
-    fn title(self) -> &'static str {
-        match self.shows {
-            Shows::Wins => "§b§lTop Wins",
-            Shows::FinalKills => "§b§lTop Final Kills",
-            Shows::Level => "§b§lTop Level",
-            Shows::Beds => "§b§lTop Beds Broken",
-            Shows::Kills => "§b§lTop Kills",
-            Shows::Own => "",
-        }
+    fn title(self, texts: &Texts) -> String {
+        let title = match self.shows {
+            Shows::Wins => Say::BoardWins,
+            Shows::FinalKills => Say::BoardFinalKills,
+            Shows::Level => Say::BoardLevel,
+            Shows::Beds => Say::BoardBeds,
+            Shows::Kills => Say::BoardKills,
+            Shows::Own => return String::new(),
+        };
+        texts.say(title, &[])
     }
 
     fn value(self, standing: &Standing) -> u64 {
@@ -40,7 +41,7 @@ impl Board {
     }
 }
 
-fn lines(board: Board, standings: &Standings) -> Vec<String> {
+fn lines(board: Board, standings: &Standings, texts: &Texts) -> Vec<String> {
     let mut best: Vec<_> = standings
         .0
         .values()
@@ -52,7 +53,7 @@ fn lines(board: Board, standings: &Standings) -> Vec<String> {
         best.truncate(board.places);
     }
     best.sort_by_key(order);
-    let mut lines = vec![board.title().to_owned()];
+    let mut lines = vec![board.title(texts)];
     for place in 0..board.places {
         lines.push(match best.get(place) {
             Some(s) => {
@@ -60,9 +61,11 @@ fn lines(board: Board, standings: &Standings) -> Vec<String> {
                     Shows::Level => u64::from(stats::level(s.xp).0),
                     _ => board.value(s),
                 };
-                format!("§e{}. §7{} §8- §a{value}", place + 1, s.name)
+                let place = place + 1;
+                let values: Values = &[("place", &place), ("player", &s.name), ("value", &value)];
+                texts.say(Say::BoardPlace, values)
             }
-            None => format!("§8{}. -", place + 1),
+            None => texts.say(Say::BoardEmptyPlace, &[("place", &(place + 1))]),
         });
     }
     lines
@@ -77,8 +80,8 @@ pub fn spawn(
     places: usize,
 ) -> Entity {
     let board = Board { shows, places };
-    let lines = lines(board, &Standings::default());
-    let entity = hologram::spawn(commands, world, bottom, lines);
+    // `update` fills the lines in before anyone sees them.
+    let entity = hologram::spawn(commands, world, bottom, vec![String::new(); places + 1]);
     commands.entity(entity).insert(board);
     entity
 }
@@ -86,33 +89,22 @@ pub fn spawn(
 fn update(
     server: Res<Server>,
     standings: Res<Standings>,
+    texts: Res<Texts>,
     mut stale: Local<bool>,
     mut boards: Query<(Ref<Board>, &mut Hologram)>,
 ) {
     // A change is seen on its own tick only, so it is remembered until then.
-    *stale |= standings.is_changed();
+    *stale |= standings.is_changed() || texts.is_changed();
     let due = server.current_tick() % UPDATE_TICKS == 0 && std::mem::take(&mut *stale);
     for (board, mut hologram) in &mut boards {
         if !due && !board.is_added() {
             continue;
         }
-        let new = lines(*board, &standings);
+        let new = lines(*board, &standings, &texts);
         if hologram.lines != new {
             hologram.lines = new;
         }
     }
-}
-
-/// The board with the numbers of whoever looks.
-pub fn own_lines() -> Vec<Template> {
-    let lines = [
-        "&6&lYour Statistics",
-        "&7Level: &e{level}",
-        "&7Wins: &a{wins}",
-        "&7Final Kills: &a{final_kills}",
-        "&7Beds Broken: &a{beds}",
-    ];
-    lines.map(|line| Template::own(line, PERSONAL)).into()
 }
 
 pub(super) fn plugin(app: &mut App) {

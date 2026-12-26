@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use valence::prelude::{bevy_ecs, Resource};
 
 use super::save;
-use crate::config::{carry_over, GAMEPLAY_FILE, SETTINGS_FILE, SHOP_FILE};
+use crate::config::{carry_over, GAMEPLAY_FILE, SETTINGS_FILE, SHOP_FILE, TEXTS_FILE};
 
 pub const SETTINGS_NAME: &str = "config.toml";
 pub const GAMEPLAY_NAME: &str = "gameplay.toml";
 pub const SHOP_NAME: &str = "shop.toml";
+pub const TEXTS_NAME: &str = "texts.toml";
 
 /// The data folder. Always an absolute path.
 #[derive(Resource, Clone, Debug)]
@@ -89,6 +90,7 @@ impl DataDir {
         for (name, text) in [
             (SETTINGS_NAME, SETTINGS_FILE),
             (GAMEPLAY_NAME, GAMEPLAY_FILE),
+            (TEXTS_NAME, TEXTS_FILE),
         ] {
             let path = self.file(name);
             if !path.exists() {

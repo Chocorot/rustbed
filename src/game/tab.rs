@@ -24,6 +24,7 @@ use super::npc::Npc;
 use super::player::Player;
 use super::records::MatchLog;
 use super::stats::Profile;
+use crate::config::{Say, Texts, Values};
 
 /// How often pings are refreshed, in ticks.
 const PING_TICKS: i64 = 100;
@@ -80,26 +81,30 @@ struct Someone {
     profile: Option<&'static Profile>,
 }
 
-fn display(who: &SomeoneItem, matches: &Query<&Match>) -> String {
+fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts) -> String {
     let team = who.player.and_then(|player| {
         let game = matches.get(player.match_id?).ok()?;
         Some(game.base(player.team?).color)
     });
-    let title = who
-        .profile
-        .and_then(Profile::title)
-        .map_or_else(String::new, |title| format!("{}§r ", title.shown));
+    let player = &who.name.0;
     match team {
         Some(color) => {
-            let code = format::code(color);
-            let letter = &color.name()[..1];
-            format!("§{code}§l{letter} §r{title}§{code}{}", who.name.0)
+            let title = who
+                .profile
+                .and_then(Profile::title)
+                .map_or_else(String::new, |title| format!("{}§r ", title.shown));
+            let values: Values = &[
+                ("color", &format::color(color)),
+                ("letter", &&color.name()[..1]),
+                ("title", &title),
+                ("player", player),
+            ];
+            texts.say(Say::NameTabTeam, values)
         }
         None => {
-            let prefix = who
-                .profile
-                .map_or_else(String::new, |profile| profile.prefix());
-            format!("{prefix}§7{}", who.name.0)
+            let prefix = who.profile.map(|profile| profile.prefix(texts));
+            let prefix = prefix.unwrap_or_default();
+            texts.say(Say::NameLobby, &[("prefix", &prefix), ("player", player)])
         }
     }
 }
@@ -113,6 +118,7 @@ fn add_lists(mut commands: Commands, clients: Query<Entity, Added<Client>>) {
 /// Keeps each client's entries equal to who is in its world.
 fn entries(
     server: Res<Server>,
+    texts: Res<Texts>,
     matches: Query<&Match>,
     people: Query<Someone, Without<Despawned>>,
     npcs: Query<(&EntityLayerId, &UniqueId, &Npc), Without<Despawned>>,
@@ -124,7 +130,7 @@ fn entries(
     for who in &people {
         let entry = Entry {
             name: who.name.0.clone(),
-            display: Some(display(&who, &matches)),
+            display: Some(display(&who, &matches, &texts)),
             mode: *who.mode,
             ping: who.ping.0.max(0),
             listed: true,
@@ -206,32 +212,40 @@ fn entries(
 }
 
 fn headers(
+    texts: Res<Texts>,
     matches: Query<(&Match, Option<&MatchLog>)>,
     online: Query<(), With<Client>>,
-    mut viewers: Query<(Entity, &mut Client, &Player, &mut TabList), Without<Despawned>>,
+    mut viewers: Query<(Entity, &mut Client, &Username, &Player, &mut TabList), Without<Despawned>>,
 ) {
     let online = online.iter().count();
-    for (entity, mut client, player, mut tab) in &mut viewers {
+    for (entity, mut client, name, player, mut tab) in &mut viewers {
         let game = player.match_id.and_then(|id| matches.get(id).ok());
         let text = match game {
-            None => (
-                "§e§lRUSTBED\n§7Bed Wars".to_owned(),
-                format!("§7Players online: §a{online}"),
-            ),
+            None => {
+                let values: Values = &[("online", &online), ("player", &name.0)];
+                let text = |say| texts.say(say, values);
+                (text(Say::TabLobbyHeader), text(Say::TabLobbyFooter))
+            }
             Some((game, log)) => {
-                let header = format!(
-                    "§e§lBED WARS §r§7{} on §a{}",
-                    game.mode.name(),
-                    game.map.title
-                );
+                let values: Values = &[
+                    ("online", &online),
+                    ("player", &name.0),
+                    ("mode", &game.mode.name()),
+                    ("map", &game.map.title),
+                    ("players", &game.roster.len()),
+                ];
                 let footer = match log.and_then(|log| log.of(entity)) {
-                    Some(t) => format!(
-                        "§7Kills: §a{} §7Final kills: §a{} §7Beds: §a{}",
-                        t.kills, t.final_kills, t.beds
-                    ),
-                    None => format!("§7Players: §a{}", game.roster.len()),
+                    Some(t) => {
+                        let tally: Values = &[
+                            ("kills", &t.kills),
+                            ("final_kills", &t.final_kills),
+                            ("beds", &t.beds),
+                        ];
+                        texts.say(Say::TabMatchFooter, &[values, tally].concat())
+                    }
+                    None => texts.say(Say::TabWaitingFooter, values),
                 };
-                (header, footer)
+                (texts.say(Say::TabMatchHeader, values), footer)
             }
         };
         if tab.header != text {

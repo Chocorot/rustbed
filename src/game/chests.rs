@@ -26,7 +26,7 @@ use super::shop;
 use super::signals::{ChestClosed, ChestOpened, PlayerRejoined};
 use super::{physics, GameSet};
 use crate::arena;
-use crate::config::Gameplay;
+use crate::config::{Gameplay, Say, Texts};
 
 const SIZE: u16 = 27;
 
@@ -172,6 +172,7 @@ const STORED: [ItemKind; 4] = [
 #[allow(clippy::too_many_arguments)] // What opening a chest touches.
 fn use_chests(
     mut commands: Commands,
+    texts: Res<Texts>,
     gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
     mut opened: EventReader<InteractBlockEvent>,
@@ -215,7 +216,7 @@ fn use_chests(
             continue;
         }
         let Ok((owner, ender)) = found else {
-            let text = "You can't open this chest until its team is eliminated.";
+            let text = texts.say(Say::MsgChestLocked, &[]);
             replies.send(Reply::to_player(player, text));
             continue;
         };

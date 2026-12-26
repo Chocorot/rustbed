@@ -22,7 +22,7 @@ use super::reconnect::{Departures, Leaver};
 use super::signals::{ItemPickedUp, PlayerDied, PlayerRespawned, RespawnCountdown};
 use super::timer::Timer;
 use super::{drops, items, physics, GameSet, Layers};
-use crate::config::{Currency, Gameplay};
+use crate::config::{Currency, Gameplay, Say, Texts};
 use crate::map::Base;
 use crate::maps::Lobby;
 
@@ -390,6 +390,7 @@ struct JoiningClient {
 
 fn join(
     mut commands: Commands,
+    texts: Res<Texts>,
     layers: Res<Layers>,
     lobby: Res<Lobby>,
     gameplay: Res<Gameplay>,
@@ -407,7 +408,7 @@ fn join(
             EntityAttribute::GenericAttackSpeed,
             gameplay.speeds.attack_speed,
         );
-        entry.client.set_brand(crate::config::SERVER_NAME);
+        entry.client.set_brand(&texts.say(Say::Name, &[]));
         commands.entity(entry.entity).insert((
             Player::default(),
             valence::equipment::EquipmentInventorySync,
@@ -432,8 +433,10 @@ fn refuse_far(mut moves: EventReader<MovementEvent>, mut clients: Query<&mut Pos
 }
 
 /// `/lobby` and `/leave` leave a queue or a match. `/rejoin` goes back to it.
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 pub(super) fn leave_command(
     mut commands: Commands,
+    texts: Res<Texts>,
     server: Res<Server>,
     layers: Res<Layers>,
     mut invoked: EventReader<CommandInvoked>,
@@ -459,7 +462,7 @@ pub(super) fn leave_command(
             let kept = departures.leave(&leaver, tick);
             return_to_lobby(&mut commands, entity, &mut entry, layers.lobby, tick);
             if let Some(ticks) = kept {
-                let text = format!("§e/rejoin §7within §c{} §7seconds to go back.", ticks / 20);
+                let text = texts.say(Say::MsgRejoin, &[("seconds", &(ticks / 20))]);
                 replies.send(Reply::to_player(entity, text));
             }
         }

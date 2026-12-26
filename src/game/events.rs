@@ -5,7 +5,7 @@ use valence::prelude::*;
 use super::matches::{Match, Phase};
 use super::signals::TimelineReached;
 use super::GameSet;
-use crate::config::{Gameplay, TimelineStep};
+use crate::config::{Gameplay, Say, TimelineStep};
 
 /// The ticks until a step of the timeline, if it is still to come.
 pub fn until(gameplay: &Gameplay, step: TimelineStep, elapsed: i64) -> Option<i64> {
@@ -19,15 +19,15 @@ pub fn until(gameplay: &Gameplay, step: TimelineStep, elapsed: i64) -> Option<i6
 }
 
 /// What the sidebar calls a step.
-pub fn label(step: TimelineStep) -> &'static str {
+pub fn label(step: TimelineStep) -> Say {
     match step {
-        TimelineStep::DiamondTwo => "Diamond II",
-        TimelineStep::DiamondThree => "Diamond III",
-        TimelineStep::EmeraldTwo => "Emerald II",
-        TimelineStep::EmeraldThree => "Emerald III",
-        TimelineStep::BedsGone => "Bed gone",
-        TimelineStep::SuddenDeath => "Sudden Death",
-        TimelineStep::TimeUp => "Game End",
+        TimelineStep::DiamondTwo => Say::StepDiamondTwo,
+        TimelineStep::DiamondThree => Say::StepDiamondThree,
+        TimelineStep::EmeraldTwo => Say::StepEmeraldTwo,
+        TimelineStep::EmeraldThree => Say::StepEmeraldThree,
+        TimelineStep::BedsGone => Say::StepBedsGone,
+        TimelineStep::SuddenDeath => Say::StepSuddenDeath,
+        TimelineStep::TimeUp => Say::StepTimeUp,
     }
 }
 

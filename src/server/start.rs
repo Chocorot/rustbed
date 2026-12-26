@@ -14,6 +14,7 @@ use super::console::Console;
 use super::folder::SETTINGS_NAME;
 use super::gate::Closing;
 use super::{config_file, logging, restart, window, DataDir, Gate, Saver};
+use crate::config::Say;
 use crate::{game, maps, net};
 
 /// Runs a server with its data in `folder`, or next to the program.
@@ -93,6 +94,7 @@ fn host(dir: DataDir) -> Result<(Closing, Console), String> {
         _ => return Err("RUSTBED_DEV must be 0 or 1 and may only be enabled on loopback.".into()),
     };
     let gate = Gate::new(&settings, net::auth_is_off(address));
+    gate.rename(config.texts.say(Say::Name, &[]));
     let state = Host::new(&dir, address, address_override, &mut settings, &gate)?;
     let network = net::Network::bind(address, development)
         .map_err(|error| explain(&error, address, &dir))?
@@ -115,6 +117,7 @@ fn host(dir: DataDir) -> Result<(Closing, Console), String> {
         .insert_resource(settings)
         .insert_resource(config.gameplay)
         .insert_resource(crate::config::Store(std::sync::Arc::new(config.shop)))
+        .insert_resource(config.texts)
         .insert_resource(dir)
         .insert_resource(saver.clone())
         .insert_resource(gate.clone())

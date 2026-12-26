@@ -63,7 +63,7 @@ fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     let scratch = Scratch::new("first");
     let dir = scratch.dir();
     let made = dir.prepare().unwrap();
-    assert_eq!(made.len(), 7, "{made:?}");
+    assert_eq!(made.len(), 8, "{made:?}");
     for folder in [dir.maps(), dir.players(), dir.matches(), dir.logs()] {
         assert!(folder.is_dir());
     }
@@ -151,6 +151,16 @@ fn mistakes_name_the_file_and_the_line() {
             "line 2: timeline.events.0.at_seconds",
         ),
         ("gameplay.toml", "[combat\n", "line 1"),
+        (
+            "texts.toml",
+            "[messages]\nrejoined = \"{playr} is back\"",
+            "line 2: messages.rejoined",
+        ),
+        (
+            "texts.toml",
+            "[titles]\ndraw = [\"a\",\n\"{b}\"]",
+            "line 3: titles.draw.1",
+        ),
     ] {
         let found = errors(name, text);
         assert!(found.starts_with(name), "{text:?} gave {found}");
@@ -305,7 +315,17 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     fs::write(&config, "motd = \"New\"\nmax_players = 4").unwrap();
     let prices = SHOP_FILE.replacen("price = \"4 iron\"", "price = \"2 gold\"", 1);
     fs::write(scratch.path().join("shop.toml"), prices).unwrap();
+    let texts = "name = \"Mine\"\n[messages]\njoined_lobby = \"Hi {player}\"\nleft_server = \"\"";
+    fs::write(scratch.path().join("texts.toml"), texts).unwrap();
     run(&mut app, &typed, "reload");
+    assert_eq!(gate.name(), "Mine");
+    let (_, mut one) = connect(&mut app, "One");
+    let (two, _) = connect(&mut app, "Two");
+    tick(&mut app, 2);
+    assert!(said(&mut one).contains(&"Hi Two".to_owned()));
+    app.world_mut().entity_mut(two).insert(Despawned);
+    tick(&mut app, 2);
+    assert!(said(&mut one).is_empty(), "an empty text is not sent");
     assert_eq!((gate.motd().as_str(), gate.max_players()), ("New", 4));
     let shop = &app.world().resource::<Store>().0;
     assert_eq!(shop.items[0].costs[0].price.currency, Currency::Gold);

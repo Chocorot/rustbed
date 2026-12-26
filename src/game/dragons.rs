@@ -19,7 +19,7 @@ use super::matches::{Match, MatchId, Phase};
 use super::player::Player;
 use super::signals::TimelineReached;
 use super::GameSet;
-use crate::config::{Gameplay, TimelineStep};
+use crate::config::{Gameplay, Say, Texts, TimelineStep};
 
 /// The most dragons of one match: two for each of eight teams.
 pub const LIMIT: usize = 16;
@@ -204,6 +204,7 @@ fn add_bars(mut commands: Commands, clients: Query<Entity, Added<Client>>) {
 /// Shows the time left during sudden death, on releases that have boss bars.
 fn bars(
     server: Res<Server>,
+    texts: Res<Texts>,
     gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
     mut viewers: Query<(&mut Client, &VisibleChunkLayer, &mut Bar), Without<Despawned>>,
@@ -229,7 +230,9 @@ fn bars(
             })
         });
         let title = |left| {
-            format!("§c§lSUDDEN DEATH §r§7- ends in §f{}", format::clock(left)).into_cow_text()
+            let time = format::clock(left);
+            let title = texts.say(Say::BossSuddenDeath, &[("time", &time)]);
+            title.into_cow_text()
         };
         let old = bar.0;
         if let Some((id, _)) = old.filter(|(id, _)| shown.is_none_or(|(new, ..)| new != *id)) {
