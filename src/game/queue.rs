@@ -164,6 +164,13 @@ fn handle(
                 ));
                 continue;
             }
+            if foes.is_some() && group.len() == most {
+                let mode = request.mode.name();
+                reply(&format!(
+                    "Your party fills all {most} places of {mode}, which leaves none for bots."
+                ));
+                continue;
+            }
         }
         // Who asks for a map joins only a match that will keep it.
         let fits = |game: &Match| {
