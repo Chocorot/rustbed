@@ -3384,7 +3384,9 @@ fn play(server: &mut Server, table: &'static Table) -> Result<()> {
             reason: Cow::Owned("Goodbye".into_text()),
         },
     )?;
-    let after = peer.flush_until(server, "kicked Goodbye")?;
+    let mut after = peer.flush_until(server, "kicked Goodbye")?;
+    // The characters nearby may turn to the player at any moment.
+    after.retain(|line| !line.starts_with("look ") && !line.starts_with("head "));
     ensure!(after.is_empty(), "unexpected packets: {after:?}");
     // Answers the keep-alive from earlier. The game never asked for it itself,
     // so this comes last: it makes the game drop the player.
