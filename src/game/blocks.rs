@@ -13,6 +13,7 @@ use super::matches::{Match, MatchId};
 use super::mining::{self, Digger};
 use super::player::{Life, PlayerQuery, PlayerQueryItem};
 use super::signals::{BedBroken, BlockBroken, BlockPlaced};
+use super::ui::{Priority, ShowActionBar};
 use super::{chests, drops, items, physics};
 use crate::arena;
 use crate::config::Gameplay;
@@ -42,7 +43,7 @@ pub fn beneath(game: &Match, pos: BlockPos) -> BlockState {
 
 /// Whether nothing may be put here.
 pub fn is_protected(game: &Match, pos: BlockPos) -> bool {
-    !game.map.build.contains(pos) || game.map.protected.contains(&pos)
+    game.map.is_protected(pos)
 }
 
 fn in_reach(gameplay: &Gameplay, eye: DVec3, block: BlockPos) -> bool {
@@ -158,6 +159,48 @@ fn place(
             pos,
             block,
         });
+    }
+}
+
+/// Says why nothing came of placing something in a protected area.
+fn explain(
+    matches: Query<(&Match, &ChunkLayer), Without<Despawned>>,
+    mut events: EventReader<InteractBlockEvent>,
+    clients: Query<PlayerQuery, Without<Despawned>>,
+    mut bars: EventWriter<ShowActionBar>,
+) {
+    for event in events.read() {
+        let Ok(entry) = clients.get(event.client) else {
+            continue;
+        };
+        if event.hand == Hand::Off {
+            continue;
+        }
+        let held = entry.inventory.slot(entry.held.slot());
+        let tower = items::tag(held) == Some("tower");
+        let block = items::placed_block(held.item).is_some();
+        let other = matches!(held.item, ItemKind::Tnt | ItemKind::WaterBucket);
+        let game = entry
+            .player
+            .alive()
+            .and_then(|seat| matches.get(seat.id).ok());
+        let Some((game, layer)) = game.filter(|_| !held.is_empty()) else {
+            continue;
+        };
+        let sneaking = entry.entity_flags.sneaking();
+        let clicked = layer.block(event.position);
+        if clicked.is_some_and(|block| chests::opens(block.state, sneaking, false)) {
+            continue;
+        }
+        let pos = event.position.get_in_direction(event.face);
+        if game.playing() && (block || other || tower) && is_protected(game, pos) {
+            bars.send(ShowActionBar {
+                player: event.client,
+                priority: Priority::Alert,
+                text: "§cYou cannot build here!".into(),
+                ticks: 30,
+            });
+        }
     }
 }
 
@@ -318,7 +361,7 @@ fn digging(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(EventLoopUpdate, (place, dig).chain());
+    app.add_systems(EventLoopUpdate, (explain, place, dig).chain());
 }
 
 #[cfg(test)]

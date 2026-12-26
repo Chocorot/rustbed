@@ -107,8 +107,9 @@ with the file, the line and what is wrong.
 - Each section has comments in the file. Times are in ticks (20 a second),
   speeds in blocks per second.
 - `[combat]` health, damage, reach, knockback; `[generators]` how often
-  resources appear, the most that pile up and how long a new item waits; `[rounds]` respawn and result
-  times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` the second
+  resources appear, the most that pile up and how long a new item waits, for
+  maps that do not say it in their own [`map.toml`](maps.md#maptoml);
+  `[rounds]` respawn and result times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` the second
   of a match at which generators improve, beds go, dragons come and it ends.
 - `[healing]` how fast health comes back; `[projectiles]` thrown items, arrows,
   fireballs, TNT and explosions; `[speeds]` flying and attack speed.

@@ -18,6 +18,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from mapmaker import java, maps, render  # noqa: E402
 
 INCLUDED = pathlib.Path(__file__).resolve().parent.parent / "src/maps/included"
+# What every map can set for itself; the server writes the same for new maps.
+SETTINGS = INCLUDED.parent / "settings.toml"
 MODES = {2: ("bedwars_two_four",),
          4: ("bedwars_four_three", "bedwars_four_four"),
          8: ("bedwars_eight_one", "bedwars_eight_two")}
@@ -29,6 +31,8 @@ def build(name, title, make):
     teams = sum(1 for lines in blocks.signs.values() if lines[0] == "[spawn]")
     modes = ", ".join(f'"{mode}"' for mode in MODES.get(teams, ()))
     toml = f'name = "{title}"\nauthor = "Rustbed"\nmodes = [{modes}]\n'
+    if teams:
+        toml += SETTINGS.read_text()
     spawn = (0, 101, 0) if teams else (0, 65, 16)
     return blocks, java.world(blocks, title, spawn, toml)
 

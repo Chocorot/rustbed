@@ -1,6 +1,6 @@
 //! A map as plain data: what a match needs to know, and its blocks.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use valence::layer::chunk::Chunk;
@@ -242,6 +242,19 @@ pub struct GeneratorSite {
     pub item: ItemKind,
 }
 
+/// A place that must stay free, and how far around it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Zone {
+    pub at: BlockPos,
+    pub radius: i32,
+}
+
+/// Whether two places are this close: in a circle, and as far up and down.
+fn within(a: BlockPos, b: BlockPos, radius: i32) -> bool {
+    let (x, y, z) = (a.x - b.x, a.y - b.y, a.z - b.z);
+    y.abs() <= radius && x.abs().max(z.abs()) <= radius && x * x + z * z <= radius * radius
+}
+
 #[derive(Clone)]
 pub struct Map {
     /// The name of its folder, which settings and commands use.
@@ -259,14 +272,32 @@ pub struct Map {
     pub build: Region,
     /// Below this height a player dies.
     pub void_height: f64,
-    /// Places where no block may be put.
-    pub protected: HashSet<BlockPos>,
+    /// The places around which no block may be put.
+    pub zones: Vec<Zone>,
+    /// How far around a bed is open all the same, so that it can be covered.
+    pub bed_free: i32,
+    /// What its `map.toml` says about its generators, over `gameplay.toml`.
+    pub rates: toml::Table,
     pub blocks: Blocks,
     pub block_entities: BlockEntities,
     pub chunks: Chunks,
 }
 
 impl Map {
+    /// Whether nothing may be put here.
+    pub fn is_protected(&self, pos: BlockPos) -> bool {
+        // Where someone or something is, also beside a bed.
+        let taken = |zone: &Zone| zone.at == pos || zone.at.get_in_direction(Direction::Up) == pos;
+        if !self.build.contains(pos) || self.zones.iter().any(taken) {
+            return true;
+        }
+        let mut beds = self.bases.iter().flat_map(Base::bed_blocks);
+        self.zones
+            .iter()
+            .any(|zone| within(zone.at, pos, zone.radius))
+            && !beds.any(|bed| within(bed, pos, self.bed_free))
+    }
+
     /// The chunks that a match needs besides those with blocks: the build box
     /// and every place where players are put.
     fn reached(&self) -> impl Iterator<Item = [i32; 2]> + '_ {

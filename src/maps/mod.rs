@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use valence::prelude::*;
 
+use crate::config::{Gameplay, Generators};
 use crate::game::commands::{self, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use crate::game::matches::Maps;
 use crate::game::signals::Reloaded;
@@ -46,8 +47,9 @@ pub struct Catalog(Vec<Vec<String>>);
 
 /// The maps of the folder, with the included ones written into it first. If the
 /// folder cannot be used, the included ones are played from the program.
-fn load_all(dir: &MapsDir) -> Vec<Report> {
-    let loaded = library::unpack_included(&dir.0).and_then(|()| library::load_folder(&dir.0));
+fn load_all(dir: &MapsDir, rates: &Generators) -> Vec<Report> {
+    let loaded =
+        library::unpack_included(&dir.0).and_then(|()| library::load_folder(&dir.0, rates));
     loaded.unwrap_or_else(|error| {
         tracing::warn!(
             "Cannot use the maps folder {}: {error:#}. Playing the included maps.",
@@ -89,7 +91,8 @@ impl Plugin for HostedMaps {
     fn build(&self, app: &mut App) {
         app.init_resource::<MapsDir>();
         let dir = app.world().resource::<MapsDir>().clone();
-        let reports = load_all(&dir);
+        app.init_resource::<Gameplay>();
+        let reports = load_all(&dir, &app.world().resource::<Gameplay>().generators);
         let (maps, catalog) = apply(&reports);
         tracing::info!("Loaded {} maps from {}", maps.len(), dir.0.display());
         let lobby = library::lobby_of(&reports).cloned().or_else(|| {
@@ -107,6 +110,7 @@ fn reload(
     mut requests: EventReader<ReloadMaps>,
     mut reloaded: EventReader<Reloaded>,
     dir: Option<Res<MapsDir>>,
+    gameplay: Res<Gameplay>,
     mut maps: ResMut<Maps>,
     mut catalog: ResMut<Catalog>,
 ) {
@@ -119,20 +123,20 @@ fn reload(
     if requests.read().count() + reloaded.read().count() == 0 {
         return;
     }
-    let reports = load_all(&dir);
+    let reports = load_all(&dir, &gameplay.generators);
     (maps.0, *catalog) = apply(&reports);
     tracing::info!("Loaded {} maps from {}", maps.0.len(), dir.0.display());
 }
 
 /// The report on one map, read afresh so that changes show.
-fn check(dir: Option<&MapsDir>, name: &str) -> Vec<String> {
+fn check(dir: Option<&MapsDir>, rates: &Generators, name: &str) -> Vec<String> {
     let missing = || vec![format!("There is no map called {name}. Try /map list.")];
     if !library::valid_name(name) {
         return missing();
     }
     let report = match dir {
         Some(dir) => library::entry_of(&dir.0, name).map(|entry| {
-            library::load_entry(&dir.0, &entry).map_err(|error| format!("{name}: {error:#}"))
+            library::load_entry(&dir.0, &entry, rates).map_err(|error| format!("{name}: {error:#}"))
         }),
         None => None,
     };
@@ -145,6 +149,7 @@ fn check(dir: Option<&MapsDir>, name: &str) -> Vec<String> {
 
 fn command(
     dir: Option<Res<MapsDir>>,
+    gameplay: Res<Gameplay>,
     maps: Res<Maps>,
     catalog: Res<Catalog>,
     mut invoked: EventReader<CommandInvoked>,
@@ -160,7 +165,7 @@ fn command(
                 .map(|map| format!("{}: {} bases", map.name, map.bases.len()))
                 .collect(),
             ["list"] => catalog.0.concat(),
-            ["check", name] => check(dir.as_deref(), name),
+            ["check", name] => check(dir.as_deref(), &gameplay.generators, name),
             ["reload"] => {
                 reloads.send(ReloadMaps);
                 vec!["Reading the maps again. A new lobby needs a restart.".into()]

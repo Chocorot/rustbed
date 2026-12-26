@@ -131,7 +131,7 @@ pub enum Priority {
     Tracker,
     /// What an arrow hit.
     Target,
-    #[allow(dead_code)] // For warnings.
+    /// Why something did not work.
     Alert,
 }
 

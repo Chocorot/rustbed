@@ -205,7 +205,7 @@ calls `leaving_is_final` first.
 
 A `Map` has its name and title, modes, bases (spawn and yaw, bed, shop,
 upgrades, forges, team chest, ender chest), diamond and emerald sites, waiting
-spawn and area, spectator spawn, build box, void height, protected places,
+spawn and area, spectator spawn, build box, void height, protected zones,
 blocks and block entities. A team's number is its place in `bases`. Read all
 positions from the map. `Lobby` is the same idea for the lobby.
 

@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
+/// A day, the longest time that a setting in ticks may name.
+pub const MAX_TICKS: i64 = 20 * 60 * 60 * 24;
+
 /// Server settings, `config.toml`.
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -339,6 +342,43 @@ impl Default for Generators {
             forge_emerald_ticks: 1_200,
             pickup_delay_ticks: 10,
         }
+    }
+}
+
+impl Generators {
+    /// Every setting with the least and the most it may be.
+    pub fn ranges(&self) -> Vec<(&'static str, i64, i64, i64)> {
+        let mut ranges = vec![
+            ("forge_speed", self.forge_speed, 1, 1_000),
+            ("pickup_delay_ticks", self.pickup_delay_ticks, 0, MAX_TICKS),
+        ];
+        for (name, ticks) in [
+            ("iron_ticks", self.iron_ticks),
+            ("gold_ticks", self.gold_ticks),
+            ("team_iron_ticks", self.team_iron_ticks),
+            ("team_gold_ticks", self.team_gold_ticks),
+            ("diamond_ticks", self.diamond_ticks),
+            ("diamond_two_ticks", self.diamond_two_ticks),
+            ("diamond_three_ticks", self.diamond_three_ticks),
+            ("emerald_ticks", self.emerald_ticks),
+            ("emerald_two_ticks", self.emerald_two_ticks),
+            ("emerald_three_ticks", self.emerald_three_ticks),
+            ("team_emerald_ticks", self.team_emerald_ticks),
+            ("team_emerald_two_ticks", self.team_emerald_two_ticks),
+            ("team_emerald_three_ticks", self.team_emerald_three_ticks),
+            ("forge_emerald_ticks", self.forge_emerald_ticks),
+        ] {
+            ranges.push((name, ticks, 1, MAX_TICKS));
+        }
+        for (name, limit) in [
+            ("iron_limit", self.iron_limit),
+            ("gold_limit", self.gold_limit),
+            ("diamond_limit", self.diamond_limit),
+            ("emerald_limit", self.emerald_limit),
+        ] {
+            ranges.push((name, limit.into(), 1, 127));
+        }
+        ranges
     }
 }
 
@@ -697,7 +737,8 @@ item_up = 0.1
 item_gravity = 0.04
 item_drag = 0.98
 
-# Iron and gold at each forge. The "team_" lines are for teams of three or four.
+# For maps whose own map.toml does not say it. Iron and gold at each forge. The
+# "team_" lines are for teams of three or four.
 [generators]
 iron_ticks = 20
 iron_limit = 48

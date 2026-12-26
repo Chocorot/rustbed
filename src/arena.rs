@@ -2,11 +2,9 @@
 //! server plays the maps in `maps/`; these remain for tests and as a last
 //! resort.
 
-use std::collections::HashSet;
-
 use valence::prelude::*;
 
-use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region};
+use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region, Zone};
 use crate::maps::Lobby;
 
 pub const FLOOR: i32 = 64;
@@ -188,7 +186,7 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
     }
 
     let teams = modes[0].team_count();
-    let mut protected = HashSet::new();
+    let mut zones = Vec::new();
     let bases: Vec<_> = ISLANDS
         .into_iter()
         .step_by(ISLANDS.len() / teams)
@@ -206,7 +204,10 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
             blocks.set(base.bed.head, bed.set(PropName::Part, PropValue::Head));
             let spawn = BlockPos::from(DVec3::from(base.spawn));
             for site in [base.shop, base.upgrades, base.forge, spawn] {
-                protected.extend([site, site.get_in_direction(Direction::Up)]);
+                zones.push(Zone {
+                    at: site,
+                    radius: 0,
+                });
             }
             base
         })
@@ -226,7 +227,9 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
             max: BlockPos::new(REACH, 82, REACH),
         },
         void_height: VOID_HEIGHT,
-        protected,
+        zones,
+        bed_free: 0,
+        rates: Default::default(),
         blocks,
         block_entities: Default::default(),
         chunks: Chunks::default(),

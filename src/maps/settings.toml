@@ -1,0 +1,43 @@
+
+# Where nothing can be placed: this many blocks around each place, and as far up
+# and down. 0 is only the place itself. For this map only.
+[protection]
+# Where a team appears.
+spawn = 5
+# Where a base's iron and gold appear.
+generator = 5
+# The shop keeper and the upgrades keeper.
+shop = 2
+diamond = 3
+emerald = 3
+# Always open around a bed, so that it can be covered.
+bed_free = 4
+
+# How fast the generators are, in ticks (20 a second), and the most items that
+# pile up. For this map only. Delete a line to use the one of gameplay.toml.
+[generators]
+# Iron and gold at a base. The "team_" lines are for teams of three or four.
+iron_ticks = 20
+iron_limit = 48
+gold_ticks = 80
+gold_limit = 16
+team_iron_ticks = 13
+team_gold_ticks = 60
+# Tiers II and III come with the timeline.
+diamond_ticks = 600
+diamond_two_ticks = 460
+diamond_three_ticks = 240
+diamond_limit = 4
+emerald_ticks = 1300
+emerald_two_ticks = 1000
+emerald_three_ticks = 700
+emerald_limit = 2
+team_emerald_ticks = 1120
+team_emerald_two_ticks = 800
+team_emerald_three_ticks = 560
+# How much faster the Golden and Emerald Forge make a base.
+forge_speed = 2
+# Emeralds at a base with the Emerald or Molten Forge.
+forge_emerald_ticks = 1200
+# How long a new item lies there before anyone can take it.
+pickup_delay_ticks = 10

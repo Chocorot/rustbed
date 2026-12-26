@@ -76,7 +76,7 @@ fn every_included_map_passes_the_check_without_findings() {
     for map in arenas() {
         for base in &map.bases {
             let spawn = BlockPos::from(DVec3::from(base.spawn));
-            assert!(map.protected.contains(&spawn), "{} {spawn:?}", map.name);
+            assert!(map.is_protected(spawn), "{} {spawn:?}", map.name);
         }
     }
     let lobby = reports[0].lobby.as_ref().unwrap();
@@ -415,7 +415,7 @@ fn a_folder_is_read_but_the_world_is_left_as_it_is() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(folder.0.join("fine"), folder.0.join("link")).unwrap();
 
-    let reports = library::load_folder(&folder.0).unwrap();
+    let reports = library::load_folder(&folder.0, &Generators::default()).unwrap();
     let loaded: Vec<_> = reports
         .iter()
         .filter(|report| report.loaded())
@@ -435,7 +435,7 @@ fn a_folder_is_read_but_the_world_is_left_as_it_is() {
     // A changed map.toml is used and kept.
     let changed = "name = \"Mine \\\"§c\\\"\"\nauthor = \"me\"\nmodes = [\"solo\"]\n";
     std::fs::write(folder.0.join("fine/map.toml"), changed).unwrap();
-    let report = library::load_entry(&folder.0, "fine").unwrap();
+    let report = library::load_entry(&folder.0, "fine", &Generators::default()).unwrap();
     assert!(text(&report).contains("needs 8 bases"), "{}", text(&report));
     assert_eq!(report.map.unwrap().title, "Mine \"c\"");
     let kept = std::fs::read_to_string(folder.0.join("fine/map.toml")).unwrap();
@@ -453,7 +453,7 @@ fn included_maps_are_unpacked_once_and_never_overwritten() {
         std::fs::read_to_string(edited).unwrap(),
         "name = \"Edited\"\n"
     );
-    let reports = library::load_folder(&folder.0).unwrap();
+    let reports = library::load_folder(&folder.0, &Generators::default()).unwrap();
     assert_eq!(reports.iter().filter(|report| report.loaded()).count(), 7);
     assert!(library::lobby_of(&reports).is_some());
 }
@@ -702,7 +702,7 @@ fn sponge_schematics_of_both_versions_are_read() {
 
         let folder = Folder::new(&format!("schem{version}"));
         std::fs::write(folder.0.join("hall.schem"), schematic(version)).unwrap();
-        let report = library::load_entry(&folder.0, "hall.schem").unwrap();
+        let report = library::load_entry(&folder.0, "hall.schem", &Generators::default()).unwrap();
         assert!(report.lobby.is_some(), "{}", text(&report));
     }
     let whole = schematic(2);
@@ -710,4 +710,135 @@ fn sponge_schematics_of_both_versions_are_read() {
     let huge =
         compound! { "Version" => 2, "Width" => -1_i16, "Height" => -1_i16, "Length" => -1_i16 };
     assert!(schem::read(&packed(&huge, true)).is_err());
+}
+
+/// The files of a small map with this `map.toml`.
+fn with_settings(text: &str) -> Report {
+    let mut files = fixture("new");
+    files.insert("map.toml".into(), text.as_bytes().to_vec());
+    load(files)
+}
+
+#[test]
+fn a_new_map_toml_lists_every_setting_with_its_value() {
+    let folder = Folder::new("settings");
+    folder.put("fine", &fixture("new"));
+    let rates = Generators {
+        iron_ticks: 33,
+        ..Default::default()
+    };
+    library::load_entry(&folder.0, "fine", &rates).unwrap();
+    let written = std::fs::read_to_string(folder.0.join("fine/map.toml")).unwrap();
+    let table: toml::Table = written.parse().unwrap();
+    let section: Generators = table["generators"].clone().try_into().unwrap();
+    assert_eq!(section, rates);
+    let own = table["generators"].as_table().unwrap();
+    assert_eq!(own.len(), rates.ranges().len());
+    let keep: meta::Protection = table["protection"].clone().try_into().unwrap();
+    assert_eq!(keep, meta::Protection::default());
+    assert_eq!(table["protection"].as_table().unwrap().len(), 6);
+    assert!(written.contains("# Tiers II and III"), "{written}");
+    let report = library::load_entry(&folder.0, "fine", &rates).unwrap();
+    assert!(report.findings.0.is_empty(), "{}", text(&report));
+
+    // The included maps have the same lines.
+    for map in arenas() {
+        let lines = toml::Table::try_from(Generators::default()).unwrap();
+        assert_eq!(map.rates, lines, "{}", map.name);
+    }
+}
+
+#[test]
+fn a_wrong_line_of_a_map_is_named_and_the_others_still_count() {
+    let report = with_settings(
+        "colour = 1\n[protection]\nspawn = 99\nshop = 0\n\
+         [generators]\niron_ticks = 0\ngold_ticks = 7\ngold_tick = 3\niron_limit = \"many\"\n",
+    );
+    let said = text(&report);
+    for part in [
+        "no setting called colour",
+        "protection.spawn is not used: must be from 0 to 32, not 99",
+        "generators.iron_ticks is not used: must be from 1",
+        "generators.gold_tick is not used: unknown field",
+        "generators.iron_limit is not used: invalid type",
+    ] {
+        assert!(said.contains(part), "{part} in {said}");
+    }
+    let map = report.map.expect("it can be played");
+    assert_eq!(map.rates.len(), 1);
+    assert_eq!(map.rates["gold_ticks"].as_integer(), Some(7));
+    let radius = |at| map.zones.iter().find(|zone| zone.at == at).unwrap().radius;
+    assert_eq!(radius(map.bases[0].shop), 0);
+    assert_eq!(radius(map.bases[0].forge), 5);
+}
+
+#[test]
+fn the_area_around_a_spawn_is_protected_but_a_bed_can_be_covered() {
+    for map in arenas() {
+        for base in &map.bases {
+            let name = format!("{} {}", map.name, base.name());
+            let spawn = BlockPos::from(DVec3::from(base.spawn));
+            let beside = |pos: BlockPos, x, y, z| BlockPos::new(pos.x + x, pos.y + y, pos.z + z);
+            assert!(map.is_protected(spawn), "{name}");
+            assert!(map.is_protected(beside(base.forge, 1, 2, 0)), "{name}");
+            for bed in base.bed_blocks() {
+                for (x, y, z) in (-2..=2)
+                    .flat_map(|x| (0..=2).flat_map(move |y| (-2..=2).map(move |z| (x, y, z))))
+                {
+                    let pos = beside(bed, x, y, z);
+                    assert!(!map.is_protected(pos), "{name} {pos:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn two_maps_at_once_keep_their_own_areas_and_speeds() {
+    let mut app = setup(true);
+    let [slow, fast] = ["iron_ticks = 40", "iron_ticks = 5"].map(|line| {
+        let spawn = if line.ends_with("40") { 0 } else { 6 };
+        let text = format!("[protection]\nspawn = {spawn}\n[generators]\nteam_{line}\n");
+        let mut map = Map::clone(&with_settings(&text).map.unwrap());
+        map.name = line.replace(" = ", "_");
+        Arc::new(map)
+    });
+    let mut clients = Vec::new();
+    let mut ids = Vec::new();
+    for (map, names) in [(&slow, ["Ann", "Ben"]), (&fast, ["Cat", "Dan"])] {
+        app.world_mut().resource_mut::<Maps>().0 = vec![map.clone()];
+        let players = names.map(|name| connect(&mut app, name));
+        for (entity, mut client) in players {
+            queue(&mut client, Mode::FourVsFour);
+            clients.push((entity, client));
+        }
+        tick(&mut app, START_DELAY + 5);
+        ids.push(player(&app, clients.last().unwrap().0).seat().unwrap().id);
+    }
+    assert_ne!(ids[0], ids[1]);
+    let made = |app: &mut App, id| {
+        let world = app.world_mut();
+        let mut drops = world.query::<(&crate::game::drops::Drop, &valence::entity::item::Stack)>();
+        let own = drops.iter(world).filter(|(drop, _)| drop.id == id);
+        let iron = own.filter(|(_, stack)| stack.0.item == ItemKind::IronIngot);
+        iron.map(|(_, stack)| i32::from(stack.0.count)).sum::<i32>()
+    };
+    let before = [made(&mut app, ids[0]), made(&mut app, ids[1])];
+    tick(&mut app, 80);
+    let grown = [0, 1].map(|n| made(&mut app, ids[n]) - before[n]);
+    assert!((3..=6).contains(&grown[0]), "{grown:?}");
+    assert!((28..=36).contains(&grown[1]), "{grown:?}");
+    let near = |app: &App, n: usize| {
+        let game = app
+            .world()
+            .get::<crate::game::matches::Match>(ids[n])
+            .unwrap();
+        let base = &game.map.bases[0];
+        let spawn = DVec3::from(base.spawn);
+        // On the side away from the bed, around which it is open.
+        let away = (spawn - arena::feet(base.bed.foot)).normalize() * 5.5;
+        let place = BlockPos::from(spawn + DVec3::new(away.x, 0.0, away.z));
+        crate::game::blocks::is_protected(game, place)
+    };
+    assert_eq!([near(&app, 0), near(&app, 1)], [false, true]);
 }

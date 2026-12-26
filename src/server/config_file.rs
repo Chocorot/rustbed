@@ -11,8 +11,7 @@ use super::folder::{DataDir, GAMEPLAY_NAME, SETTINGS_NAME};
 use crate::arena::Mode;
 use crate::config::{Gameplay, Prices, Settings, UpgradeCosts};
 
-/// A day, the longest time that a setting in ticks may name.
-const MAX_TICKS: f64 = 20.0 * 60.0 * 60.0 * 24.0;
+const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
 
 #[derive(Debug)]
 pub struct Config {
@@ -219,7 +218,6 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
         file.range(key, value, low, high);
     }
     check_feel(file, gameplay);
-    let rates = &gameplay.generators;
     let rounds = &gameplay.rounds;
     for (key, value, low) in [
         ("combat.hurt_ticks", combat.hurt_ticks, 0.0),
@@ -234,49 +232,6 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
             gameplay.healing.interval_ticks,
             0.0,
         ),
-        ("generators.iron_ticks", rates.iron_ticks, 1.0),
-        ("generators.gold_ticks", rates.gold_ticks, 1.0),
-        ("generators.team_iron_ticks", rates.team_iron_ticks, 1.0),
-        ("generators.team_gold_ticks", rates.team_gold_ticks, 1.0),
-        ("generators.diamond_ticks", rates.diamond_ticks, 1.0),
-        ("generators.diamond_two_ticks", rates.diamond_two_ticks, 1.0),
-        (
-            "generators.diamond_three_ticks",
-            rates.diamond_three_ticks,
-            1.0,
-        ),
-        ("generators.emerald_ticks", rates.emerald_ticks, 1.0),
-        ("generators.emerald_two_ticks", rates.emerald_two_ticks, 1.0),
-        (
-            "generators.emerald_three_ticks",
-            rates.emerald_three_ticks,
-            1.0,
-        ),
-        (
-            "generators.team_emerald_ticks",
-            rates.team_emerald_ticks,
-            1.0,
-        ),
-        (
-            "generators.team_emerald_two_ticks",
-            rates.team_emerald_two_ticks,
-            1.0,
-        ),
-        (
-            "generators.team_emerald_three_ticks",
-            rates.team_emerald_three_ticks,
-            1.0,
-        ),
-        (
-            "generators.forge_emerald_ticks",
-            rates.forge_emerald_ticks,
-            1.0,
-        ),
-        (
-            "generators.pickup_delay_ticks",
-            rates.pickup_delay_ticks,
-            0.0,
-        ),
         ("rounds.respawn_ticks", rounds.respawn_ticks, 0.0),
         ("rounds.results_ticks", rounds.results_ticks, 0.0),
         ("rounds.pickup_delay_ticks", rounds.pickup_delay_ticks, 0.0),
@@ -288,20 +243,10 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
     ] {
         file.range(key, value as f64, low, MAX_TICKS);
     }
-    for (name, limit) in [
-        ("iron_limit", rates.iron_limit),
-        ("gold_limit", rates.gold_limit),
-        ("diamond_limit", rates.diamond_limit),
-        ("emerald_limit", rates.emerald_limit),
-    ] {
-        file.range(&format!("generators.{name}"), limit.into(), 1.0, 127.0);
+    for (name, value, low, high) in gameplay.generators.ranges() {
+        let key = format!("generators.{name}");
+        file.range(&key, value as f64, low as f64, high as f64);
     }
-    file.range(
-        "generators.forge_speed",
-        rates.forge_speed as f64,
-        1.0,
-        1000.0,
-    );
     check_prices(file, "prices", &gameplay.prices.0, &Prices::default().0);
     let upgrades = UpgradeCosts::default().0;
     check_prices(file, "upgrades", &gameplay.upgrades.0, &upgrades);

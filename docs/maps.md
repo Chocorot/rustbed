@@ -76,7 +76,34 @@ Written the first time the map loads. Change it in any text editor, then
 name = "Sky Temple"        # what players see
 author = "you"
 modes = []                 # solo, doubles, 3v3v3v3, 4v4v4v4, 4v4
+
+[protection]               # nothing can be placed this many blocks around
+spawn = 5
+generator = 5              # a base's iron and gold
+shop = 2                   # both keepers
+diamond = 3
+emerald = 3
+bed_free = 4               # always open around a bed, so it can be covered
+
+[generators]               # how fast they are, in ticks (20 a second)
+iron_ticks = 20
+gold_ticks = 80
+diamond_ticks = 600
+emerald_ticks = 1300       # and more: the written file lists them all
 ```
+
+**Each map has its own settings.** A change in one map never changes another,
+also while both are being played. `map reload` applies it to matches made after
+it.
+
+- **Protection** counts in a circle, and as far up and down. From 0 (only the
+  place itself) to 32. It keeps out blocks, TNT, water, pop-up towers and bridge
+  eggs. A line that is missing has the number above.
+- **Generators** take any line of `[generators]` in `gameplay.toml`. A line that
+  is missing takes the one of `gameplay.toml`.
+- A `map.toml` from before these sections stays as it is. Copy the sections from
+  an included map, such as `maps/sky_temple/map.toml`.
+- `map check` names a wrong line. That line is not used; the others are.
 
 With `modes` empty, the number of teams decides: 8 teams play Solo and Doubles,
 4 teams 3v3v3v3 and 4v4v4v4, 2 teams 4v4. The `maps` setting can limit which
@@ -109,6 +136,9 @@ Rustbed brings six maps and the lobby, and writes each into `maps/` if its
 folder is not there. A newer Rustbed replaces them only if they are still exactly
 as it wrote them, so you can open them in Minecraft and change them. Delete a
 folder to get the original back at the next start.
+
+A new line for every map goes into `src/maps/settings.toml`: the server and
+`tools/make_maps.py` both write it.
 
 When you change an included map in `tools/mapmaker`, add the old digest to
 `EARLIER` in `src/maps/library.rs`, or hosts keep the old one.
@@ -146,6 +176,7 @@ is played anyway. `map list` shows every map and whether it loaded.
 | share the bed | Give every team its own bed |
 | has no `[shop]` / `[generator]` sign | Add the sign for that team |
 | is inside a block / over the void | Move the sign onto a floor with air above |
+| map.toml: ... is not used | Correct that line, or delete it |
 | outside the build box | Move the `[corner]` signs further out |
 | platform ... is joined to the map | Separate the waiting platform from everything |
 | players see only ... blocks far | Make the map narrower than 512 blocks |

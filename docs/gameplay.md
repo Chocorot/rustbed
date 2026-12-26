@@ -333,8 +333,9 @@ you (a fireball or TNT jump). The fall after it does half damage.
 ## Blocks and falls
 
 Arena structures are permanent, and so are the water and lava of a map. Nothing
-can be built where a team spawns, at generators or at keepers. It is always day,
-and it never rains.
+can be placed around a team's spawn, generators and keepers. How far is set by
+[each map](maps.md#maptoml). Around a bed it is always open, so you can cover it.
+It is always day, and it never rains.
 
 Players can mine placed blocks and destroy either half of an enemy bed. A mined
 block drops as an item; one that an explosion destroys is gone. Blocks take as

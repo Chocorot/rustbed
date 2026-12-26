@@ -13,6 +13,7 @@ use super::files::{self, Files};
 use super::lobby::Lobby;
 use super::markers::Kind;
 use super::{build, lobby, markers, meta, schem, world};
+use crate::config::Generators;
 use crate::map::Map;
 
 /// The folder of the lobby that the server uses, if there are several.
@@ -48,6 +49,12 @@ const EARLIER: &[(&str, &str)] = &[
     ("glowcap_hollow", "a3eac7859a408bab"),
     ("sky_temple", "59713f243cc6bcfd"),
     ("neon_district", "7390c3f5c86afa7f"),
+    ("amber_orchard", "0777064e3a6490dd"),
+    ("dune_ruins", "28c06b6eedc5fca0"),
+    ("frost_harbor", "713e71469639e09f"),
+    ("glowcap_hollow", "b4432ce94c79cb6a"),
+    ("sky_temple", "02cb3bfd994cab6b"),
+    ("neon_district", "01339f6f647ae6f3"),
 ];
 
 /// What came of loading one map.
@@ -171,8 +178,8 @@ pub fn unpack_included(folder: &Path) -> Result<()> {
 }
 
 /// Loads the map in one entry of the folder: a world, a folder with a
-/// schematic, or a schematic.
-pub fn load_entry(folder: &Path, entry: &str) -> Result<Report> {
+/// schematic, or a schematic. `rates` are for a `map.toml` that is missing.
+pub fn load_entry(folder: &Path, entry: &str, rates: &Generators) -> Result<Report> {
     let path = folder.join(entry);
     let meta = fs::symlink_metadata(&path).context("there is no such map")?;
     ensure!(!meta.is_symlink(), "it is a link, which is not followed");
@@ -199,7 +206,7 @@ pub fn load_entry(folder: &Path, entry: &str) -> Result<Report> {
     let report = load(name, &files, schematic.as_deref());
     let modes = report.map.as_ref().map(|map| map.modes.as_slice());
     if report.loaded() {
-        if let Err(error) = meta::create(&path, name, modes.unwrap_or(&[])) {
+        if let Err(error) = meta::create(&path, name, modes.unwrap_or(&[]), rates) {
             tracing::warn!("Could not write map.toml for {name}: {error:#}");
         }
     }
@@ -227,7 +234,7 @@ fn entries(folder: &Path) -> Result<Vec<String>> {
 }
 
 /// Loads every map in the folder.
-pub fn load_folder(folder: &Path) -> Result<Vec<Report>> {
+pub fn load_folder(folder: &Path, rates: &Generators) -> Result<Vec<Report>> {
     let names = entries(folder)?;
     if names.len() > MAX_MAPS {
         tracing::warn!("Only the first {MAX_MAPS} maps are loaded");
@@ -236,7 +243,7 @@ pub fn load_folder(folder: &Path) -> Result<Vec<Report>> {
         .iter()
         .take(MAX_MAPS)
         .map(|entry| {
-            load_entry(folder, entry).unwrap_or_else(|error| {
+            load_entry(folder, entry, rates).unwrap_or_else(|error| {
                 let name = entry.chars().filter(|c| !c.is_control()).take(48);
                 Report::broken(&name.collect::<String>(), format!("{error:#}"))
             })

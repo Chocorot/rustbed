@@ -10,7 +10,7 @@ use super::markers::{self, Kind, Marker};
 use super::meta::{self, Meta};
 use super::source::Source;
 use crate::arena::{self, Mode, TeamColor};
-use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region};
+use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region, Zone};
 
 /// How far from its spawn a base's bed and chests may be.
 const BASE_REACH: i64 = 32;
@@ -565,16 +565,23 @@ pub fn build(
         },
         |m| arena::feet(m.pos).into(),
     );
-    let mut protected = HashSet::new();
+    for key in meta.other.keys() {
+        findings.warn(format!("map.toml: there is no setting called {key}"));
+    }
+    let keep = meta.protection(findings);
+    let mut zones = Vec::new();
+    let mut zone = |at, radius| zones.push(Zone { at, radius });
     for base in &bases {
-        let spawn = BlockPos::from(DVec3::from(base.spawn));
-        let places = [base.shop, base.upgrades, spawn];
-        for site in places.into_iter().chain(base.forges()) {
-            protected.extend([site, site.get_in_direction(Direction::Up)]);
+        zone(BlockPos::from(DVec3::from(base.spawn)), keep.spawn);
+        zone(base.shop, keep.shop);
+        zone(base.upgrades, keep.shop);
+        for forge in base.forges() {
+            zone(forge, keep.generator);
         }
     }
     for site in &generators {
-        protected.extend([site.pos, site.pos.get_in_direction(Direction::Up)]);
+        let diamond = site.item == ItemKind::Diamond;
+        zone(site.pos, if diamond { keep.diamond } else { keep.emerald });
     }
     let lowest = bases.iter().map(|base| base.spawn[1]).fold(255.0, f64::min);
     let title: String = if meta.name.trim().is_empty() {
@@ -593,7 +600,9 @@ pub fn build(
         spectator_spawn,
         build,
         void_height: lowest - 24.0,
-        protected,
+        zones,
+        bed_free: keep.bed_free,
+        rates: meta.rates(findings),
         blocks: source.blocks,
         block_entities: source.entities,
         chunks: Chunks::default(),
