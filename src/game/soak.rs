@@ -115,12 +115,12 @@ fn act(app: &mut App, rng: &mut StdRng, players: &mut [(Entity, MockClientHelper
             give(app, entity, slot, kind, rng.gen_range(1..=kind.max_stack()));
         }
         89..=92 => {
-            let buy = format!("buy {}", BUYS[rng.gen_range(0..BUYS.len())]);
+            let product = BUYS[rng.gen_range(0..BUYS.len())];
             give(app, entity, 9, ItemKind::Diamond, 32);
             give(app, entity, 10, ItemKind::GoldIngot, 32);
-            command(&mut players[who].1, &buy);
+            buy(app, entity, product);
         }
-        93 => command(&mut players[who].1, "shop"),
+        93 => open_shop(app, entity, false),
         94 => players[who].1.send(&CloseHandledScreenC2s { window_id: 1 }),
         95 if rng.gen_bool(0.1) => command(&mut players[who].1, "lobby"),
         // Falls out of the world.

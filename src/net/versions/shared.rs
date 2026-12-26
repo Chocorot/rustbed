@@ -4,11 +4,10 @@
 use anyhow::Result;
 use valence::client::ReceivedPacket;
 use valence::protocol::decode::PacketFrame;
-use valence::protocol::packets::play::command_tree_s2c::NodeData;
 use valence::protocol::packets::play::*;
 use valence::protocol::{Bounded, Decode, Encode, FixedBitSet, Packet, PacketEncoder, VarInt};
 
-use super::super::{received, write};
+use super::super::received;
 use super::entities::{self, Entities};
 use super::fx::Fx;
 use super::table::*;
@@ -23,8 +22,6 @@ pub(in crate::net) struct Shared {
     ui: Ui,
     fx: Fx,
     keepalive: Option<u64>,
-    /// The commands, for completing them on releases that ask the server to.
-    commands: Option<CommandTreeS2c>,
 }
 
 impl Shared {
@@ -36,7 +33,6 @@ impl Shared {
             ui: Ui::new(table),
             fx: Fx::new(table),
             keepalive: None,
-            commands: None,
         }
     }
 
@@ -101,9 +97,9 @@ impl Shared {
                 self.windows.select(p.slot.into());
                 copy(table, encoder, Out::HeldSlot, &frame)?;
             }
-            CommandTreeS2c::ID if table.protocol < V1_13 => {
-                self.commands = Some(frame.decode::<CommandTreeS2c>()?);
-            }
+            // Older clients ask about every word instead.
+            CommandTreeS2c::ID if table.protocol < V1_13 => {}
+            CommandSuggestionsS2c::ID => self.suggestions(&frame, encoder)?,
             _ => {
                 if !self.ui.packet(&frame, encoder)? && !self.fx.packet(&frame, encoder)? {
                     self.entities.packet(&frame, encoder)?;
@@ -120,77 +116,29 @@ impl Shared {
         Some(full)
     }
 
-    /// Releases before 1.13 send what was typed and get the words that fit.
-    pub fn complete(&self, text: &str, encoder: &mut PacketEncoder) -> Result<()> {
-        let matching = self
-            .commands
-            .as_ref()
-            .map_or_else(Vec::new, |commands| completions(commands, text));
-        write(encoder, self.table.clientbound(Out::Suggestions)?, |out| {
-            VarInt(matching.len() as i32).encode(&mut *out)?;
-            matching
+    /// The answer to Tab. Releases before 1.13 want whole words, with the slash
+    /// of a command, and put them over the last one.
+    fn suggestions(&self, frame: &PacketFrame, encoder: &mut PacketEncoder) -> Result<()> {
+        if self.table.protocol >= V1_13 {
+            return copy(self.table, encoder, Out::Suggestions, frame);
+        }
+        let p = frame.decode::<CommandSuggestionsS2c<'_>>()?;
+        let slash = if p.start.0 == 1 { "/" } else { "" };
+        self.table.write(encoder, Out::Suggestions, |out| {
+            VarInt(p.matches.len() as i32).encode(&mut *out)?;
+            p.matches
                 .iter()
-                .try_for_each(|word| word.as_str().encode(&mut *out))
+                .try_for_each(|one| format!("{slash}{}", one.suggested_match).encode(&mut *out))
         })
     }
 }
 
-fn completions(tree: &CommandTreeS2c, text: &str) -> Vec<String> {
-    let Some(command) = text.strip_prefix('/') else {
-        return Vec::new();
-    };
-    let node = |id: i32| {
-        usize::try_from(id)
-            .ok()
-            .and_then(|id| tree.commands.get(id))
-    };
-    // A redirected command goes on with the children of its target.
-    let children = |id: i32| {
-        let id = node(id)
-            .and_then(|node| node.redirect_node)
-            .map_or(id, |target| target.0);
-        node(id).map_or(&[][..], |node| &node.children[..])
-    };
-    let mut words: Vec<_> = command.split(' ').collect();
-    let start = words.pop().unwrap_or_default();
-    let first = words.is_empty();
-    let mut current = tree.root_index.0;
-    for word in words {
-        let literal = |id: &VarInt| {
-            matches!(
-                node(id.0).map(|node| &node.data),
-                Some(NodeData::Literal { name }) if name == word
-            )
-        };
-        let argument = |id: &VarInt| {
-            matches!(
-                node(id.0).map(|node| &node.data),
-                Some(NodeData::Argument { .. })
-            )
-        };
-        let next = children(current);
-        let Some(found) = next
-            .iter()
-            .find(|id| literal(id))
-            .or_else(|| next.iter().find(|id| argument(id)))
-        else {
-            return Vec::new();
-        };
-        current = found.0;
-    }
-    let mut matching: Vec<_> = children(current)
-        .iter()
-        .filter_map(|id| match &node(id.0)?.data {
-            NodeData::Literal { name } if name.starts_with(start) => Some(if first {
-                format!("/{name}")
-            } else {
-                name.clone()
-            }),
-            _ => None,
-        })
-        .collect();
-    matching.sort_unstable();
-    matching
+/// Tab on a release before 1.13, as the later ones ask.
+pub(in crate::net) fn complete(text: &str) -> Result<ReceivedPacket> {
+    received(&RequestCommandCompletionsC2s {
+        transaction_id: VarInt(0),
+        text: Bounded(text),
+    })
 }
 
 pub(in crate::net) fn run(command: &str) -> CommandExecutionC2s<'_> {
@@ -238,39 +186,4 @@ fn copy(
         out.extend_from_slice(&frame.body);
         Ok(())
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use valence::protocol::packets::play::command_tree_s2c::Node;
-
-    use super::*;
-
-    #[test]
-    fn completes_words_from_the_command_tree() {
-        let literal = |name: &str, children: &[i32]| Node {
-            data: NodeData::Literal { name: name.into() },
-            executable: true,
-            children: children.iter().map(|&id| VarInt(id)).collect(),
-            redirect_node: None,
-        };
-        let tree = CommandTreeS2c {
-            commands: vec![
-                Node {
-                    data: NodeData::Root,
-                    executable: false,
-                    children: vec![VarInt(1), VarInt(2)],
-                    redirect_node: None,
-                },
-                literal("play", &[3]),
-                literal("lobby", &[]),
-                literal("solo", &[]),
-            ],
-            root_index: VarInt(0),
-        };
-        assert_eq!(completions(&tree, "/"), ["/lobby", "/play"]);
-        assert_eq!(completions(&tree, "/pl"), ["/play"]);
-        assert_eq!(completions(&tree, "/play s"), ["solo"]);
-        assert!(completions(&tree, "hello").is_empty());
-    }
 }

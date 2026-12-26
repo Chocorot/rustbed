@@ -35,10 +35,7 @@ All of these are settings in `gameplay.toml`, as are all prices below.
 
 ## Item shop
 
-Right-click any Item Shop keeper, at your base or another team's, or use `/shop`
-near one.
-`/buy <item>` buys without the menu, also near a keeper. Prices show green if
-you can afford them, red with what you still need otherwise.
+Right-click any Item Shop keeper, at your base or another team's.
 
 | Click | Does |
 | --- | --- |
@@ -53,7 +50,7 @@ stacks you already have.
 Where two prices are given, they are for Solo and Doubles, then for 3s, 4s and
 4v4.
 
-| Item | Cost | `/buy` |
+| Item | Cost | Name in `gameplay.toml` |
 | --- | --- | --- |
 | 16 team wool | 4 iron | `wool` |
 | 16 hardened clay | 12 iron | `clay` |
@@ -110,7 +107,7 @@ Right-click any Team Upgrades keeper. Upgrades are always for your own team,
 also from another team's keeper. They are bought with diamonds, count for
 the whole team and last for the match.
 
-| Upgrade | Cost, Solo and Doubles | Cost, teams | `/buy` |
+| Upgrade | Cost, Solo and Doubles | Cost, teams | Name in `gameplay.toml` |
 | --- | --- | --- | --- |
 | Sharpened Swords (swords and axes) | 4 | 8 | `sharpness` |
 | Protection I, II, III, IV | 2, 4, 8, 16 | 5, 10, 20, 30 | `protection` |
@@ -129,12 +126,12 @@ A team can queue three traps: the first costs 1 diamond, the second 2, the third
 4. An enemy within 12 blocks of your bed sets off the next one. After that no
 trap goes off for 30 seconds.
 
-| Trap | Does | `/buy` |
-| --- | --- | --- |
-| It's a Trap! | Blindness and Slowness for 8 s | `its_a_trap` |
-| Counter-Offensive | Speed II and Jump Boost II for 15 s to teammates near the base | `counter_offensive` |
-| Alarm | Ends the intruder's invisibility | `alarm_trap` |
-| Miner Fatigue | Mining Fatigue for 10 s | `miner_fatigue` |
+| Trap | Does |
+| --- | --- |
+| It's a Trap! | Blindness and Slowness for 8 s |
+| Counter-Offensive | Speed II and Jump Boost II for 15 s to teammates near the base |
+| Alarm | Ends the intruder's invisibility |
+| Miner Fatigue | Mining Fatigue for 10 s |
 
 Magic milk keeps you from setting off traps for 30 seconds.
 
@@ -208,6 +205,24 @@ Right-click the chests at a base.
   signature.
 - **Players** wear the skin of their account. On a server without account checks
   the skin of the name is looked up; see `skins` in [hosting](hosting.md).
+
+## Commands
+
+| Command | Also | Does |
+| --- | --- | --- |
+| `/play <mode>` | | Joins a queue: `solo`, `doubles`, `3s`, `4s`, `4v4`, or Hypixel's names such as `bedwars_eight_one` |
+| `/lobby` | `/l`, `/hub`, `/leave` | Leaves the queue or the match |
+| `/rejoin` | `/rj` | Goes back to the match you left |
+| `/shout <message>` | `/ac` | Talks to everyone in a team match |
+| `/stats [player]` | | Shows the numbers of a player |
+| `/title [name]` | | Lists your titles, or wears one. `none` takes it off |
+| `/help` | | Lists the commands that you can use |
+
+- Capitals do not matter. Tab completes commands, their words and the names of
+  players, on every release.
+- A command that does not exist, one that is only for ops, and one typed wrongly
+  each say so in red. The last shows how to type it.
+- Things are bought only at a keeper; there is no command for it.
 
 ## Chat
 
@@ -319,7 +334,7 @@ you (a fireball or TNT jump). The fall after it does half damage.
 - After your bed is gone a death is final. You can then fly over the match,
   unseen and unable to touch anything. Your items: a teleporter to a player, a
   flying speed setting, play again, and back to the lobby.
-- If you leave (`/lobby`, `/leave` or a disconnection) while your bed stands, the
+- If you leave (`/lobby` or a disconnection) while your bed stands, the
   match goes on and you have three minutes to come back with `/rejoin`, or by
   joining the server again. You then respawn as after a death. You keep your
   armor, tools (one tier less), ender chest and statistics.

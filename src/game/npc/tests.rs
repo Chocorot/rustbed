@@ -73,7 +73,7 @@ fn a_keeper_serves_every_team() {
         tick(&mut app, 3);
         assert!(app.world().get::<OpenInventory>(first).is_some());
         give(&mut app, first, 9, ItemKind::IronIngot, 4);
-        command(&mut client, "buy wool");
+        buy(&mut app, first, "wool");
         tick(&mut app, 2);
         let wool = round(&app, Mode::Solo).base(team).wool().0;
         let inventory = app.world().get::<Inventory>(first).unwrap();
@@ -87,11 +87,11 @@ fn a_keeper_serves_every_team() {
 #[test]
 fn upgrades_bought_at_an_enemy_base_are_for_the_own_team() {
     let mut app = setup(true);
-    let [(first, mut client, _), (_, _, enemy)] = solo(&mut app);
+    let [(first, _client, _), (_, _, enemy)] = solo(&mut app);
     let team = player(&app, first).team.unwrap();
     move_player(&mut app, first, arena::feet(enemy.keeper(true)));
     give(&mut app, first, 9, ItemKind::Diamond, 8);
-    command(&mut client, "buy sharpness");
+    buy(&mut app, first, "sharpness");
     tick(&mut app, 2);
     let game = round(&app, Mode::Solo);
     assert!(game.teams[team].upgrades.sharpness);

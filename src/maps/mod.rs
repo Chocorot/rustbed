@@ -20,7 +20,7 @@ use std::sync::Arc;
 use valence::prelude::*;
 
 use crate::config::{Gameplay, Generators};
-use crate::game::commands::{self, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
+use crate::game::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use crate::game::matches::Maps;
 use crate::game::signals::Reloaded;
 use crate::game::GameSet;
@@ -170,7 +170,7 @@ fn command(
                 reloads.send(ReloadMaps);
                 vec!["Reading the maps again. A new lobby needs a restart.".into()]
             }
-            _ => vec!["/map list, /map check <name> or /map reload".into()],
+            _ => Vec::new(),
         };
         replies.send_batch(
             lines
@@ -183,12 +183,18 @@ fn command(
 pub fn plugin(app: &mut App) {
     app.add_event::<ReloadMaps>()
         .init_resource::<Catalog>()
-        .add_command(CommandSpec {
-            name: "map",
-            usage: "/map <list|check|reload>",
-            permission: Permission::Admin,
-            args: commands::Args::Text("action"),
-        })
+        .add_command(CommandSpec::new(
+            "map",
+            Permission::Admin,
+            Args::Words(
+                vec![
+                    ("list", Args::Nothing),
+                    ("check", Args::Word("name")),
+                    ("reload", Args::Nothing),
+                ],
+                None,
+            ),
+        ))
         .add_systems(Update, (command, reload).chain().in_set(GameSet::Act));
 }
 

@@ -528,13 +528,13 @@ fn report(
             Some(word) => match word.parse::<u64>() {
                 Ok(days) if days > 0 => days,
                 _ => {
-                    replies.send(Reply::new(command.sender, "Use report [days]."));
+                    replies.send(Reply::error(command.sender, "Usage: /report [days]"));
                     continue;
                 }
             },
         };
         let Some(dir) = &dir else {
-            replies.send(Reply::new(command.sender, "No data folder."));
+            replies.send(Reply::error(command.sender, "No data folder."));
             continue;
         };
         let (folder, saver) = (dir.matches(), saver.as_deref().cloned());
@@ -557,12 +557,11 @@ fn report(
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<TickStart>()
         .init_resource::<Reports>()
-        .add_command(CommandSpec {
-            name: "report",
-            usage: "/report [days]",
-            permission: Permission::Admin,
-            args: Args::Choices(vec!["7", "30", "365"]),
-        })
+        .add_command(CommandSpec::new(
+            "report",
+            Permission::Admin,
+            Args::Maybe("days", vec!["7", "30", "365"]),
+        ))
         .add_systems(First, tick_start)
         .add_systems(Last, tick_end)
         .add_systems(Update, report.in_set(GameSet::Act))

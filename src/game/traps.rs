@@ -27,7 +27,7 @@ pub enum Trap {
 }
 
 impl Trap {
-    /// The name for `/buy`.
+    /// Its name in the table of upgrades.
     #[cfg(test)]
     pub fn id(self) -> &'static str {
         match self {

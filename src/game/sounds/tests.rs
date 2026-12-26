@@ -51,16 +51,16 @@ fn players_hear_what_happens_but_nothing_twice() {
     assert_eq!(heard(&mut other), ["event 2001", "entity.wither.spawn"]);
 
     move_player(&mut app, first, arena::feet(base.shop));
-    command(&mut client, "buy wool");
+    buy(&mut app, first, "wool");
     app.update();
     give(&mut app, first, 9, ItemKind::IronIngot, 4);
-    command(&mut client, "buy wool");
+    buy(&mut app, first, "wool");
     app.update();
     let sounds = ["entity.villager.no", "block.note_block.pling"];
     assert_eq!(heard(&mut client), sounds);
 
     // From the menu it sounds the same: not of a click as well.
-    visit(&mut app, first, &mut client, false);
+    visit(&mut app, first, false);
     give(&mut app, first, 9, ItemKind::IronIngot, 4);
     heard(&mut client);
     let wool = crate::game::shop::ITEM_SLOTS[0] as i16;

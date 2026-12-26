@@ -1012,34 +1012,21 @@ fn forget(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    let spec = |name, usage, permission, args| CommandSpec {
-        name,
-        usage,
-        permission,
-        args,
-    };
     let titles = TITLES.iter().map(|title| title.id).chain(["none"]);
     app.add_event::<LevelUp>()
         .init_resource::<Standings>()
         .init_resource::<Absent>()
-        .add_command(spec(
+        .add_command(CommandSpec::new(
             "stats",
-            "/stats [player]",
-            Permission::Everyone,
-            Args::Choices(Vec::new()),
+            Permission::Player,
+            Args::MaybePlayer,
         ))
-        .add_command(spec(
+        .add_command(CommandSpec::new(
             "title",
-            "/title [name]",
-            Permission::Everyone,
-            Args::Choices(titles.collect()),
+            Permission::Player,
+            Args::Maybe("name", titles.collect()),
         ))
-        .add_command(spec(
-            "forget",
-            "/forget <player>",
-            Permission::Admin,
-            Args::Word("player"),
-        ))
+        .add_command(CommandSpec::new("forget", Permission::Admin, Args::Player))
         .add_systems(Startup, start_loader)
         .add_systems(
             Update,

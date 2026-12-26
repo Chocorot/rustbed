@@ -8,7 +8,7 @@ use valence::nbt::{compound, Compound, List};
 use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 
-use super::commands::{self, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
+use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::items::{self, Armor, Gear};
 use super::matches::{Match, MatchScoped};
 use super::player::{Player, PlayerQuery, PlayerQueryItem, Seat};
@@ -80,7 +80,7 @@ pub enum Goods {
 }
 
 pub struct Product {
-    /// The name for `/buy` and for its price in `gameplay.toml`.
+    /// The name for its price in `gameplay.toml`.
     pub id: &'static str,
     pub name: &'static str,
     pub category: Category,
@@ -701,11 +701,11 @@ pub fn open(commands: &mut Commands, entity: Entity, entry: &mut PlayerQueryItem
         .insert(OpenInventory::new(window));
 }
 
-/// Turning commands and clicks into requests.
+/// Turning clicks into requests.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ChoiceSystems;
 
-/// A player wants to buy, by `/buy` name.
+/// A player wants to buy a product or an upgrade, by its `id`.
 #[derive(Event, Clone, Debug)]
 pub struct BuyRequest {
     pub player: Entity,
@@ -714,7 +714,7 @@ pub struct BuyRequest {
     pub slot: Option<u16>,
 }
 
-/// A player asks a keeper, or `/shop`, for a menu.
+/// A player asks a keeper for a menu.
 #[derive(Event, Clone, Copy, Debug)]
 pub struct OpenShop {
     pub player: Entity,
@@ -730,36 +730,6 @@ pub fn at_shop(player: &Player, position: DVec3, game: &Match, upgrades: bool) -
         };
         game.playing() && game.map.bases.iter().any(near)
     })
-}
-
-/// Turns `/shop` and `/buy` into requests.
-fn commands(
-    mut invoked: EventReader<CommandInvoked>,
-    mut open_shop: EventWriter<OpenShop>,
-    mut buys: EventWriter<BuyRequest>,
-) {
-    for command in invoked.read() {
-        let Some(player) = command.sender.player() else {
-            continue;
-        };
-        match (command.name, command.args.as_slice()) {
-            ("shop", []) => {
-                open_shop.send(OpenShop {
-                    player,
-                    upgrades: false,
-                });
-            }
-            ("buy", [item]) => {
-                let product = if item == "sword" { "stone_sword" } else { item };
-                buys.send(BuyRequest {
-                    player,
-                    product: product.to_owned(),
-                    slot: None,
-                });
-            }
-            _ => {}
-        }
-    }
 }
 
 /// The keys that choose something: either button, or a number, which names a
@@ -881,7 +851,7 @@ fn open_menu(
             game.and_then(|game| at_shop(&entry.player, entry.position.0, game, request.upgrades));
         let Some(seat) = seat else {
             if !request.upgrades {
-                let text = "Use /shop at an item shop.";
+                let text = "§cMove closer to a shopkeeper.";
                 replies.send(Reply::to_player(request.player, text));
             }
             continue;
@@ -1039,24 +1009,13 @@ fn buy(
 
 pub(super) fn plugin(app: &mut App) {
     free::plugin(app);
-    let names = PRODUCTS.iter().map(|product| product.id);
-    let names = names
-        .chain(UPGRADES.iter().map(|upgrade| upgrade.id))
-        .collect();
     app.add_event::<BuyRequest>()
         .add_event::<OpenShop>()
-        .add_command(CommandSpec::simple("items", "/items", Permission::Admin))
-        .add_command(CommandSpec::simple("shop", "/shop", Permission::Everyone))
-        .add_command(CommandSpec {
-            name: "buy",
-            usage: "/buy <item>",
-            permission: Permission::Everyone,
-            args: commands::Args::Choices(names),
-        })
+        .add_command(CommandSpec::new("items", Permission::Admin, Args::Nothing))
         .add_systems(Update, close_menus.in_set(GameSet::Input))
         .add_systems(
             Update,
-            (commands, choices, open_menu)
+            (choices, open_menu)
                 .chain()
                 .in_set(ChoiceSystems)
                 .in_set(GameSet::Act),

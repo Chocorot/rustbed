@@ -128,9 +128,8 @@ impl Plugin for GamePlugin {
                     .in_set(GameSet::Present),
             )
             .add_systems(Startup, setup_lobby)
-            // The one list of features. Commands appear in the order in which
-            // their plugins are added: `/shop` and `/buy` before `/play` and
-            // `/lobby`, which the release tests expect.
+            // The one list of features. `/help` lists the commands in the order
+            // in which their plugins are added.
             .add_plugins((
                 signals::plugin,
                 commands::plugin,

@@ -40,7 +40,7 @@ fn a_purchase_uses_every_free_place() {
     give(&mut app, first, 9, ItemKind::IronIngot, 8);
     give(&mut app, first, 20, base.wool().0, 55);
     give(&mut app, first, 38, base.wool().0, 57);
-    command(&mut client, "shop");
+    open_shop(&mut app, first, false);
     tick(&mut app, 2);
     press(
         &mut app,
@@ -59,7 +59,7 @@ fn a_number_key_buys_into_its_slot_and_moves_what_was_there() {
     let mut app = setup(true);
     let [(first, mut client, _), _] = solo(&mut app);
     record::<PurchaseRefused>(&mut app);
-    visit(&mut app, first, &mut client, false);
+    visit(&mut app, first, false);
     give(&mut app, first, 9, ItemKind::IronIngot, 40);
     give(&mut app, first, 38, ItemKind::OakPlanks, 5);
     // Key 3 is the third hotbar slot, where the planks are.
@@ -100,7 +100,7 @@ fn a_number_key_buys_into_its_slot_and_moves_what_was_there() {
 fn quick_buy_is_changed_by_shift_clicks_and_kept_in_the_profile() {
     let mut app = setup(true);
     let [(first, mut client, _), _] = solo(&mut app);
-    visit(&mut app, first, &mut client, false);
+    visit(&mut app, first, false);
     // Shift-click on the Quick Buy page takes the wool off.
     press(
         &mut app,
@@ -127,7 +127,7 @@ fn quick_buy_is_changed_by_shift_clicks_and_kept_in_the_profile() {
 fn the_menu_shows_what_can_be_afforded_and_is_removed_when_closed() {
     let mut app = setup(true);
     let [(first, mut client, _), _] = solo(&mut app);
-    visit(&mut app, first, &mut client, false);
+    visit(&mut app, first, false);
     let lore = |app: &App| format!("{:?}", shown(app, first, ITEM_SLOTS[0]).nbt);
     assert!(lore(&app).contains("You need 4 more iron."));
     give(&mut app, first, 9, ItemKind::IronIngot, 4);
@@ -153,11 +153,11 @@ fn the_menu_shows_what_can_be_afforded_and_is_removed_when_closed() {
 #[test]
 fn two_purchases_in_a_tick_cannot_spend_the_same_iron() {
     let mut app = setup(true);
-    let [(first, mut client, base), _] = solo(&mut app);
+    let [(first, _client, base), _] = solo(&mut app);
     move_player(&mut app, first, arena::feet(base.shop));
     give(&mut app, first, 9, ItemKind::IronIngot, 4);
-    command(&mut client, "buy wool");
-    command(&mut client, "buy wool");
+    buy(&mut app, first, "wool");
+    buy(&mut app, first, "wool");
     tick(&mut app, 2);
     let inventory = app.world().get::<Inventory>(first).unwrap();
     assert_eq!(items::balance(inventory, base.wool().0), 16);
@@ -170,7 +170,7 @@ fn swords_replace_worse_ones_and_the_wooden_one_comes_back() {
     let [(first, mut client, base), _] = solo(&mut app);
     move_player(&mut app, first, arena::feet(base.shop));
     give(&mut app, first, 9, ItemKind::IronIngot, 10);
-    command(&mut client, "buy stone_sword");
+    buy(&mut app, first, "stone_sword");
     tick(&mut app, 2);
     assert_eq!(item(&app, first, 36), (ItemKind::StoneSword, 1));
     let swords = |app: &App| {
@@ -208,12 +208,12 @@ fn swords_replace_worse_ones_and_the_wooden_one_comes_back() {
 #[test]
 fn armor_and_tools_stay_and_tools_lose_a_tier_at_death() {
     let mut app = setup(true);
-    let [(first, mut client, base), _] = solo(&mut app);
+    let [(first, _client, base), _] = solo(&mut app);
     move_player(&mut app, first, arena::feet(base.shop));
     give(&mut app, first, 9, ItemKind::GoldIngot, 64);
     give(&mut app, first, 10, ItemKind::IronIngot, 64);
-    for line in ["buy iron_armor", "buy pickaxe", "buy pickaxe", "buy shears"] {
-        command(&mut client, line);
+    for line in ["iron_armor", "pickaxe", "pickaxe", "shears"] {
+        buy(&mut app, first, line);
         tick(&mut app, 2);
     }
     let pickaxes = |app: &App| {
@@ -226,7 +226,7 @@ fn armor_and_tools_stay_and_tools_lose_a_tier_at_death() {
     assert!(dyed.contains("color") && dyed.contains("Unbreakable"));
 
     record::<PurchaseRefused>(&mut app);
-    command(&mut client, "buy chain_armor");
+    buy(&mut app, first, "chain_armor");
     tick(&mut app, 2);
     assert_eq!(
         recorded::<PurchaseRefused>(&app)[0].refusal,
@@ -259,14 +259,14 @@ fn armor_bought_in_an_open_shop_shows_at_once() {
             .filter(|packet| packet.window_id == 0);
         own.next_back().map(|packet| packet.slots[8].clone())
     };
-    visit(&mut app, first, &mut client, false);
-    command(&mut client, "buy iron_armor");
+    visit(&mut app, first, false);
+    buy(&mut app, first, "iron_armor");
     tick(&mut app, 2);
     let worn = boots(&mut client).expect("nothing sent");
     assert_eq!(worn.item, ItemKind::IronBoots);
 
-    visit(&mut app, first, &mut client, true);
-    command(&mut client, "buy protection");
+    visit(&mut app, first, true);
+    buy(&mut app, first, "protection");
     tick(&mut app, 2);
     let worn = boots(&mut client).expect("nothing sent");
     assert_eq!(items::enchantment(&worn, "protection"), 1);
@@ -305,8 +305,8 @@ fn teams_of_three_pay_their_own_prices() {
 #[test]
 fn an_open_menu_follows_new_prices() {
     let mut app = setup(true);
-    let [(first, mut client, _), _] = solo(&mut app);
-    visit(&mut app, first, &mut client, false);
+    let [(first, _client, _), _] = solo(&mut app);
+    visit(&mut app, first, false);
     let mut file = app.world().resource::<Gameplay>().clone();
     file.prices.0.get_mut("wool").unwrap().amount = 2;
     app.insert_resource(file);

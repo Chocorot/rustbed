@@ -5,7 +5,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 Rustbed is a Rust Bed Wars server for Minecraft Java Edition. It runs five modes
-with 1.8-style combat, many arenas, and Hypixel-style queue commands.
+with 1.8-style combat, many arenas, and Hypixel-style commands.
 
 - **One file to host** on Windows, Linux or macOS. No Java, no plugins.
 - **Every Java release from 1.8 to 26.4.1** joins the same server and matches.
@@ -142,17 +142,17 @@ Right-click a lobby guide or run one of these commands to join a queue.
 
 | Mode | Teams × players | Command |
 | --- | ---: | --- |
-| Solo | 8 × 1 | `/play bedwars_eight_one` |
-| Doubles | 8 × 2 | `/play bedwars_eight_two` |
-| 3s | 4 × 3 | `/play bedwars_four_three` |
-| 4s | 4 × 4 | `/play bedwars_four_four` |
-| 4v4 | 2 × 4 | `/play bedwars_two_four` |
+| Solo | 8 × 1 | `/play solo` |
+| Doubles | 8 × 2 | `/play doubles` |
+| 3s | 4 × 3 | `/play 3s` |
+| 4s | 4 × 4 | `/play 4s` |
+| 4v4 | 2 × 4 | `/play 4v4` |
 
 - Collect iron and gold at your base. Right-click a shopkeeper to buy supplies
-  or upgrades. `/shop` and `/buy wool` work near your item shop.
+  or upgrades.
 - Bridge to side islands for diamonds and to mid for emeralds. Defend your
   bed, destroy enemy beds, and be the last surviving team.
-- Use `/lobby` or `/leave` to leave a queue or a match. The match goes on.
+- `/lobby` (or `/l`) leaves a queue or a match. The match goes on.
 - Left or disconnected? Use `/rejoin` within three minutes, while your bed stands.
 
 Run `cargo test --locked --bin rustbed` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.

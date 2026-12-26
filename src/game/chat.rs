@@ -256,7 +256,11 @@ fn replies(mut replies: EventReader<Reply>, mut audience: Audience) {
     for reply in replies.read() {
         match reply.to {
             Sender::Player(player) => audience.one(player, reply.text.clone()),
-            Sender::Console => tracing::info!(target: "console", "{}", reply.text),
+            Sender::Console => {
+                for line in reply.text.split('\n') {
+                    tracing::info!(target: "console", "{}", format::plain(line));
+                }
+            }
         }
     }
 }
@@ -517,7 +521,7 @@ fn shopping(
 ) {
     for event in refused.read() {
         let text = match &event.refusal {
-            Refusal::Unknown => "§cUnknown item. Use /shop to see available items.".to_owned(),
+            Refusal::Unknown => "§cThere is no such item.".to_owned(),
             Refusal::TooFar => "§cMove closer to a shopkeeper.".to_owned(),
             Refusal::CannotAfford(cost) => format!("§cYou need {cost}."),
             Refusal::AlreadyOwned => "§cYour team already has that upgrade.".to_owned(),
@@ -534,13 +538,8 @@ fn shopping(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_command(CommandSpec {
-        name: "shout",
-        usage: "/shout <message>",
-        permission: Permission::Everyone,
-        args: Args::Text("message"),
-    })
-    .add_systems(
+    let shout = CommandSpec::new("shout", Permission::Player, Args::Text("message"));
+    app.add_command(shout.aliases(&[("ac", "")])).add_systems(
         Update,
         (
             add_guard,

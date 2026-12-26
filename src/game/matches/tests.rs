@@ -34,7 +34,7 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
     move_player(&mut app, first, arena::feet(team.keeper(false)));
     first_client.collect_received();
     first_client.clear_received();
-    command(&mut first_client, "shop");
+    open_shop(&mut app, first, false);
     app.update();
     let menu = first_client.collect_received();
     let menu = menu.first::<InventoryS2c<'_>>();
@@ -63,8 +63,8 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
         .get_mut::<Inventory>(first)
         .unwrap()
         .set_slot(10, ItemStack::new(ItemKind::Diamond, 5, None));
-    command(&mut first_client, "buy forge");
-    command(&mut first_client, "buy forge");
+    buy(&mut app, first, "forge");
+    buy(&mut app, first, "forge");
     app.update();
     assert!(round(&app, Mode::Solo).teams[team.index].upgrades.forge == 1);
     assert_eq!(

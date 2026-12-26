@@ -446,12 +446,12 @@ const fn by_team(currency: Currency, amount: i8, team: i8) -> Price {
     }
 }
 
-/// The price of each product of the item shop, by its `/buy` name.
+/// The price of each product of the item shop, by its `id`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Prices(pub BTreeMap<String, Price>);
 
-/// The cost of each team upgrade, by its `/buy` name.
+/// The cost of each team upgrade, by its `id`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UpgradeCosts(pub BTreeMap<String, Price>);

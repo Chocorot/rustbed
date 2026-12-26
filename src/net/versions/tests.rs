@@ -1053,6 +1053,17 @@ impl Peer {
                 format!("unlisted {count}")
             }
             Out::Commands => self.commands(body)?,
+            Out::Suggestions if protocol >= V1_13 => {
+                let (id, start, length) = (body.var()?, body.var()?, body.var()?);
+                let matches = (0..body.count()?)
+                    .map(|_| {
+                        let word = body.string()?;
+                        ensure!(!body.bool()?, "no explanation is sent");
+                        Ok(word)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                format!("suggestions {id} {start} {length} {matches:?}")
+            }
             Out::Suggestions => {
                 let matches = (0..body.count()?)
                     .map(|_| body.string())
@@ -1887,6 +1898,13 @@ impl Peer {
                         // A single word, or all the rest of the line.
                         ensure!(matches!(body.var()?, 0 | 2), "not a string argument");
                     }
+                    if flags & 0x10 != 0 {
+                        if protocol < V26_4 {
+                            ensure!(body.string()? == "minecraft:ask_server", "suggestions");
+                        } else {
+                            ensure!(body.var()? == 0, "suggestions");
+                        }
+                    }
                 }
                 _ => bail!("node flags {flags}"),
             }
@@ -2121,7 +2139,7 @@ fn join(server: &mut Server, peer: &mut Peer, name: &str) -> Result<Entity> {
     ensure!(spawns(" player ") == 6, "a player or a guide is missing");
     for (from, line) in [
         // The commands of the game come first, then those of other features.
-        (V1_13, "commands shop buy play lobby "),
+        (V1_13, "commands help solo doubles "),
         (V1_20_3, "event 13 0"),
     ] {
         ensure!(
@@ -2953,9 +2971,9 @@ fn serverbound(server: &mut Server, peer: &mut Peer, player: Entity, joined: &[i
 
     peer.send(known(known::SAY), |out| {
         if protocol < V1_19 {
-            return "/shop".encode(out);
+            return "/rejoin".encode(out);
         }
-        "shop".encode(&mut *out)?;
+        "rejoin".encode(&mut *out)?;
         if protocol < V1_20_5 {
             0i64.encode(&mut *out)?; // Time.
             0i64.encode(&mut *out)?; // Salt.
@@ -2974,7 +2992,7 @@ fn serverbound(server: &mut Server, peer: &mut Peer, player: Entity, joined: &[i
         Ok(())
     })?;
     expected.push(said(&CommandExecutionC2s {
-        command: Bounded("shop"),
+        command: Bounded("rejoin"),
         timestamp: 0,
         salt: 0,
         argument_signatures: Vec::new(),
@@ -3173,28 +3191,41 @@ fn serverbound(server: &mut Server, peer: &mut Peer, player: Entity, joined: &[i
         "no ground state"
     );
 
-    // Tab completion is its own exchange before 1.13.
     let answers = peer.flush(server, player)?;
     ensure!(
         answers
             .iter()
-            .any(|line| line == "say Use /shop at an item shop."),
+            .any(|line| line.starts_with("say ") && line.contains("There is no match to rejoin.")),
         "the command got no answer: {answers:?}"
     );
-    if protocol < V1_13 {
-        peer.send(id(In::Suggest), |out| {
-            "/pl".encode(&mut *out)?;
-            if protocol >= V1_9_1 {
-                false.encode(&mut *out)?;
-            }
-            false.encode(out)
-        })?;
-        let (packet, line) = peer.next(server)?;
-        ensure!(
-            packet == Out::Suggestions && line.contains("/play"),
-            "suggestions: {line}"
-        );
-    }
+    // Releases before 1.13 ask for the commands too, later ones only for what
+    // the command tree leaves to the server.
+    let (typed, expected) = if protocol < V1_13 {
+        ("/pl", "\"/play\"")
+    } else {
+        ("/stats ", "Suggested")
+    };
+    let other = Username("Suggested".into());
+    let other = server.app.world_mut().spawn(other).id();
+    peer.send(id(In::Suggest), |out| {
+        if protocol >= V1_13 {
+            VarInt(5).encode(&mut *out)?;
+        }
+        typed.encode(&mut *out)?;
+        if (V1_9_1..V1_13).contains(&protocol) {
+            false.encode(&mut *out)?;
+        }
+        if protocol < V1_13 {
+            false.encode(out)?;
+        }
+        Ok(())
+    })?;
+    let (packet, line) = peer.next(server)?;
+    ensure!(
+        packet == Out::Suggestions && line.contains(expected),
+        "suggestions: {line}"
+    );
+    server.app.world_mut().despawn(other);
     click(server, peer, player).context("click")
 }
 
@@ -3664,9 +3695,9 @@ fn every_block_item_and_entity_has_an_id_in_every_release() {
 }
 
 /// 26.4 names parsers by registry entry and no longer says what kind of string
-/// follows, so the single word of `/buy <item>` has its own parser.
+/// follows, so the single word of `/kick <player>` has its own parser.
 #[test]
-fn the_shop_argument_is_a_single_word() {
+fn a_players_name_is_a_single_word() {
     // `minecraft:word` in the command argument type registry of 26.4 and 26.4.1.
     const WORD: i32 = 62;
     let failing: Vec<_> = Table::all()

@@ -274,12 +274,10 @@ tests run without it, so take its resources as `Option<Res<_>>` in the game.
 Register it in your module's plugin and read the events with its name.
 
 ```rust
-app.add_command(CommandSpec {
-    name: "kick",
-    usage: "/kick <player>",
-    permission: Permission::Admin,
-    args: Args::Word("player"),
-});
+app.add_command(
+    CommandSpec::new("kick", Permission::Admin, Args::PlayerText("reason", false))
+        .aliases(&[("boot", "")]),
+);
 ```
 
 ```rust
@@ -289,13 +287,20 @@ for command in invoked.read().filter(|c| c.name == "kick") {
 }
 ```
 
-`Args` is `Nothing`, `Word`, `Text` (one word or more) or `Choices` (which also
-takes nothing). The command tree, permissions and the list of commands follow.
-The console sends `ConsoleCommand { sender: Sender::Console, text }`, without
-the slash. `Permission::Admin` is the console and `Settings::admins`, which holds
-the admins of `config.toml` and of `data/ops.json`. The admin commands are in
-`server/admin.rs`. Tab
-completion for 1.8 is still a fixed list in `src/net/legacy/mod.rs`.
+- `Args` says what may follow: nothing, a word, a text, one of some words, a
+  player, or subcommands (`Words`). The usage line, the check, the command tree
+  and Tab all follow from it, so the handler only sees lines that fit.
+- An alias is `(name, word)`: `("pc", "chat")` makes `/pc hi` mean `/party chat
+  hi`. The handler always gets the real name.
+- `Permission::Player` is everyone but the console. `Permission::Admin` is the
+  console and `Settings::admins`: the admins of `config.toml` and of
+  `data/ops.json`. The admin commands are in `server/admin.rs`.
+- Answer a mistake with `Reply::error`, which is red.
+- The console sends `ConsoleCommand { sender: Sender::Console, text }`, without
+  the slash. It gets replies without colors.
+- **Tab.** Clients since 1.13 complete from the command tree and ask only for
+  players' names. Older ones ask for every word. `net` turns both into
+  `RequestCommandCompletionsC2s`, which `commands::suggest` answers.
 
 ## Tests
 

@@ -61,6 +61,34 @@ impl Mode {
         }
     }
 
+    /// What players type for a mode.
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::Solo => "solo",
+            Self::Doubles => "doubles",
+            Self::Threes => "3s",
+            Self::Fours => "4s",
+            Self::FourVsFour => "4v4",
+        }
+    }
+
+    /// Every word for a mode: the short ones, and those of Hypixel.
+    pub fn words() -> Vec<&'static str> {
+        let short = Self::ALL.iter().map(|mode| mode.short());
+        short
+            .chain(Self::ALL.iter().map(|mode| mode.command()))
+            .collect()
+    }
+
+    /// A mode by one of its words, or by the name that players see.
+    pub fn find(text: &str) -> Option<Self> {
+        let text = text.trim();
+        Self::ALL.into_iter().find(|mode| {
+            let words = [mode.short(), mode.command(), mode.name()];
+            words.iter().any(|word| word.eq_ignore_ascii_case(text))
+        })
+    }
+
     pub fn team_size(self) -> usize {
         match self {
             Self::Solo => 1,

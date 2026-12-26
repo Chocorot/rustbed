@@ -52,7 +52,7 @@ pub fn build(source: Source, markers: &[Marker], findings: &mut Findings) -> Opt
     }
     let mut guides = Vec::new();
     for marker in of(Kind::Play) {
-        match super::meta::mode(&marker.detail) {
+        match crate::arena::Mode::find(&marker.detail) {
             Some(mode) => guides.push((mode, marker.pos, marker.yaw)),
             None => findings.warn(format!(
                 "[play] at {} names no mode: write solo, doubles, 3v3v3v3, 4v4v4v4 or 4v4",

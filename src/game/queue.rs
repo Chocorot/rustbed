@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use valence::prelude::*;
 
-use super::commands::{self, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
+use super::commands::{
+    Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply, Sender,
+};
 use super::matches::{Maps, Match, MatchId};
 use super::player::{self, PlayerQuery};
 use super::signals::{MatchCreated, PlayerJoinedMatch};
@@ -56,22 +58,12 @@ fn handle(
         let Some(player) = command.sender.player() else {
             continue;
         };
-        let mode = match command.args.as_slice() {
-            [name] => Mode::ALL.into_iter().find(|mode| mode.command() == name),
-            _ => None,
-        };
-        match mode {
-            Some(mode) => wanted.push(JoinQueue {
+        if let Some(mode) = command.args.first().and_then(|word| Mode::find(word)) {
+            wanted.push(JoinQueue {
                 player,
                 mode,
                 map: None,
-            }),
-            None => {
-                replies.send_batch(Mode::ALL.map(|mode| {
-                    let line = format!("{}: /play {}", mode.name(), mode.command());
-                    Reply::new(command.sender, line)
-                }));
-            }
+            });
         }
     }
 
@@ -82,7 +74,7 @@ fn handle(
             continue;
         };
         let mut reply = |text: &str| {
-            replies.send(Reply::to_player(request.player, text));
+            replies.send(Reply::error(Sender::Player(request.player), text));
         };
         if entry.player.team.is_some() {
             reply("Use /lobby to leave your match first.");
@@ -176,12 +168,11 @@ fn handle(
 
 pub(super) fn plugin(app: &mut App) {
     app.add_event::<JoinQueue>()
-        .add_command(CommandSpec {
-            name: "play",
-            usage: "/play <mode>",
-            permission: Permission::Everyone,
-            args: commands::Args::Choices(Mode::ALL.iter().map(|mode| mode.command()).collect()),
-        })
+        .add_command(CommandSpec::new(
+            "play",
+            Permission::Player,
+            Args::OneOf("solo|doubles|3s|4s|4v4", Mode::words()),
+        ))
         .add_systems(
             Update,
             // After `/lobby`, so that leaving and joining in one tick works.

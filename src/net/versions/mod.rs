@@ -253,11 +253,11 @@ impl Play {
             }
             In::Settings => packets.push(settings(table, body)?),
             In::Abilities => packets.push(shared::flying(&mut body)?),
-            // Later releases complete commands from the command tree.
             In::Suggest if protocol < V1_13 => {
-                self.shared.complete(<&str>::decode(&mut body)?, encoder)?
+                packets.push(shared::complete(<&str>::decode(&mut body)?)?)
             }
-            In::Suggest | In::ConfigSettings | In::ConfigFinish | In::ConfigPacks => {}
+            In::Suggest => emit!(RequestCommandCompletionsC2s::decode(&mut body)?),
+            In::ConfigSettings | In::ConfigFinish | In::ConfigPacks => {}
         }
         Ok(packets)
     }

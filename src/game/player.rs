@@ -13,7 +13,7 @@ use valence::protocol::status_effects::StatusEffect;
 use valence::protocol::{VarInt, WritePacket};
 
 use super::combat::{self, Cause, Hurt};
-use super::commands::{CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
+use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::effects::Effects;
 use super::map_menu;
 use super::matches::{Maps, Match, MatchId};
@@ -424,10 +424,7 @@ pub(super) fn leave_command(
     mut departures: Departures,
     mut replies: EventWriter<Reply>,
 ) {
-    for command in invoked
-        .read()
-        .filter(|c| matches!(c.name, "lobby" | "leave"))
-    {
+    for command in invoked.read().filter(|c| c.name == "lobby") {
         let Some(entity) = command.sender.player() else {
             continue;
         };
@@ -605,8 +602,8 @@ fn respawn_countdown(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_command(CommandSpec::simple("lobby", "/lobby", Permission::Everyone))
-        .add_command(CommandSpec::simple("leave", "/leave", Permission::Everyone))
+    let lobby = CommandSpec::new("lobby", Permission::Player, Args::Nothing);
+    app.add_command(lobby.aliases(&[("l", ""), ("hub", ""), ("leave", "")]))
         .add_systems(EventLoopUpdate, refuse_far)
         .add_systems(
             Update,

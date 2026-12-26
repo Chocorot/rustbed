@@ -219,7 +219,7 @@ impl Play {
                 }
             }
             0x13 => packets.push(shared::flying(&mut body)?),
-            0x14 => self.shared.complete(<&str>::decode(&mut body)?, encoder)?,
+            0x14 => packets.push(shared::complete(<&str>::decode(&mut body)?)?),
             0x15 => {
                 let locale = <Bounded<&str, 16>>::decode(&mut body)?.0;
                 let view_distance = i8::decode(&mut body)?.clamp(2, crate::arena::MAX_VIEW) as u8;

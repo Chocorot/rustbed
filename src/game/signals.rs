@@ -193,7 +193,7 @@ pub struct MatchEnded {
 #[derive(Event, Clone, Debug)]
 pub struct Purchased {
     pub player: Entity,
-    /// The `/buy` name of the product.
+    /// The `id` of the product.
     pub product: &'static str,
     /// The name that players see.
     pub name: &'static str,

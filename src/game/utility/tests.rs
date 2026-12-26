@@ -18,7 +18,7 @@ fn drinks_and_apples_take_their_time() {
     record::<ApplyEffect>(&mut app);
     move_player(&mut app, first, arena::feet(base.shop));
     give(&mut app, first, 9, ItemKind::Emerald, 2);
-    command(&mut client, "buy invisibility");
+    buy(&mut app, first, "invisibility");
     tick(&mut app, 2);
     // The sword holds slot 36, so the potion is next to it.
     assert_eq!(item(&app, first, 37), (ItemKind::Potion, 1));

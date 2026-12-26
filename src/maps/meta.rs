@@ -114,15 +114,6 @@ impl Meta {
     }
 }
 
-/// A mode by the name players know it by, or by its queue command.
-pub fn mode(text: &str) -> Option<Mode> {
-    let text = text.trim().to_ascii_lowercase();
-    Mode::ALL.into_iter().find(|mode| {
-        let short = ["solo", "doubles", "3v3v3v3", "4v4v4v4", "4v4"][mode.index()];
-        text == short || text == mode.command()
-    })
-}
-
 pub fn read(files: &Files) -> Result<Option<Meta>> {
     let Some(bytes) = files.read("map.toml")? else {
         return Ok(None);

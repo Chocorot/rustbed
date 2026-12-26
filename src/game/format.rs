@@ -39,6 +39,20 @@ pub fn team(color: TeamColor) -> String {
     format!("§{}{}§r", code(color), color.name())
 }
 
+/// A line without its colors, for the console.
+pub fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '§' {
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// What a player typed, made harmless: no formatting codes, no control
 /// characters, single spaces and at most `limit` characters.
 pub fn clean(text: &str, limit: usize) -> String {

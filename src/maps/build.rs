@@ -449,7 +449,7 @@ fn modes(meta: &Meta, teams: usize, findings: &mut Findings) -> Vec<Mode> {
     let fitting = Mode::ALL.into_iter().filter(|m| m.team_count() == teams);
     let mut modes = Vec::new();
     for text in &meta.modes {
-        match meta::mode(text) {
+        match Mode::find(text) {
             Some(mode) if mode.team_count() == teams => modes.push(mode),
             Some(mode) => findings.warn(format!(
                 "map.toml lists {}, which needs {} bases, not {teams}",

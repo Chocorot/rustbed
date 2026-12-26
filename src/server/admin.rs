@@ -17,8 +17,7 @@ use super::stop::{self, Shutdown, StopRequest};
 use crate::arena::Mode;
 use crate::config::{Gameplay, Settings};
 use crate::game::commands::{
-    Args, CommandAppExt, CommandInvoked, CommandRegistry, CommandSpec, ConsoleCommand, Permission,
-    Reply, Sender,
+    Args, CommandAppExt, CommandInvoked, CommandSpec, ConsoleCommand, Permission, Reply, Sender,
 };
 use crate::game::matches::{Match, Phase};
 use crate::game::player::Player;
@@ -95,27 +94,22 @@ fn listed(names: &[String], name: &str) -> bool {
 }
 
 fn register(app: &mut App) {
-    let admin = |name, usage, args| CommandSpec {
-        name,
-        usage,
-        permission: Permission::Admin,
-        args,
-    };
-    let modes = Mode::ALL.iter().map(|mode| mode.command()).collect();
+    let admin = |name, args| CommandSpec::new(name, Permission::Admin, args);
+    let modes = Mode::ALL.iter().map(|mode| mode.short()).collect();
+    let start = admin("start", Args::Maybe("mode or match", modes));
     for spec in [
-        admin("help", "/help", Args::Nothing),
-        admin("list", "/list", Args::Nothing),
-        admin("say", "/say <message>", Args::Text("message")),
-        admin("kick", "/kick <player> [reason]", Args::Text("player")),
-        admin("ban", "/ban <player> [reason]", Args::Text("player")),
-        admin("unban", "/unban <player>", Args::Word("player")),
-        admin("banlist", "/banlist", Args::Nothing),
-        admin("start", "/start [mode or match]", Args::Choices(modes)),
-        admin("reload", "/reload", Args::Nothing),
-        admin("stop", "/stop", Args::Nothing),
-        admin("restart", "/restart", Args::Nothing),
-        admin("op", "/op <player>", Args::Word("player")),
-        admin("deop", "/deop <player>", Args::Word("player")),
+        admin("list", Args::Nothing),
+        admin("say", Args::Text("message")),
+        admin("kick", Args::PlayerText("reason", false)),
+        admin("ban", Args::PlayerText("reason", false)),
+        admin("unban", Args::Word("player")),
+        admin("banlist", Args::Nothing),
+        start.aliases(&[("forcestart", "")]),
+        admin("reload", Args::Nothing),
+        admin("stop", Args::Nothing),
+        admin("restart", Args::Nothing),
+        admin("op", Args::Player),
+        admin("deop", Args::Player),
     ] {
         app.add_command(spec);
     }
@@ -216,7 +210,7 @@ fn people(
                     });
                     reply(format!("Kicked {name}."));
                 }
-                None => reply(format!("{target} is not online.")),
+                None => reply(format!("§c{target} is not online.")),
             },
             "ban" => {
                 let found = online.find(target);
@@ -242,7 +236,7 @@ fn people(
                     saver.save_json(bans_file(&dir), &gate.bans());
                     reply(format!("Unbanned {target}."));
                 } else {
-                    reply(format!("{target} is not banned."));
+                    reply(format!("§c{target} is not banned."));
                 }
             }
             "banlist" => {
@@ -321,7 +315,7 @@ fn start(
         let mut named = 0;
         for (id, mut game) in &mut matches {
             let meant = match wanted {
-                Some(word) => word == game.mode.command() || word.parse() == Ok(id.index()),
+                Some(word) => Mode::find(word) == Some(game.mode) || word.parse() == Ok(id.index()),
                 None => own.is_none_or(|own| own == id),
             };
             if !meant || !matches!(game.phase, Phase::Waiting | Phase::Countdown(_)) {
@@ -338,7 +332,7 @@ fn start(
         }
         if named == 0 {
             let text = "No such match is waiting. See /list.";
-            replies.send(Reply::new(command.sender, text));
+            replies.send(Reply::error(command.sender, text));
         }
     }
 }
@@ -385,7 +379,7 @@ impl Configuration<'_> {
     fn op(&mut self, name: &str, add: bool) -> String {
         let valid = |c: char| c.is_ascii_alphanumeric() || c == '_';
         if add && (name.len() > 16 || !name.chars().all(valid)) {
-            return format!("{name} is not a player name.");
+            return format!("§c{name} is not a player name.");
         }
         self.host.ops.retain(|op| !op.eq_ignore_ascii_case(name));
         if add {
@@ -450,8 +444,10 @@ fn configure(
                     reply("Reloaded config.toml and gameplay.toml.".to_owned());
                 }
                 Err(errors) => {
-                    errors.into_iter().for_each(&mut reply);
-                    reply("Nothing was changed. Correct this and reload again.".to_owned());
+                    errors
+                        .into_iter()
+                        .for_each(|error| reply(format!("§c{error}")));
+                    reply("§cNothing was changed. Correct this and reload again.".to_owned());
                 }
             },
             _ => {}
@@ -460,7 +456,6 @@ fn configure(
 }
 
 fn general(
-    registry: Res<CommandRegistry>,
     online: Query<&Username>,
     mut invoked: EventReader<CommandInvoked>,
     mut replies: EventWriter<Reply>,
@@ -497,15 +492,6 @@ fn general(
             "restart" => {
                 replies.send(Reply::new(command.sender, "Restarting the server."));
                 stops.send(StopRequest(Closing::Restart));
-            }
-            "help" => {
-                for usage in registry.usages(command.sender) {
-                    let usage = match command.sender {
-                        Sender::Console => usage.trim_start_matches('/'),
-                        Sender::Player(_) => usage,
-                    };
-                    replies.send(Reply::new(command.sender, usage));
-                }
             }
             _ => {}
         }

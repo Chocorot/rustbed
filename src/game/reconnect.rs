@@ -3,7 +3,7 @@
 
 use valence::prelude::*;
 
-use super::commands::{CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
+use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::matches::{Away, Match, MatchId};
 use super::player::{self, Life, Player, PlayerQuery};
 use super::signals::{MatchStarted, PlayerDied, PlayerRejoined, SeatReserved};
@@ -186,7 +186,7 @@ fn arrivals(
                 .entity(entity)
                 .insert(Returning::Ask(Timer::after(tick, 0)));
         } else {
-            replies.send(Reply::to_player(entity, "There is no match to rejoin."));
+            replies.send(Reply::error(command.sender, "There is no match to rejoin."));
         }
     }
 }
@@ -265,11 +265,9 @@ fn take_seat(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_command(CommandSpec::simple(
-        "rejoin",
-        "/rejoin",
-        Permission::Everyone,
-    ))
+    app.add_command(
+        CommandSpec::new("rejoin", Permission::Player, Args::Nothing).aliases(&[("rj", "")]),
+    )
     .add_systems(
         Update,
         (give_up, reserve, arrivals, bring_back)

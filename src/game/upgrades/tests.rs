@@ -13,12 +13,12 @@ fn upgrades(app: &App, entity: Entity) -> Upgrades {
 #[test]
 fn upgrades_go_level_by_level_and_traps_cost_more_each_time() {
     let mut app = setup(true);
-    let [(first, mut client, base), _] = solo(&mut app);
+    let [(first, _client, base), _] = solo(&mut app);
     record::<PurchaseRefused>(&mut app);
     move_player(&mut app, first, arena::feet(base.upgrades));
     give(&mut app, first, 9, ItemKind::Diamond, 64);
     for line in ["protection", "protection", "forge", "sharpness"] {
-        command(&mut client, &format!("buy {line}"));
+        buy(&mut app, first, line);
         tick(&mut app, 2);
     }
     let diamonds = |app: &App| item(app, first, 9).1;
@@ -28,14 +28,14 @@ fn upgrades_go_level_by_level_and_traps_cost_more_each_time() {
     let level = |slot, name| crate::game::items::enchantment(&stack(&app, first, slot), name);
     assert_eq!(level(5, "protection"), 2);
     assert_eq!(level(36, "sharpness"), 1);
-    command(&mut client, "buy sharpness");
+    buy(&mut app, first, "sharpness");
     tick(&mut app, 2);
     assert_eq!(
         recorded::<PurchaseRefused>(&app)[0].refusal,
         Refusal::AlreadyOwned
     );
     for line in ["its_a_trap", "alarm_trap", "miner_fatigue", "its_a_trap"] {
-        command(&mut client, &format!("buy {line}"));
+        buy(&mut app, first, line);
         tick(&mut app, 2);
     }
     assert_eq!(diamonds(&app), 64 - 12 - 1 - 2 - 4);
@@ -49,13 +49,13 @@ fn upgrades_go_level_by_level_and_traps_cost_more_each_time() {
 #[test]
 fn a_trap_goes_off_once_for_an_enemy_and_then_waits() {
     let mut app = setup(true);
-    let [(first, mut client, base), (second, _, _)] = solo(&mut app);
+    let [(first, _client, base), (second, _, _)] = solo(&mut app);
     record::<signals::TrapTriggered>(&mut app);
     record::<ApplyEffect>(&mut app);
     move_player(&mut app, first, arena::feet(base.upgrades));
     give(&mut app, first, 9, ItemKind::Diamond, 3);
     for line in ["its_a_trap", "counter_offensive"] {
-        command(&mut client, &format!("buy {line}"));
+        buy(&mut app, first, line);
         tick(&mut app, 2);
     }
     // A drink of milk keeps a player unnoticed.
@@ -86,12 +86,12 @@ fn a_trap_goes_off_once_for_an_enemy_and_then_waits() {
 #[test]
 fn haste_and_the_heal_pool_reach_the_team() {
     let mut app = setup(true);
-    let [(first, mut client, base), _] = solo(&mut app);
+    let [(first, _client, base), _] = solo(&mut app);
     record::<ApplyEffect>(&mut app);
     move_player(&mut app, first, arena::feet(base.upgrades));
     give(&mut app, first, 9, ItemKind::Diamond, 3);
     for line in ["haste", "heal_pool"] {
-        command(&mut client, &format!("buy {line}"));
+        buy(&mut app, first, line);
     }
     tick(&mut app, 2);
     move_player(&mut app, first, arena::feet(base.bed.foot) + DVec3::Y);

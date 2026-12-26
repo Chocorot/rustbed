@@ -419,20 +419,27 @@ pub fn timeline(app: &mut App, steps: &[(crate::config::TimelineStep, i64)]) {
 }
 
 /// Stands a player at their item shop and opens it, or the upgrades menu.
-pub fn visit(app: &mut App, entity: Entity, client: &mut MockClientHelper, upgrades: bool) {
+pub fn visit(app: &mut App, entity: Entity, upgrades: bool) {
     let seat = player(app, entity).seat().expect("a running match");
     let game = app.world().get::<Match>(seat.id).unwrap();
     let keeper = game.base(seat.team).keeper(upgrades);
     move_player(app, entity, arena::feet(keeper));
-    if upgrades {
-        app.world_mut().send_event(super::shop::OpenShop {
-            player: entity,
-            upgrades,
-        });
-    } else {
-        command(client, "shop");
-    }
+    open_shop(app, entity, upgrades);
     tick(app, 2);
+}
+
+pub fn open_shop(app: &mut App, player: Entity, upgrades: bool) {
+    let request = super::shop::OpenShop { player, upgrades };
+    app.world_mut().send_event(request);
+}
+
+/// Buys something by its `id`, without a menu.
+pub fn buy(app: &mut App, player: Entity, product: &str) {
+    app.world_mut().send_event(super::shop::BuyRequest {
+        player,
+        product: product.into(),
+        slot: None,
+    });
 }
 
 pub fn stack(app: &App, entity: Entity, slot: u16) -> ItemStack {

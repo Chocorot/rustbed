@@ -43,7 +43,7 @@ fn punish(
             .find(|(_, name, ..)| name.0.eq_ignore_ascii_case(target));
         let Some((victim, name, player, position)) = found else {
             let text = format!("{target} is not online.");
-            replies.send(Reply::new(command.sender, text));
+            replies.send(Reply::error(command.sender, text));
             continue;
         };
         let seat = player.alive().filter(|seat| {
@@ -52,7 +52,7 @@ fn punish(
         });
         let Some(seat) = seat else {
             let text = format!("{} is not alive in a match.", name.0);
-            replies.send(Reply::new(command.sender, text));
+            replies.send(Reply::error(command.sender, text));
             continue;
         };
         let mut hurt = Hurt::lethal(victim, Cause::Operator);
@@ -89,13 +89,8 @@ fn fade(
 }
 
 pub(super) fn plugin(app: &mut App) {
-    for (name, usage) in [("smite", "/smite <player>"), ("kill", "/kill <player>")] {
-        app.add_command(CommandSpec {
-            name,
-            usage,
-            permission: Permission::Admin,
-            args: Args::Word("player"),
-        });
+    for name in ["smite", "kill"] {
+        app.add_command(CommandSpec::new(name, Permission::Admin, Args::Player));
     }
     app.add_systems(Update, (fade, punish).chain().in_set(GameSet::Act));
 }
