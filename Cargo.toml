@@ -2,6 +2,9 @@
 name = "rustbed"
 version = "0.1.0"
 edition = "2021"
+description = "Bed Wars server for Minecraft Java Edition"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Chocorot/rustbed"
 publish = false
 
 [dependencies]

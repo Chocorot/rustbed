@@ -1,11 +1,29 @@
 # Rustbed
 
+[![Tests](https://github.com/Chocorot/rustbed/actions/workflows/test.yml/badge.svg)](https://github.com/Chocorot/rustbed/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/Chocorot/rustbed)](https://github.com/Chocorot/rustbed/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+
 Rustbed is a Rust Bed Wars server for Minecraft Java Edition. It runs five modes
 with 1.8-style combat, original arenas, and Hypixel-style queue commands.
 
+- **One file to host** on Windows, Linux or macOS. No Java, no plugins.
+- **Every Java release from 1.8 to 26.4.1** joins the same server and matches.
+- **Five modes:** Solo, Doubles, 3s, 4s and 4v4, on six included maps.
+- **Your own maps:** normal Minecraft worlds with a few signs in them.
+- **Your own rules:** damage, knockback, prices and timings are in a text file.
+
+| Guide | Read it to |
+| --- | --- |
+| [Hosting](docs/hosting.md) | Run, configure, update and back up a server |
+| [Gameplay](docs/gameplay.md) | Learn the economy, shop and rules |
+| [Maps](docs/maps.md) | Build your own maps |
+| [Architecture](docs/architecture.md) | Change the code |
+
 ## Host a server
 
-Download the file for your system, put it in an empty folder and run it. There
+Download the file for your system from the
+[latest release](https://github.com/Chocorot/rustbed/releases/latest), put it in an empty folder and run it. There
 is nothing to install. It makes its config files, data and logs next to itself.
 [Hosting](docs/hosting.md) covers the first start, settings, console commands,
 updates, backups, services and Docker.
@@ -139,3 +157,16 @@ Right-click a lobby guide or run one of these commands to join a queue.
 
 Run `cargo test --locked --bin rustbed` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.
 [The architecture guide](docs/architecture.md) is for changing the code.
+
+## License
+
+Rustbed is licensed under the [GNU AGPL, version 3](LICENSE). If you change it
+and let others play on your server, you must offer those players the source of
+your version.
+
+The protocol tables use data from PicoLimbo
+([MIT](src/net/versions/data/LICENSE-PicoLimbo)) and minecraft-data
+([MIT](src/net/versions/data/LICENSE-minecraft-data)); see
+[protocol data](src/net/versions/data/README.md).
+
+Rustbed is not affiliated with Mojang, Microsoft or Hypixel.

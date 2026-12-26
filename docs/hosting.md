@@ -4,6 +4,9 @@ One program file. Nothing to install: no Rust, no Java, no libraries.
 
 ## Download
 
+Get the file for your system from the
+[latest release](https://github.com/Chocorot/rustbed/releases/latest).
+
 | System | File |
 | --- | --- |
 | Windows, 64-bit | `rustbed-windows-x64.exe` |
@@ -244,6 +247,16 @@ tools/release.sh
 ```
 
 The files and `SHA256SUMS` are written to `dist/`.
+
+To publish them, set the new version in `Cargo.toml` and `Cargo.lock`, commit,
+and wait for the tests on GitHub to pass. Build the downloads from that commit,
+then tag it:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+gh release create v0.1.0 --verify-tag --generate-notes dist/* LICENSE
+```
 
 ## If it does not start
 
