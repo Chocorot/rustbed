@@ -173,11 +173,13 @@ CLIENTBOUND = [
     ("Time", "play", "update_time", "set_time"),
     # Lightning, until 1.16.
     ("SpawnGlobal", "play", "spawn_entity_weather", ""),
+    ("Payload", "play", "custom_payload", "custom_payload"),
     ("ConfigRegistry", "configuration", "registry_data", "registry_data"),
     ("ConfigFeatures", "configuration", "feature_flags", "update_enabled_features"),
     ("ConfigTags", "configuration", "tags", "update_tags"),
     ("ConfigFinish", "configuration", "finish_configuration", "finish_configuration"),
     ("ConfigPacks", "configuration", "select_known_packs", "select_known_packs"),
+    ("ConfigPayload", "configuration", "custom_payload", "custom_payload"),
 ]
 
 SERVERBOUND = [

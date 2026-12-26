@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
+/// What the F3 screen calls the server.
+pub const SERVER_NAME: &str = "Rustbed";
+
 /// A day, the longest time that a setting in ticks may name.
 pub const MAX_TICKS: i64 = 20 * 60 * 60 * 24;
 

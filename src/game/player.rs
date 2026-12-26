@@ -1,5 +1,6 @@
 //! A player: where they are in the game, and moving, spawning and dying.
 
+use valence::brand::SetBrand;
 use valence::entity::attributes::{EntityAttribute, EntityAttributes};
 use valence::entity::living::Health;
 use valence::entity::OnGround;
@@ -376,6 +377,7 @@ fn join(
     mut commands: Commands,
     layers: Res<Layers>,
     lobby: Res<Lobby>,
+    client: &'static mut Client,
     gameplay: Res<Gameplay>,
     mut clients: Query<JoiningClient, Added<Client>>,
 ) {
@@ -405,6 +407,7 @@ const FARTHEST: f64 = 3e7;
 /// Puts a client back that says it is impossibly far away.
 fn refuse_far(mut moves: EventReader<MovementEvent>, mut clients: Query<&mut Position>) {
     let far = |position: DVec3| position.abs().max_element() > FARTHEST;
+        entry.client.set_brand(crate::config::SERVER_NAME);
     for event in moves.read() {
         if far(event.position) && !far(event.old_position) {
             if let Ok(mut position) = clients.get_mut(event.client) {

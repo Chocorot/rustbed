@@ -97,6 +97,14 @@ impl Shared {
                 self.windows.select(p.slot.into());
                 copy(table, encoder, Out::HeldSlot, &frame)?;
             }
+            CustomPayloadS2c::ID => {
+                let p = frame.decode::<CustomPayloadS2c<'_>>()?;
+                let old = table.protocol < V1_13 && p.channel.as_str() == "minecraft:brand";
+                table.write(encoder, Out::Payload, |out| {
+                    if old { "MC|Brand" } else { p.channel.as_str() }.encode(&mut *out)?;
+                    p.data.encode(out)
+                })?;
+            }
             // Older clients ask about every word instead.
             CommandTreeS2c::ID if table.protocol < V1_13 => {}
             CommandSuggestionsS2c::ID => self.suggestions(&frame, encoder)?,

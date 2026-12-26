@@ -588,6 +588,12 @@ impl Peer {
             })?;
         }
 
+        let id = table.clientbound(Out::ConfigPayload)?;
+        self.expect(server, id, |body| {
+            ensure!(body.string()? == "minecraft:brand", "not the brand");
+            ensure!(body.string()? == "Rustbed", "another name");
+            Ok(())
+        })?;
         let id = table.clientbound(Out::ConfigFeatures)?;
         self.expect(server, id, |body| {
             ensure!(body.count()? == 1, "expected one feature");
@@ -1070,6 +1076,12 @@ impl Peer {
                     .collect::<Result<Vec<_>>>()?;
                 format!("suggestions {matches:?}")
             }
+            Out::Payload => {
+                let channel = body.string()?;
+                let old = protocol < V1_13;
+                ensure!(channel == if old { "MC|Brand" } else { "minecraft:brand" });
+                format!("brand {}", body.string()?)
+            }
             Out::ViewPosition => format!("view {} {}", body.var()?, body.var()?),
             Out::ViewDistance => format!("view distance {}", body.var()?),
             Out::SimulationDistance => format!("simulation distance {}", body.var()?),
@@ -1085,7 +1097,8 @@ impl Peer {
             | Out::ConfigFeatures
             | Out::ConfigTags
             | Out::ConfigFinish
-            | Out::ConfigPacks => bail!("configuration packet during play"),
+            | Out::ConfigPacks
+            | Out::ConfigPayload => bail!("configuration packet during play"),
             other => extra::describe(protocol, other, body)?,
         })
     }
@@ -2039,9 +2052,9 @@ const ALL_OUT: &[Out] = &[
     Out::Sound, Out::Collect, Out::WorldEvent, Out::OldTitle, Out::Title, Out::Subtitle,
     Out::TitleTimes, Out::ClearTitles, Out::ListHeader, Out::Team, Out::BossBar, Out::BlockEvent,
     Out::BlockBreak, Out::Particle, Out::Effect, Out::RemoveEffect, Out::Experience, Out::Camera,
-    Out::Passengers, Out::Cooldown, Out::Time, Out::SpawnGlobal,
+    Out::Passengers, Out::Cooldown, Out::Time, Out::SpawnGlobal, Out::Payload,
     Out::ConfigRegistry, Out::ConfigFeatures, Out::ConfigTags, Out::ConfigFinish,
-    Out::ConfigPacks,
+    Out::ConfigPacks, Out::ConfigPayload,
 ];
 
 fn check(found: &[String], expected: &[String]) -> Result<()> {
@@ -2119,6 +2132,7 @@ fn join(server: &mut Server, peer: &mut Peer, name: &str) -> Result<Entity> {
         "slot -1/-1 empty",
         "attack speed ",
         "listed Observer",
+        "brand Rustbed",
         "meta ",
         "chunk",
     ] {
@@ -3513,9 +3527,11 @@ fn has_clientbound(packet: Out, protocol: i32) -> bool {
         Out::ViewPosition | Out::ViewDistance => protocol >= V1_14,
         Out::SimulationDistance => protocol >= V1_18,
         // The configuration phase, and its known packs.
-        Out::ConfigRegistry | Out::ConfigFeatures | Out::ConfigTags | Out::ConfigFinish => {
-            protocol >= V1_20_2
-        }
+        Out::ConfigRegistry
+        | Out::ConfigFeatures
+        | Out::ConfigTags
+        | Out::ConfigFinish
+        | Out::ConfigPayload => protocol >= V1_20_2,
         Out::ConfigPacks => protocol >= V1_20_5,
         _ => true,
     }

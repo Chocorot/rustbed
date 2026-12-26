@@ -435,6 +435,23 @@ mod tests {
     }
 
     #[test]
+    fn the_server_has_a_name() {
+        use valence::brand::SetBrand;
+
+        let mut game = PacketEncoder::new();
+        game.set_brand("Rustbed");
+        let mut decoder = valence::protocol::PacketDecoder::new();
+        decoder.queue_bytes(game.take());
+        let frame = decoder.try_next_packet().unwrap().unwrap();
+        let mut encoder = PacketEncoder::new();
+        Play::default().clientbound(frame, &mut encoder).unwrap();
+        decoder.queue_bytes(encoder.take());
+        let sent = decoder.try_next_packet().unwrap().unwrap();
+        assert_eq!(sent.id, 0x3f);
+        assert_eq!(sent.body.as_ref(), b"\x08MC|Brand\x07Rustbed");
+    }
+
+    #[test]
     fn placing_a_block_is_heard_by_the_player_who_places_it() {
         let against = BlockPos::new(3, 64, -5);
         let wool = BlockState::RED_WOOL;

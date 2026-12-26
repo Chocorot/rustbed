@@ -124,11 +124,15 @@ change `Player::health` to damage someone. Spawn protection, the hurt window,
 void credit, the health packet and death follow from it. `Cause::Void` and
 `Cause::Operator` ignore protection. `player::die` is the only way to die.
 
-Two things learned the hard way:
+Learned the hard way:
 
 - A client that hits while sprinting stops sprinting at once, often in the same
   tick. `combat::swings` therefore notes the sprint in `EventLoopUpdate`, packet
   by packet. Reading sprint events in `Update` loses it.
+- Vanilla measures a fall up to the last height in the air, not to the ground, and
+  a tick may bring several moves. `player::follow_falls` reads each of them.
+- 26.4.1 crashes on F3 if the server never told its name. It is sent before the
+  world (`versions::config`) and on joining.
 - Rays count a block's face as part of the block. The middle of an explosion must
   be a little in front of what it hit, or `exposure` is zero and nobody is pushed.
 

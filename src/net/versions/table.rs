@@ -133,7 +133,7 @@ const fn old_packets() -> [i32; 128] {
         OpenWindow 0x2d CloseWindow 0x2e SetSlot 0x2f WindowItems 0x30 Transaction 0x32
         PlayerInfo 0x38 Abilities 0x39 Suggestions 0x3a Objective 0x3b Score 0x3c
         DisplayObjective 0x3d Team 0x3e Disconnect 0x40 Camera 0x43 OldTitle 0x45
-        ListHeader 0x47
+        ListHeader 0x47 Payload 0x3f
     );
     ids
 }

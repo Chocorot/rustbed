@@ -86,6 +86,12 @@ pub(super) async fn configure(
         }
     }
 
+    // 26.4.1 crashes when it shows F3 without the name of the server, so the name
+    // is there before the world.
+    write(encoder, table.clientbound(Out::ConfigPayload)?, |out| {
+        "minecraft:brand".encode(&mut *out)?;
+        crate::config::SERVER_NAME.encode(out)
+    })?;
     let config = config(table)?;
     for (id, data) in if known { &config.known } else { &config.full } {
         write(encoder, *id, |out| {
