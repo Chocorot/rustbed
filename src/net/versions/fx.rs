@@ -437,10 +437,13 @@ pub(super) fn thunder(table: &Table, at: DVec3, encoder: &mut PacketEncoder) -> 
 }
 
 /// Sounds renamed in 1.13, as parts of their names.
-const OLD_SOUNDS: [(&str, &str); 8] = [
+const OLD_SOUNDS: [(&str, &str); 11] = [
     ("block.wool.", "block.cloth."),
     ("block.note_block.", "block.note."),
     ("block.lily_pad.", "block.waterlily."),
+    ("block.ender_chest.", "block.enderchest."),
+    ("entity.enderman.", "entity.endermen."),
+    ("entity.iron_golem.", "entity.irongolem."),
     ("entity.ender_dragon.", "entity.enderdragon."),
     ("entity.ender_pearl.", "entity.enderpearl."),
     ("entity.ender_eye.", "entity.endereye."),
@@ -606,4 +609,28 @@ fn time(table: &Table, p: WorldTimeUpdateS2c, encoder: &mut PacketEncoder) -> Re
         0f32.encode(&mut *out)?; // Part of a tick.
         f32::from(u8::from(ticking)).encode(out) // Rate.
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::old_sound;
+
+    #[test]
+    fn sounds_have_the_names_that_1_12_knew() {
+        // From the sounds.json of 1.9.4 and 1.12.2.
+        for (new, old) in [
+            ("block.wool.place", "block.cloth.place"),
+            ("block.note_block.pling", "block.note.pling"),
+            ("block.ender_chest.open", "block.enderchest.open"),
+            ("block.chest.open", "block.chest.open"),
+            ("entity.ender_dragon.growl", "entity.enderdragon.growl"),
+            ("entity.ender_pearl.throw", "entity.enderpearl.throw"),
+            ("entity.enderman.teleport", "entity.endermen.teleport"),
+            ("entity.iron_golem.hurt", "entity.irongolem.hurt"),
+            ("entity.firework_rocket.blast", "entity.firework.blast"),
+            ("entity.lightning_bolt.thunder", "entity.lightning.thunder"),
+        ] {
+            assert_eq!(old_sound(new), old);
+        }
+    }
 }
