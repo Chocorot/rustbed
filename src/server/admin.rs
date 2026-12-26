@@ -101,12 +101,6 @@ fn register(app: &mut App) {
         permission: Permission::Admin,
         args,
     };
-    let console = |name, usage, args| CommandSpec {
-        name,
-        usage,
-        permission: Permission::Console,
-        args,
-    };
     let modes = Mode::ALL.iter().map(|mode| mode.command()).collect();
     for spec in [
         admin("help", "/help", Args::Nothing),
@@ -119,8 +113,8 @@ fn register(app: &mut App) {
         admin("start", "/start [mode or match]", Args::Choices(modes)),
         admin("reload", "/reload", Args::Nothing),
         admin("stop", "/stop", Args::Nothing),
-        console("op", "op <player>", Args::Word("player")),
-        console("deop", "deop <player>", Args::Word("player")),
+        admin("op", "/op <player>", Args::Word("player")),
+        admin("deop", "/deop <player>", Args::Word("player")),
     ] {
         app.add_command(spec);
     }
@@ -385,8 +379,13 @@ impl Configuration<'_> {
         Ok(notes)
     }
 
-    /// Makes a player an admin, or no longer one.
+    /// Makes a player an admin, or no longer one. A name that is no longer
+    /// valid can still be removed.
     fn op(&mut self, name: &str, add: bool) -> String {
+        let valid = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if add && (name.len() > 16 || !name.chars().all(valid)) {
+            return format!("{name} is not a player name.");
+        }
         self.host.ops.retain(|op| !op.eq_ignore_ascii_case(name));
         if add {
             self.host.ops.push(name.to_owned());
@@ -405,6 +404,7 @@ impl Configuration<'_> {
 
 fn configure(
     mut invoked: EventReader<CommandInvoked>,
+    names: Query<(Entity, &Username), Without<Despawned>>,
     mut configuration: Configuration,
     mut attributes: Query<&mut EntityAttributes, With<Client>>,
     mut reloaded: EventWriter<Reloaded>,
@@ -416,8 +416,27 @@ fn configure(
         };
         let target = command.args.first().map_or("", String::as_str);
         match command.name {
-            "op" => reply(configuration.op(target, true)),
-            "deop" => reply(configuration.op(target, false)),
+            "op" | "deop" => {
+                let found = names
+                    .iter()
+                    .find(|(_, name)| name.0.eq_ignore_ascii_case(target));
+                let name = found.map_or(target, |(_, name)| name.0.as_str());
+                let before = listed(&configuration.settings.admins, name);
+                reply(configuration.op(name, command.name == "op"));
+                let now = listed(&configuration.settings.admins, name);
+                let player = found.map(|(player, _)| player);
+                // Whoever did it to themselves has just been told.
+                if let Some(player) =
+                    player.filter(|p| now != before && command.sender.player() != Some(*p))
+                {
+                    let text = if now {
+                        "You are now an admin. See /help."
+                    } else {
+                        "You are no longer an admin."
+                    };
+                    replies.send(Reply::to_player(player, text));
+                }
+            }
             "reload" => match configuration.reload() {
                 Ok(notes) => {
                     // Set when a player joins, so set it again for those here.

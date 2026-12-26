@@ -161,8 +161,11 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `reload` | Read both files, the maps, the bans and the admins again |
 | `map list`, `map check <name>`, `map reload` | The maps. See [Maps](maps.md) |
 | `stop` | Disconnect everyone, save and exit |
-| `op <player>`, `deop <player>` | Add or remove an admin. Console only |
+| `op <player>`, `deop <player>` | Make a player an op (an admin), or no longer one |
 
+- The first op comes from the console (`op YourName`) or from `admins` in
+  `config.toml`. Ops can make others ops. Names in `config.toml` can only be
+  removed there.
 - `stop`, Ctrl-C, a system shutdown and closing the window all stop cleanly.
 - A second Ctrl-C quits at once, without waiting for saves.
 - With no console (a service, Docker without `-i`) the server runs normally.

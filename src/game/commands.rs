@@ -66,7 +66,6 @@ pub enum Permission {
     Everyone,
     /// The console, and the players in `Settings::admins`.
     Admin,
-    Console,
 }
 
 /// What may follow the name of a command, which is also what clients complete.
@@ -127,7 +126,6 @@ impl CommandRegistry {
         match permission {
             Permission::Everyone => true,
             Permission::Admin => admin || sender == Sender::Console,
-            Permission::Console => sender == Sender::Console,
         }
     }
 

@@ -248,8 +248,38 @@ fn bans_are_kept_and_ops_become_admins() {
     app.world().resource::<Saver>().flush();
     let (mut again, _, gate) = host(&scratch);
     assert_eq!(gate.bans()[0].reason, "griefing the beds");
-    assert_eq!(again.world().resource::<Settings>().admins, ["boss"]);
+    assert_eq!(again.world().resource::<Settings>().admins, ["Boss"]);
     again.update();
+}
+
+#[test]
+fn an_op_makes_others_ops_in_chat() {
+    let scratch = Scratch::new("ops");
+    let (mut app, typed, _) = host(&scratch);
+    let (_, mut boss) = connect(&mut app, "Boss");
+    let (_, mut friend) = connect(&mut app, "Friend");
+    let admins = |app: &App| app.world().resource::<Settings>().admins.clone();
+
+    command(&mut friend, "op Friend");
+    tick(&mut app, 2);
+    assert!(admins(&app).is_empty(), "anyone could become an op");
+
+    run(&mut app, &typed, "op Boss");
+    run(&mut app, &typed, "op not-a-name!");
+    assert_eq!(admins(&app), ["Boss"]);
+    told(&mut friend);
+    command(&mut boss, "op friend");
+    tick(&mut app, 2);
+    assert_eq!(admins(&app), ["Boss", "Friend"]);
+    let heard = told(&mut friend);
+    assert!(
+        heard.iter().any(|line| line.contains("now an admin")),
+        "{heard:?}"
+    );
+
+    command(&mut friend, "deop Boss");
+    tick(&mut app, 2);
+    assert_eq!(admins(&app), ["Friend"]);
 }
 
 #[test]
