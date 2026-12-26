@@ -80,6 +80,7 @@ with the file, the line and what is wrong.
 | `address` | `"127.0.0.1:25565"` | Where to listen. See below. Needs a restart |
 | `motd` | `"Rustbed \| Island Bed Wars"` | Text in the server list |
 | `max_players` | `128` | Most players at once, 1 to 1000 |
+| `skins` | `true` | Without account checks, ask Mojang for the skin of a player's name. Sends the name to Mojang; joining waits 3 seconds at most |
 | `countdown_seconds` | `10` | From enough players to the start |
 | `maps` | `[]` | Names of the maps to use. Empty: all |
 | `admins` | `[]` | Player names that may run admin commands |

@@ -1,4 +1,4 @@
-use super::TabList;
+use super::{Properties, Property, TabList};
 use crate::game::support::*;
 
 fn names(app: &App, player: Entity) -> Vec<String> {
@@ -40,6 +40,32 @@ fn only_those_in_the_same_world_are_listed() {
     command(&mut a, "lobby");
     tick(&mut app, RESET_DELAY + 8);
     assert_eq!(names(&app, first), ["First", "Second", "Third"]);
+}
+
+#[test]
+fn skins_of_players_come_with_their_entries() {
+    use valence::protocol::packets::play::PlayerListS2c;
+    let mut app = setup(true);
+    let (first, _a) = connect(&mut app, "First");
+    let skin = Property {
+        name: "textures".to_owned(),
+        value: "a picture".to_owned(),
+        signature: Some("signed".to_owned()),
+    };
+    let mut entity = app.world_mut().entity_mut(first);
+    entity.insert(Properties(vec![skin.clone()]));
+    let (_, mut b) = connect(&mut app, "Second");
+    tick(&mut app, 2);
+    let frames = b.collect_received().0;
+    let lists = frames.iter().filter(|frame| frame.id == PlayerListS2c::ID);
+    let found = lists
+        .flat_map(|frame| {
+            let list = frame.decode::<PlayerListS2c>().unwrap();
+            list.entries.into_owned()
+        })
+        .find(|entry| entry.username == "First")
+        .unwrap();
+    assert_eq!(found.properties.to_vec(), [skin]);
 }
 
 /// Eight matches of sixteen. Run with

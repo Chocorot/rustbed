@@ -1,4 +1,6 @@
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context, Result};
 use num_bigint::BigInt;
@@ -10,6 +12,7 @@ use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::time::timeout;
 use valence::prelude::Uuid;
 use valence::protocol::profile::Property;
 use valence::protocol::{Decode, Encode, PacketEncoder};
@@ -33,6 +36,76 @@ impl Profile {
             name: name.to_owned(),
             properties: Vec::new(),
         }
+    }
+}
+
+/// How long a login waits for a skin.
+const SKIN_WAIT: Duration = Duration::from_secs(3);
+/// How long a skin that was found, or not, is used before it is looked up anew.
+const SKIN_AGE: Duration = Duration::from_secs(600);
+/// The most names whose skins are kept.
+const MAX_SKINS: usize = 1000;
+
+/// The skins of names, for logins that no account comes with.
+#[derive(Default)]
+pub(super) struct Skins {
+    known: Mutex<HashMap<String, (Instant, Vec<Property>)>>,
+}
+
+impl Skins {
+    /// The properties of the account of this name. Without one, or without an
+    /// answer in time, the player gets a default skin.
+    pub async fn of(&self, name: &str) -> Vec<Property> {
+        let key = name.to_ascii_lowercase();
+        if let Some((when, properties)) = self.known.lock().unwrap().get(&key) {
+            if when.elapsed() < SKIN_AGE {
+                return properties.clone();
+            }
+        }
+        let found = match timeout(SKIN_WAIT, Self::ask(&key)).await {
+            Ok(Ok(found)) => found,
+            Ok(Err(error)) => {
+                tracing::debug!(%error, "No skin");
+                return Vec::new();
+            }
+            Err(_) => return Vec::new(),
+        };
+        let mut known = self.known.lock().unwrap();
+        if known.len() >= MAX_SKINS {
+            known.clear();
+        }
+        known.insert(key, (Instant::now(), found.clone()));
+        found
+    }
+
+    async fn ask(name: &str) -> Result<Vec<Property>> {
+        #[derive(Deserialize)]
+        struct Account {
+            id: Uuid,
+        }
+        let http = reqwest::Client::builder().timeout(SKIN_WAIT).build()?;
+        let account = http
+            .get(format!(
+                "https://api.mojang.com/users/profiles/minecraft/{name}"
+            ))
+            .send()
+            .await?;
+        if matches!(account.status().as_u16(), 204 | 404) {
+            return Ok(Vec::new()); // Nobody has the name.
+        }
+        let id = account.error_for_status()?.json::<Account>().await?.id;
+        // 1.8 shows only signed skins.
+        let profile = http
+            .get(format!(
+                "https://sessionserver.mojang.com/session/minecraft/profile/{}?unsigned=false",
+                id.simple()
+            ))
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Profile>()
+            .await?;
+        Ok(profile.properties)
     }
 }
 

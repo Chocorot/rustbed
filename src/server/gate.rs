@@ -48,6 +48,7 @@ pub struct Gate(Arc<Inner>);
 struct Inner {
     motd: RwLock<String>,
     max_players: AtomicUsize,
+    skins: AtomicBool,
     bans: RwLock<Vec<Ban>>,
     online: Mutex<HashSet<Uuid>>,
     closing: AtomicBool,
@@ -71,6 +72,7 @@ impl Gate {
         Self(Arc::new(Inner {
             motd: RwLock::new(settings.motd.clone()),
             max_players: AtomicUsize::new(settings.max_players),
+            skins: AtomicBool::new(settings.skins),
             bans: RwLock::default(),
             online: Mutex::default(),
             closing: AtomicBool::new(false),
@@ -84,10 +86,16 @@ impl Gate {
         self.0
             .max_players
             .store(settings.max_players, Ordering::Relaxed);
+        self.0.skins.store(settings.skins, Ordering::Relaxed);
     }
 
     pub fn motd(&self) -> String {
         self.0.motd.read().unwrap().clone()
+    }
+
+    /// Whether skins are looked up for names without an account check.
+    pub fn skins(&self) -> bool {
+        self.0.skins.load(Ordering::Relaxed)
     }
 
     pub fn max_players(&self) -> usize {

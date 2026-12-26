@@ -13,6 +13,8 @@ pub struct Settings {
     pub address: String,
     pub motd: String,
     pub max_players: usize,
+    /// Look up skins by name where accounts are not checked.
+    pub skins: bool,
     pub countdown_seconds: u32,
     /// Names of the maps in use. None of them means all.
     pub maps: Vec<String>,
@@ -29,6 +31,7 @@ impl Default for Settings {
             address: "127.0.0.1:25565".into(),
             motd: "Rustbed | Island Bed Wars".into(),
             max_players: crate::game::MAX_PLAYERS,
+            skins: true,
             countdown_seconds: 10,
             maps: Vec::new(),
             admins: Vec::new(),
@@ -48,6 +51,9 @@ address = "127.0.0.1:25565"
 motd = "Rustbed | Island Bed Wars"
 # Most players at once, from 1 to 1000.
 max_players = 128
+# Ask Mojang for the skin of a player's name where accounts are not checked, as
+# on 127.0.0.1. With checked accounts the skin always comes along.
+skins = true
 # Seconds between enough players and the start of a match.
 countdown_seconds = 10
 # Maps in use, by name. Empty means every map.

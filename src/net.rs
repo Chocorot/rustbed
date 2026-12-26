@@ -33,6 +33,7 @@ use valence::{CompressionThreshold, PROTOCOL_VERSION};
 mod auth;
 mod clicks;
 mod legacy;
+mod order;
 mod palette;
 mod versions;
 
@@ -127,24 +128,12 @@ impl Session {
         }
     }
 
-    fn clientbound(
-        &mut self,
-        batch: BytesMut,
-        internal: &mut PacketDecoder,
-        encoder: &mut PacketEncoder,
-    ) -> Result<()> {
-        if let Self::Modern(windows) = self {
-            return relay(windows, batch, internal, encoder);
+    fn clientbound(&mut self, sent: order::Sent, encoder: &mut PacketEncoder) -> Result<()> {
+        match self {
+            Self::Legacy(play) => play.clientbound(sent.frame, encoder),
+            Self::Translated(play) => play.clientbound(sent.frame, encoder),
+            Self::Modern(windows) => relay(windows, sent, encoder),
         }
-        internal.queue_bytes(batch);
-        while let Some(packet) = internal.try_next_packet()? {
-            match self {
-                Self::Legacy(play) => play.clientbound(packet, encoder)?,
-                Self::Translated(play) => play.clientbound(packet, encoder)?,
-                Self::Modern(_) => {} // Relayed above.
-            }
-        }
-        Ok(())
     }
 
     /// Sends what waits for its time, after the packets that just went by.
@@ -161,27 +150,15 @@ impl Session {
 /// that would crash it.
 fn relay(
     windows: &mut versions::windows::Windows,
-    mut batch: BytesMut,
-    internal: &mut PacketDecoder,
+    sent: order::Sent,
     encoder: &mut PacketEncoder,
 ) -> Result<()> {
-    while !batch.is_empty() {
-        let mut rest = &batch[..];
-        let length = usize::try_from(VarInt::decode(&mut rest)?.0)?;
-        let end = batch.len() - rest.len() + length;
-        ensure!(end <= batch.len(), "the game sent part of a packet");
-        let raw = batch.split_to(end);
-        internal.queue_slice(&raw);
-        let Some(packet) = internal.try_next_packet()? else {
-            continue;
-        };
-        let bad = packet.id == ScreenHandlerSlotUpdateS2c::ID && windows.lacks(&packet.decode()?);
-        if !bad {
-            encoder.append_bytes(&raw);
-        }
-        follow(windows, packet, encoder)?;
+    let order::Sent { raw, frame } = sent;
+    let bad = frame.id == ScreenHandlerSlotUpdateS2c::ID && windows.lacks(&frame.decode()?);
+    if !bad {
+        encoder.append_bytes(&raw);
     }
-    Ok(())
+    follow(windows, frame, encoder)
 }
 
 /// Keeps track of the windows a 1.20.1 client has.
@@ -252,7 +229,14 @@ impl Network {
             listener: Mutex::new(Some(listener)),
             auth,
             development,
-            gate: Gate::new(&Settings::default(), auth_is_off(address)),
+            // Tests join under names that belong to someone.
+            gate: Gate::new(
+                &Settings {
+                    skins: false,
+                    ..Settings::default()
+                },
+                auth_is_off(address),
+            ),
         })
     }
 
@@ -284,6 +268,7 @@ impl Plugin for Network {
             pending: Arc::new(Semaphore::new(crate::game::MAX_PLAYERS)),
             gate: self.gate.clone(),
             auth: self.auth.clone(),
+            skins: auth::Skins::default(),
             compression: app.world().resource::<Server>().compression_threshold(),
             development: self.development,
         });
@@ -317,6 +302,7 @@ struct Listener {
     pending: Arc<Semaphore>,
     gate: Gate,
     auth: Option<auth::Online>,
+    skins: auth::Skins,
     compression: CompressionThreshold,
     development: bool,
 }
@@ -406,7 +392,13 @@ async fn connect(
             return Ok(None);
         }
         let profile = match (&server.auth, version) {
-            (None, _) => auth::Profile::offline(name),
+            (None, _) => {
+                let mut profile = auth::Profile::offline(name);
+                if server.gate.skins() {
+                    profile.properties = server.skins.of(name).await;
+                }
+                profile
+            }
             (Some(auth), Version::Translated(table)) => {
                 versions::login::verify(
                     table,
@@ -525,6 +517,7 @@ async fn connect(
     let mut session = Session::new(version, server.auth.is_some());
     let mut internal = PacketDecoder::new();
     internal.set_compression(server.compression);
+    let mut order = order::Order::default();
     loop {
         tokio::select! {
             received = read_packet(&mut reader, &mut decoder) => {
@@ -541,7 +534,9 @@ async fn connect(
             }
             batch = from_game.recv() => {
                 let Some(batch) = batch else { break };
-                session.clientbound(batch, &mut internal, &mut encoder)?;
+                for sent in order.arrange(batch, &mut internal)? {
+                    session.clientbound(sent, &mut encoder)?;
+                }
                 session.flush(&mut encoder)?;
                 let bytes = encoder.take();
                 timeout(HANDSHAKE_TIMEOUT, writer.write_all(&bytes)).await??;

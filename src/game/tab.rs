@@ -8,12 +8,14 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use valence::client::Properties;
 use valence::keepalive::Ping;
 use valence::player_list::PlayerList;
 use valence::prelude::bevy_ecs::query::QueryData;
 use valence::prelude::*;
 use valence::protocol::packets::play::player_list_s2c::{PlayerListActions, PlayerListEntry};
 use valence::protocol::packets::play::{PlayerListHeaderS2c, PlayerListS2c, PlayerRemoveS2c};
+use valence::protocol::profile::Property;
 use valence::protocol::WritePacket;
 
 use super::format;
@@ -33,6 +35,8 @@ struct Entry {
     mode: GameMode,
     ping: i32,
     listed: bool,
+    /// The skin, from the player's profile.
+    skin: Vec<Property>,
 }
 
 /// What a client's tab list holds.
@@ -71,6 +75,7 @@ struct Someone {
     name: &'static Username,
     mode: &'static GameMode,
     ping: &'static Ping,
+    skin: Option<&'static Properties>,
     player: Option<&'static Player>,
     profile: Option<&'static Profile>,
 }
@@ -123,6 +128,7 @@ fn entries(
             mode: *who.mode,
             ping: who.ping.0.max(0),
             listed: true,
+            skin: who.skin.map_or_else(Vec::new, |skin| skin.0.clone()),
         };
         worlds
             .entry(who.layer.0)
@@ -136,6 +142,7 @@ fn entries(
             mode: GameMode::Survival,
             ping: 0,
             listed: false,
+            skin: Vec::new(),
         };
         worlds.entry(layer.0).or_default().push((uuid.0, entry));
     }
@@ -185,7 +192,7 @@ fn entries(
                 entries: Cow::Borrowed(&[PlayerListEntry {
                     player_uuid: *uuid,
                     username: &entry.name,
-                    properties: Cow::Borrowed(&[]),
+                    properties: Cow::Borrowed(&entry.skin),
                     chat_data: None,
                     listed: entry.listed,
                     ping: entry.ping,
