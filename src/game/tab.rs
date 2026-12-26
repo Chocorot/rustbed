@@ -222,7 +222,7 @@ fn headers(
                 let header = format!(
                     "§e§lBED WARS §r§7{} on §a{}",
                     game.mode.name(),
-                    game.map.name
+                    game.map.title
                 );
                 let footer = match log.and_then(|log| log.of(entity)) {
                     Some(t) => format!(

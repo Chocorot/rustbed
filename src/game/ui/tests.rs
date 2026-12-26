@@ -44,9 +44,14 @@ fn the_sidebar_follows_the_match_and_sends_only_changes() {
     tick(&mut app, 40);
     assert_eq!(score_updates(&mut client), 0, "nothing changed");
 
+    let mut map = crate::arena::maps().swap_remove(0);
+    map.title = "Above The Clouds".into();
+    let maps = app.world_mut().resource_mut::<crate::game::matches::Maps>();
+    maps.into_inner().0 = vec![std::sync::Arc::new(map)];
     queue(&mut client, Mode::Solo);
     tick(&mut app, 3);
     let waiting = lines(&app, first);
+    assert!(waiting.iter().any(|l| l == "Map: §aAbove The Clouds"));
     assert!(
         waiting.iter().any(|l| l == "Players: §a1/8"),
         "{waiting:#?}"

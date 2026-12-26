@@ -210,7 +210,7 @@ fn waiting_lines(game: &Match, id: u32, tick: i64) -> Vec<String> {
     vec![
         heading(Some(id)),
         String::new(),
-        format!("Map: §a{}", game.map.name),
+        format!("Map: §a{}", game.map.title),
         format!("Players: §a{}/{}", game.roster.len(), game.mode.capacity()),
         String::new(),
         status,
