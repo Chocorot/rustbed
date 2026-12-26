@@ -226,7 +226,7 @@ fn explode(
             let velocity = (trail.velocity() + push) * 20.0;
             entry.client.set_velocity(velocity.as_vec3());
             entry.player.blown = true;
-            entry.player.fall_peak = feet.y;
+            entry.player.restart_fall(feet.y);
             // Teammates are thrown but not hurt.
             let damage = damage * if own { rules.self_damage } else { 1.0 };
             if !friend && damage > 0.0 {

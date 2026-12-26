@@ -405,7 +405,8 @@ long as in Minecraft: the right tool, Efficiency and Haste are faster; water and
 being in the air are slower.
 
 Falling more than three blocks hurts, unless water, a ladder, a vine or a cobweb
-stops you. Falling into the void is lethal.
+stops you. As in vanilla the last step onto the ground does not count, so a jump
+off two blocks is free. Falling into the void is lethal.
 
 ## Results
 

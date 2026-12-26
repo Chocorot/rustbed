@@ -68,6 +68,11 @@ pub struct Player {
     pub sprint_renewed: bool,
     pub block_slot: Option<u16>,
     pub fall_peak: f64,
+    /// The last height in the air, which is where a fall ends. The step from
+    /// there onto the ground does not count, as in vanilla.
+    pub fall_end: f64,
+    /// The longest fall that ended since the last tick, in blocks.
+    pub landed: f64,
     pub digging: Option<(BlockPos, i64)>,
     /// The part of that block broken off in a tick when the dig started.
     pub dig_speed: f64,
@@ -90,6 +95,8 @@ impl Default for Player {
             sprint_renewed: false,
             block_slot: None,
             fall_peak: 0.0,
+            fall_end: 0.0,
+            landed: 0.0,
             digging: None,
             dig_speed: 0.0,
             blown: false,
@@ -101,6 +108,13 @@ impl Player {
     pub fn seat(&self) -> Option<Seat> {
         let id = self.match_id?;
         self.team.map(|team| Seat { id, team })
+    }
+
+    /// Forgets the fall so far: it starts anew from this height.
+    pub fn restart_fall(&mut self, y: f64) {
+        self.fall_peak = y;
+        self.fall_end = y;
+        self.landed = 0.0;
     }
 
     /// The seat of a player who is in the game right now.
@@ -152,7 +166,7 @@ pub fn set_layer(entry: &mut PlayerQueryItem, layer: Entity) {
 
 pub fn teleport(entry: &mut PlayerQueryItem, position: [f64; 3]) {
     entry.position.set(position);
-    entry.player.fall_peak = position[1];
+    entry.player.restart_fall(position[1]);
     entry.client.set_velocity(Vec3::ZERO);
 }
 
@@ -484,7 +498,7 @@ fn watch_falls(
                     .get(entry.layer.0)
                     .is_ok_and(|chunk| physics::breaks_fall(chunk, feet));
                 if cushioned {
-                    entry.player.fall_peak = y;
+                    entry.player.restart_fall(y);
                     entry.player.blown = false;
                 }
                 let jump = effects
@@ -508,16 +522,33 @@ fn watch_falls(
     }
 }
 
-/// Follows a fall. Returns the damage when it ends.
+/// Follows falls, for every packet: a tick may bring several, and the last
+/// height in the air decides.
+fn follow_falls(mut moves: EventReader<MovementEvent>, mut players: Query<&mut Player>) {
+    for event in moves.read() {
+        let Ok(mut player) = players.get_mut(event.client) else {
+            continue;
+        };
+        let y = event.position.y;
+        if event.on_ground {
+            let fell = player.fall_peak - player.fall_end;
+            player.landed = player.landed.max(fell);
+            player.fall_peak = y;
+        } else {
+            player.fall_peak = player.fall_peak.max(y);
+        }
+        player.fall_end = y;
+    }
+}
+
+/// The damage of a fall that ended since the last tick.
 fn fall(entry: &mut PlayerQueryItem, gameplay: &Gameplay, jump: u8, tick: i64) -> Option<f32> {
-    let y = entry.position.0.y;
-    if !entry.ground.0 {
-        entry.player.fall_peak = entry.player.fall_peak.max(y);
+    let fell = std::mem::take(&mut entry.player.landed);
+    if fell <= 0.0 {
         return None;
     }
     let safe = gameplay.combat.safe_fall_blocks + f64::from(jump);
-    let mut damage = (entry.player.fall_peak - y - safe).ceil() as f32;
-    entry.player.fall_peak = y;
+    let mut damage = (fell - safe).ceil() as f32;
     if std::mem::take(&mut entry.player.blown) {
         damage *= gameplay.combat.explosion_fall_multiplier;
     }
@@ -607,7 +638,7 @@ fn respawn_countdown(
 pub(super) fn plugin(app: &mut App) {
     let lobby = CommandSpec::new("lobby", Permission::Player, Args::Nothing);
     app.add_command(lobby.aliases(&[("l", ""), ("hub", ""), ("leave", "")]))
-        .add_systems(EventLoopUpdate, refuse_far)
+        .add_systems(EventLoopUpdate, (refuse_far, follow_falls).chain())
         .add_systems(
             Update,
             (

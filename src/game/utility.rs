@@ -305,7 +305,8 @@ fn splash(
             .block(pos)
             .is_some_and(|block| block.state.to_kind() == BlockKind::Water);
         if wet {
-            entry.player.fall_peak = entry.position.0.y;
+            let y = entry.position.0.y;
+            entry.player.restart_fall(y);
         }
     }
 }
