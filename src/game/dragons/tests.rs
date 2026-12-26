@@ -16,6 +16,7 @@ fn dragons(app: &mut App) -> Vec<(usize, DVec3)> {
 #[test]
 fn a_dragon_flies_for_each_team_left_and_goes_with_the_match() {
     let mut app = setup(true);
+    leaving_is_final(&mut app);
     timeline(&mut app, &[(TimelineStep::SuddenDeath, 20)]);
     let [(first, mut client, _), _other] = solo(&mut app);
     assert_eq!(dragons(&mut app), []);

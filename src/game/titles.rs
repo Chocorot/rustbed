@@ -147,8 +147,16 @@ struct Fights<'w, 's> {
 fn fight_titles(mut events: Fights, everyone: Everyone, mut titles: EventWriter<ShowTitle>) {
     for event in events.died.read() {
         if event.final_kill {
-            let title = ShowTitle::new(event.victim, "§c§lYOU DIED!", "§7You are now spectating");
-            titles.send(title.lasting(60));
+            // Not to someone who died by leaving for the lobby.
+            if everyone
+                .of(event.id)
+                .iter()
+                .any(|(p, _)| *p == event.victim)
+            {
+                let title =
+                    ShowTitle::new(event.victim, "§c§lYOU DIED!", "§7You are now spectating");
+                titles.send(title.lasting(60));
+            }
             if let Some(killer) = event.killer.filter(|k| *k != event.victim) {
                 titles.send(ShowTitle::new(killer, " ", "§b§lFINAL KILL!"));
             }

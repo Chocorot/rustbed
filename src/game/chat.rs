@@ -315,7 +315,13 @@ struct Queueing<'w, 's> {
     afk: EventReader<'w, 's, AfkChanged>,
 }
 
-fn queue(mut events: Queueing, everyone: Query<&Username>, mut audience: Audience, names: Names) {
+fn queue(
+    mut events: Queueing,
+    everyone: Query<&Username>,
+    gone: Query<(), With<Despawned>>,
+    mut audience: Audience,
+    names: Names,
+) {
     let name = |player| {
         everyone
             .get(player)
@@ -348,8 +354,10 @@ fn queue(mut events: Queueing, everyone: Query<&Username>, mut audience: Audienc
     }
     for event in events.left.read() {
         let playing = audience.matches.get(event.id).is_ok_and(Match::playing);
-        let what = if playing {
+        let what = if playing && gone.contains(event.player) {
             "disconnected."
+        } else if playing {
+            "left the match."
         } else {
             "has quit!"
         };
@@ -362,7 +370,7 @@ fn queue(mut events: Queueing, everyone: Query<&Username>, mut audience: Audienc
     }
     for event in events.rejoined.read() {
         let who = names.colored(event.player);
-        audience.all(event.id, &format!("{who} §ereconnected."));
+        audience.all(event.id, &format!("{who} §eis back."));
     }
     for event in events.afk.read() {
         let text = if event.afk {
@@ -528,6 +536,11 @@ fn match_events(
             line.push_str(" §b§lFINAL KILL!");
         }
         audience.all(event.id, &line);
+        // Someone who died by leaving for the lobby has been told already.
+        let here = audience.matches.get(event.id);
+        if !here.is_ok_and(|game| game.roster.contains(&event.victim)) {
+            continue;
+        }
         if event.final_kill {
             audience.one(event.victim, "§cFinal death. Your bed is gone.");
         } else {

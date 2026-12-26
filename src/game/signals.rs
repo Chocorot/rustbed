@@ -142,8 +142,8 @@ pub struct AfkChanged {
     pub afk: bool,
 }
 
-/// A player disconnected and their place is kept. `player` is still in the
-/// world in this tick, so that what they own can be saved.
+/// A player left a running match, by `/lobby` or by disconnecting, and their
+/// place is kept. `player` is still in the world in this tick, so that what they own can be saved.
 #[derive(Event, Clone, Debug)]
 pub struct SeatReserved {
     pub id: MatchId,

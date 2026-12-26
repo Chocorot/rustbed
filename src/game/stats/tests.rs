@@ -35,6 +35,7 @@ fn matches_add_up_to_levels_titles_and_challenges() {
 }
 
 fn play(app: &mut App, first: &mut MockClientHelper, second: &mut MockClientHelper) {
+    leaving_is_final(app);
     queue(first, Mode::Solo);
     queue(second, Mode::Solo);
     tick(app, START_DELAY + 5);

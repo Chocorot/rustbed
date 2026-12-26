@@ -67,6 +67,7 @@ fn a_report_covers_the_asked_days_and_a_player_can_be_forgotten() {
 fn a_finished_match_leaves_one_line() {
     let folder = Folder::new("record");
     let mut app = hosted(&folder);
+    leaving_is_final(&mut app);
     let players = ["First", "Second"].map(|name| connect(&mut app, name));
     let [(_, mut first), (_, mut second)] = players;
     tick(&mut app, 3);

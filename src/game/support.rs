@@ -442,3 +442,11 @@ pub fn stack(app: &App, entity: Entity, slot: u16) -> ItemStack {
         .slot(slot)
         .clone()
 }
+
+/// Leaving ends the match at once, for tests of what comes after it.
+pub fn leaving_is_final(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<Gameplay>()
+        .rounds
+        .rejoin_ticks = 0;
+}

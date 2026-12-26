@@ -134,8 +134,8 @@ Right-click a lobby guide or run one of these commands to join a queue.
   or upgrades. `/shop` and `/buy wool` work near your item shop.
 - Bridge to side islands for diamonds and to mid for emeralds. Defend your
   bed, destroy enemy beds, and be the last surviving team.
-- Use `/lobby` to leave a queue or forfeit your current match.
-- Disconnected? Join again, or use `/rejoin`, while your bed still stands.
+- Use `/lobby` or `/leave` to leave a queue or a match. The match goes on.
+- Left or disconnected? Use `/rejoin` within three minutes, while your bed stands.
 
 Run `cargo test --locked --bin rustbed` for the match and protocol tests. See [gameplay details](docs/gameplay.md) for the economy and rules.
 [The architecture guide](docs/architecture.md) is for changing the code.

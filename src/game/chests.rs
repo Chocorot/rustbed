@@ -265,7 +265,7 @@ fn use_chests(
     }
 }
 
-/// The ender chest of someone who disconnected is theirs again.
+/// The ender chest of someone who left is theirs again.
 fn hand_back(mut rejoined: EventReader<PlayerRejoined>, mut chests: Query<&mut Chest>) {
     for event in rejoined.read() {
         for mut chest in &mut chests {
@@ -489,7 +489,7 @@ fn tidy(
                 .get(scope.0)
                 .is_ok_and(|game| game.away.iter().any(|away| away.old == owner));
             let gone = players.get(owner).map_or(!away, |(player, ..)| {
-                player.match_id != Some(scope.0) || player.life == Life::Eliminated
+                !away && (player.match_id != Some(scope.0) || player.life == Life::Eliminated)
             });
             if gone {
                 commands.entity(entity).insert(Despawned);

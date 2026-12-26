@@ -186,6 +186,7 @@ fn a_guide_joins_at_once_when_there_is_one_map() {
 #[test]
 fn matches_that_move_leave_nothing_behind() {
     let mut app = two_maps();
+    leaving_is_final(&mut app);
     let [(first, mut client), (_, mut other)] =
         ["First", "Second"].map(|name| connect(&mut app, name));
     tick(&mut app, 3);

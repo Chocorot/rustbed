@@ -56,7 +56,7 @@ pub struct Team {
     pub upgrades: Upgrades,
 }
 
-/// The kept place of a player who disconnected.
+/// The kept place of a player who left.
 pub struct Away {
     pub name: String,
     pub team: usize,

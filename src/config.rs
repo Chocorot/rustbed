@@ -715,7 +715,7 @@ respawn_ticks = 100
 results_ticks = 120
 pickup_delay_ticks = 40
 item_lifetime_ticks = 6000
-# How long a disconnected player keeps their place while their bed stands.
+# How long a player who left keeps their place while their bed stands. 0: never.
 rejoin_ticks = 3600
 # Teammates this close to a generator each get what is picked up there.
 # 0 turns it off.

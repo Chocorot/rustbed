@@ -1,12 +1,12 @@
-//! A player who disconnects keeps their place while their bed stands. Their
-//! body is gone; joining again, or `/rejoin`, brings them back.
+//! A player who leaves a match, by `/lobby` or by disconnecting, keeps their
+//! place while their bed stands. `/rejoin`, or joining again, brings them back.
 
 use valence::prelude::*;
 
 use super::commands::{CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
 use super::matches::{Away, Match, MatchId};
 use super::player::{self, Life, Player, PlayerQuery};
-use super::signals::{PlayerDied, PlayerRejoined, SeatReserved};
+use super::signals::{MatchStarted, PlayerDied, PlayerRejoined, SeatReserved};
 use super::timer::Timer;
 use super::{combat::Cause, drops, items, GameSet};
 use crate::config::Gameplay;
@@ -23,43 +23,39 @@ enum Returning {
     Placing(Timer),
 }
 
-#[derive(bevy_ecs::query::QueryData)]
-struct Leaver {
-    entity: Entity,
-    player: &'static Player,
-    name: &'static Username,
-    position: &'static Position,
-    inventory: &'static Inventory,
-    cursor: &'static CursorItem,
-    gear: Option<&'static items::Gear>,
+/// Someone on the way out of a match, by `/lobby` or by disconnecting.
+pub(super) struct Leaver<'a> {
+    pub entity: Entity,
+    pub name: &'a str,
+    pub player: &'a Player,
+    pub position: DVec3,
+    pub inventory: &'a Inventory,
+    pub cursor: &'a ItemStack,
+    pub gear: items::Gear,
 }
 
-/// Notes the place of those whose connection has just gone. This runs before
-/// their match forgets them.
-fn reserve(
-    mut commands: Commands,
-    server: Res<Server>,
-    gameplay: Res<Gameplay>,
-    mut matches: Query<&mut Match, Without<Despawned>>,
-    gone: Query<Leaver, Added<Despawned>>,
-    mut reserved: EventWriter<SeatReserved>,
-    mut died: EventWriter<PlayerDied>,
-) {
-    let tick = server.current_tick();
-    for leaver in &gone {
-        let Some(seat) = leaver.player.seat() else {
-            continue;
-        };
-        let Ok(mut game) = matches.get_mut(seat.id) else {
-            continue;
-        };
+#[derive(bevy_ecs::system::SystemParam)]
+pub(super) struct Departures<'w, 's> {
+    commands: Commands<'w, 's>,
+    gameplay: Res<'w, Gameplay>,
+    matches: Query<'w, 's, &'static mut Match, Without<Despawned>>,
+    reserved: EventWriter<'w, SeatReserved>,
+    died: EventWriter<'w, PlayerDied>,
+}
+
+impl Departures<'_, '_> {
+    /// Settles what leaving a running match costs, and keeps the place of the
+    /// player while their bed stands. Returns the ticks they have to come back.
+    pub fn leave(&mut self, leaver: &Leaver, tick: i64) -> Option<i64> {
+        let seat = leaver.player.seat()?;
+        let mut game = self.matches.get_mut(seat.id).ok()?;
         if !game.playing() || leaver.player.life == Life::Eliminated {
-            continue;
+            return None;
         }
         let bed = game.teams[seat.team].bed;
-        // Pulling the plug does not save anyone from a fight.
+        // Leaving does not save anyone from a fight.
         if leaver.player.life == Life::Alive {
-            let window = gameplay.combat.kill_credit_ticks;
+            let window = self.gameplay.combat.kill_credit_ticks;
             let recent: Vec<_> = leaver
                 .player
                 .attackers
@@ -67,44 +63,93 @@ fn reserve(
                 .filter(|(_, at)| tick - at <= window)
                 .map(|(attacker, _)| *attacker)
                 .collect();
-            let resources = player::carried(leaver.inventory, &leaver.cursor.0);
+            let resources = player::carried(leaver.inventory, leaver.cursor);
             if let Some(&killer) = recent.last() {
-                died.send(PlayerDied {
+                self.died.send(PlayerDied {
                     id: seat.id,
                     victim: leaver.entity,
                     killer: Some(killer),
                     cause: Cause::Melee,
                     final_kill: !bed,
                     assists: recent[..recent.len() - 1].to_vec(),
-                    position: leaver.position.0,
+                    position: leaver.position,
                     resources,
                 });
             } else {
-                let until = tick + gameplay.rounds.pickup_delay_ticks;
-                let at = leaver.position.0;
+                let until = tick + self.gameplay.rounds.pickup_delay_ticks;
                 for (item, mut count) in resources {
                     while count > 0 {
                         let amount = count.min(item.max_stack() as u16);
                         count -= amount;
                         let stack = ItemStack::new(item, amount as i8, None);
-                        drops::spawn(&mut commands, seat.id, at, stack, Some(until));
+                        let at = leaver.position;
+                        drops::spawn(&mut self.commands, seat.id, at, stack, Some(until));
                     }
                 }
             }
         }
-        if bed && gameplay.rounds.rejoin_ticks > 0 {
-            game.away.push(Away {
-                name: leaver.name.0.clone(),
-                team: seat.team,
-                until: Timer::after(tick, gameplay.rounds.rejoin_ticks),
-                old: leaver.entity,
-                gear: leaver.gear.copied().unwrap_or_default(),
-            });
-            reserved.send(SeatReserved {
-                id: seat.id,
-                player: leaver.entity,
-                name: leaver.name.0.clone(),
-            });
+        let time = self.gameplay.rounds.rejoin_ticks;
+        if !bed || time <= 0 {
+            return None;
+        }
+        game.away.push(Away {
+            name: leaver.name.to_owned(),
+            team: seat.team,
+            until: Timer::after(tick, time),
+            old: leaver.entity,
+            gear: leaver.gear,
+        });
+        self.reserved.send(SeatReserved {
+            id: seat.id,
+            player: leaver.entity,
+            name: leaver.name.to_owned(),
+        });
+        Some(time)
+    }
+}
+
+type Gone = (
+    Entity,
+    &'static Player,
+    &'static Username,
+    &'static Position,
+    &'static Inventory,
+    &'static CursorItem,
+    Option<&'static items::Gear>,
+);
+
+/// Notes the place of those whose connection has just gone. This runs before
+/// their match forgets them.
+fn reserve(server: Res<Server>, gone: Query<Gone, Added<Despawned>>, mut departures: Departures) {
+    for (entity, player, name, position, inventory, cursor, gear) in &gone {
+        let leaver = Leaver {
+            entity,
+            name: &name.0,
+            player,
+            position: position.0,
+            inventory,
+            cursor: &cursor.0,
+            gear: gear.copied().unwrap_or_default(),
+        };
+        departures.leave(&leaver, server.current_tick());
+    }
+}
+
+/// Playing another match gives up the place in the last one.
+fn give_up(
+    mut started: EventReader<MatchStarted>,
+    mut matches: Query<(Entity, &mut Match), Without<Despawned>>,
+    names: Query<&Username>,
+) {
+    for event in started.read() {
+        let Ok((_, game)) = matches.get(event.id) else {
+            continue;
+        };
+        let playing: Vec<_> = game.roster.iter().flat_map(|&p| names.get(p)).collect();
+        for (_, mut other) in matches.iter_mut().filter(|(id, _)| *id != event.id) {
+            other
+                .away
+                .retain(|away| !playing.iter().any(|name| name.0 == away.name));
         }
     }
 }
@@ -160,6 +205,9 @@ fn bring_back(
     for (mut entry, name, returning) in &mut players {
         let entity = entry.entity;
         match *returning {
+            // Someone still on their way to another world arrives there first.
+            Returning::Ask(_)
+                if matches!(entry.player.life, Life::Arriving(_) | Life::Joining(_)) => {}
             Returning::Ask(timer) if timer.done(tick) => {
                 commands.entity(entity).remove::<Returning>();
                 if entry.player.team.is_some() {
@@ -224,7 +272,7 @@ pub(super) fn plugin(app: &mut App) {
     ))
     .add_systems(
         Update,
-        (reserve, arrivals, bring_back)
+        (give_up, reserve, arrivals, bring_back)
             .chain()
             .in_set(GameSet::Lifecycle)
             .before(player::LifeSystems),

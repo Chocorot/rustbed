@@ -37,7 +37,7 @@ fn admin_commands_are_for_admins_and_the_console() {
     app.update();
     assert!(offered(&mut boss_client).contains(&"kick".to_owned()));
     let everyone = [
-        "shop", "buy", "play", "lobby", "rejoin", "stats", "title", "shout",
+        "shop", "buy", "play", "lobby", "leave", "rejoin", "stats", "title", "shout",
     ];
     assert_eq!(offered(&mut other), everyone);
 

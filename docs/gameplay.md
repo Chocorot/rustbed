@@ -250,7 +250,7 @@ blocks that players placed. A boss bar (1.9 and later) shows the time left.
 - `/stats` shows your numbers overall and per mode, level, titles and today's
   challenges; `/stats <player>` shows another's.
 - Experience comes from playing, kills, final kills, beds and winning, with a
-  bonus for the first win of a day. Leaving a running match counts as a loss.
+  bonus for the first win of a day. Leaving a match for good is a loss.
 - Titles are unlocked by achievements; `/title` lists yours, `/title <name>`
   shows one before your name, `/title none` removes it.
 - Days change at midnight UTC.
@@ -306,11 +306,16 @@ you (a fireball or TNT jump). The fall after it does half damage.
 - After your bed is gone a death is final. You can then fly over the match,
   unseen and unable to touch anything. Your items: a teleporter to a player, a
   flying speed setting, play again, and back to the lobby.
-- If you disconnect while your bed stands, you have three minutes to come back:
-  join again or use `/rejoin`. You keep your armor, tools (one tier less), ender
-  chest and statistics. Not coming back counts as a loss, unless your team wins.
-  A team whose players are all away that long is out. Disconnecting during a
-  fight counts as being killed. `/lobby` gives up your place for good.
+- If you leave (`/lobby`, `/leave` or a disconnection) while your bed stands, the
+  match goes on and you have three minutes to come back with `/rejoin`, or by
+  joining the server again. You then respawn as after a death. You keep your
+  armor, tools (one tier less), ender chest and statistics.
+- Leaving during a fight counts as being killed: whoever hit you in the last ten
+  seconds gets the kill and your resources. Without a fight your resources drop
+  where you stood.
+- Your place is gone when the time is up, when your bed is broken or when you
+  start another match. That counts as a loss, unless your team wins. A team whose
+  players are all away that long is out. Leaving without a bed is final.
 
 ## Blocks and falls
 

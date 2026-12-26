@@ -83,6 +83,7 @@ fn players_hear_what_happens_but_nothing_twice() {
 #[test]
 fn a_match_starts_and_ends_with_a_sound() {
     let mut app = setup(true);
+    leaving_is_final(&mut app);
     let players = ["First", "Second"].map(|name| connect(&mut app, name));
     let [(_, mut first), (_, mut second)] = players;
     queue(&mut first, Mode::Solo);

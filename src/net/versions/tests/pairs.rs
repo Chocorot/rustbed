@@ -13,6 +13,7 @@ use valence::entity::{EntityId, EntityLayerId};
 use valence::equipment::Equipment;
 use valence::protocol::status_effects::StatusEffect;
 
+use crate::config::Gameplay;
 use crate::game::effects::ApplyEffect;
 use crate::game::matches::Match;
 use crate::game::player::Player;
@@ -1017,6 +1018,31 @@ fn come_back(server: &mut Server, pair: &mut [Peep; 2], who: usize, delay: usize
     check(server, pair, delay).context("alive after coming back")
 }
 
+fn keep_places(server: &mut Server, ticks: i64) {
+    let mut gameplay = server.app.world_mut().resource_mut::<Gameplay>();
+    gameplay.rounds.rejoin_ticks = ticks;
+}
+
+/// Leaves for the lobby and goes back to the same match.
+fn leave_and_rejoin(
+    server: &mut Server,
+    pair: &mut [Peep; 2],
+    who: usize,
+    delay: usize,
+) -> Result<()> {
+    pair[who].command("lobby")?;
+    run(server, pair, 20, delay)?;
+    let player = world_of(server, pair[who].entity)?;
+    ensure!(player.match_id.is_none(), "still in the match");
+    pair[who].command("rejoin")?;
+    run(server, pair, 20, delay)?;
+    let player = world_of(server, pair[who].entity)?;
+    ensure!(player.team.is_some(), "not back in the match");
+    check(server, pair, delay).context("watching after /rejoin")?;
+    run(server, pair, 120, delay)?;
+    check(server, pair, delay).context("alive after /rejoin")
+}
+
 fn play_match(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> {
     for peep in pair.iter_mut() {
         peep.command("play bedwars_eight_one")?;
@@ -1038,14 +1064,18 @@ fn play_match(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result
     for who in actors {
         come_back(server, pair, who, delay).context("reconnecting")?;
     }
+    leave_and_rejoin(server, pair, newer, delay).context("leaving and rejoining")?;
     for victim in 0..2 {
         pair[victim].position[1] = 30.0;
         run(server, pair, 130, delay)?;
         check(server, pair, delay).context("after a death")?;
         walk(server, pair, delay).context("walking after a death")?;
     }
+    // Without a kept place the match ends here.
+    keep_places(server, 0);
     pair[0].command("lobby")?;
     run(server, pair, 40, delay)?;
+    keep_places(server, Gameplay::default().rounds.rejoin_ticks);
     // One is back and the other still sees the results: neither lists the other.
     for index in 0..2 {
         let other = &pair[1 - index].name;

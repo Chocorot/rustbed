@@ -531,7 +531,7 @@ impl Store<'_, '_> {
     }
 }
 
-/// Someone who disconnected and may still come back to their match.
+/// Someone who left and may still come back to their match.
 struct Absentee {
     id: MatchId,
     old: Entity,
@@ -552,11 +552,21 @@ struct Seats<'w, 's> {
     reserved: EventReader<'w, 's, SeatReserved>,
     rejoined: EventReader<'w, 's, PlayerRejoined>,
     online: Query<'w, 's, (Entity, &'static UniqueId), Online>,
+    quit: Query<'w, 's, Entity, Added<Despawned>>,
 }
 
 impl Seats<'_, '_> {
     /// Notes who went and who came back.
     fn update(&mut self, store: &Store) {
+        // Who left for the lobby may have changed their profile there.
+        for player in &self.quit {
+            if let Ok((uuid, profile, false)) = store.profiles.get(player) {
+                for absentee in self.absent.0.iter_mut().filter(|a| a.uuid == uuid.0) {
+                    absentee.profile = profile.clone();
+                    absentee.unsaved = false;
+                }
+            }
+        }
         for event in self.reserved.read() {
             if let Ok((uuid, profile, unsaved)) = store.profiles.get(event.player) {
                 self.absent.0.push(Absentee {

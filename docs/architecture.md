@@ -37,7 +37,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
 | `spectate` | The hidden layer of the dead, and the spectator items |
-| `reconnect` | Kept seats, `/rejoin` |
+| `reconnect` | Leaving a match, kept seats, `/rejoin` |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
 | `ui`, `titles` | Sidebar and action bar (`ShowActionBar`); titles (`ShowTitle`) |
@@ -176,9 +176,13 @@ Read these instead of editing the code that causes them (`game/signals.rs`):
 `Stopping`.
 
 `PlayerRespawned` is only for coming back after a death. `PlayerLeft` covers
-`/lobby`, switching queues and disconnecting, not the return after results. A
-disconnect during a match can keep the seat: it is then in `Match::away`, the
-player is not in `roster`, and their team counts as alive until the time is up.
+`/lobby`, switching queues and disconnecting, not the return after results.
+`reconnect::Departures` handles `/lobby` and disconnecting during a match alike:
+the kill of a fight, the dropped resources and the kept seat. The seat is then in
+`Match::away`, the player is not in `roster`, and their team counts as alive
+until the time is up. After `/lobby` the leaver is still connected, so a
+`PlayerDied` victim may be in the lobby. A test that ends a match by leaving
+calls `leaving_is_final` first.
 
 ## Maps
 

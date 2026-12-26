@@ -236,6 +236,7 @@ fn every_chunk_that_players_reach_is_surrounded_by_chunks() {
 #[test]
 fn several_matches_of_one_mode_run_side_by_side() {
     let mut app = setup(true);
+    leaving_is_final(&mut app);
     let [(first, mut first_client, _), (second, _, _)] = solo(&mut app);
     let running = match_of(&app, Mode::Solo);
     let [(third, mut third_client), (fourth, mut fourth_client)] =
@@ -313,6 +314,7 @@ fn a_chosen_map_is_the_one_played() {
 #[test]
 fn matches_leave_nothing_behind() {
     let mut app = setup(true);
+    leaving_is_final(&mut app);
     let [(first, mut first_client), (_, mut second_client)] =
         ["First", "Second"].map(|name| connect(&mut app, name));
     tick(&mut app, 3);

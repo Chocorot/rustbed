@@ -76,6 +76,7 @@ fn a_keeper_serves_their_own_team() {
 #[test]
 fn characters_and_their_text_leave_with_their_match() {
     let mut app = setup(true);
+    leaving_is_final(&mut app);
     let (_, mut first) = connect(&mut app, "First");
     let (_, mut second) = connect(&mut app, "Second");
     tick(&mut app, 3);

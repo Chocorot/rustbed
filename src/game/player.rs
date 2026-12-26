@@ -17,6 +17,7 @@ use super::commands::{CommandAppExt, CommandInvoked, CommandSpec, Permission, Re
 use super::effects::Effects;
 use super::map_menu;
 use super::matches::{Maps, Match, MatchId};
+use super::reconnect::{Departures, Leaver};
 use super::signals::{ItemPickedUp, PlayerDied, PlayerRespawned, RespawnCountdown};
 use super::timer::Timer;
 use super::{drops, items, physics, GameSet, Layers};
@@ -412,23 +413,44 @@ fn refuse_far(mut moves: EventReader<MovementEvent>, mut clients: Query<&mut Pos
     }
 }
 
-/// `/lobby` leaves a queue or forfeits a match.
+/// `/lobby` and `/leave` leave a queue or a match. `/rejoin` goes back to it.
 pub(super) fn leave_command(
     mut commands: Commands,
     server: Res<Server>,
     layers: Res<Layers>,
     mut invoked: EventReader<CommandInvoked>,
-    mut players: Query<PlayerQuery, Without<Despawned>>,
+    mut players: Query<(PlayerQuery, &Username, Option<&items::Gear>), Without<Despawned>>,
+    mut departures: Departures,
     mut replies: EventWriter<Reply>,
 ) {
-    for command in invoked.read().filter(|c| c.name == "lobby") {
+    for command in invoked
+        .read()
+        .filter(|c| matches!(c.name, "lobby" | "leave"))
+    {
         let Some(entity) = command.sender.player() else {
             continue;
         };
-        if let Ok(mut entry) = players.get_mut(entity) {
+        if let Ok((mut entry, name, gear)) = players.get_mut(entity) {
             let tick = server.current_tick();
+            let leaver = Leaver {
+                entity,
+                name: &name.0,
+                player: &entry.player,
+                position: entry.position.0,
+                inventory: &entry.inventory,
+                cursor: &entry.cursor.0,
+                gear: gear.copied().unwrap_or_default(),
+            };
+            let kept = departures.leave(&leaver, tick);
             return_to_lobby(&mut commands, entity, &mut entry, layers.lobby, tick);
-            replies.send(Reply::to_player(entity, "Returned to the Bed Wars lobby."));
+            let text = match kept {
+                Some(ticks) => format!(
+                    "You left your match. Use /rejoin within {} seconds to go back.",
+                    ticks / 20
+                ),
+                None => "Returned to the Bed Wars lobby.".into(),
+            };
+            replies.send(Reply::to_player(entity, text));
         }
     }
 }
@@ -587,6 +609,7 @@ fn respawn_countdown(
 
 pub(super) fn plugin(app: &mut App) {
     app.add_command(CommandSpec::simple("lobby", "/lobby", Permission::Everyone))
+        .add_command(CommandSpec::simple("leave", "/leave", Permission::Everyone))
         .add_systems(EventLoopUpdate, refuse_far)
         .add_systems(
             Update,

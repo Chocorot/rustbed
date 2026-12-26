@@ -9,6 +9,7 @@ fn names(app: &App, player: Entity) -> Vec<String> {
 #[test]
 fn only_those_in_the_same_world_are_listed() {
     let mut app = setup(true);
+    leaving_is_final(&mut app);
     let players = ["First", "Second", "Third"].map(|name| connect(&mut app, name));
     let [(first, mut a), (second, mut b), (third, _c)] = players;
     tick(&mut app, 3);
