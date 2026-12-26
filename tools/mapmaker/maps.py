@@ -104,6 +104,42 @@ def neon_district():
     return two(themes.NEON, themes.neon_middle, 701)
 
 
+def cinder_crater():
+    """Four small diamond islands, and the emeralds inside the volcano."""
+    t = themes.CINDER
+    b = Blocks()
+    themes.cinder_middle(b, t)
+    island = base(t, 901)
+    for index, side in enumerate((0, 2)):
+        b.stamp(island, 0, -68 if side == 0 else 68, side, index)
+    gem = diamond(t, 1001)
+    for x, z, side in ((41, -23, 1), (41, 23, 1), (-41, -23, 3), (-41, 23, 3)):
+        b.stamp(gem, x, z, side)
+    for x in (-6, 6):
+        emerald(b, t, x, UP, 0)
+    finish(b, t, 56, 86)
+    return b
+
+
+def windmill_fields():
+    """The emeralds are on two jetties in the canal of the middle."""
+    t = themes.FIELDS
+    b = Blocks()
+    themes.fields_middle(b, t)
+    island = base(t, 1101)
+    for index, side in enumerate((0, 2)):
+        b.stamp(island, 0, -65 if side == 0 else 65, side, index)
+    gem = diamond(t, 1201)
+    for side in (1, 3):
+        b.stamp(gem, 47 if side == 1 else -47, 0, side)
+    for x in (-9, 9):
+        for z in (-3, -2, 2, 3):
+            b.set(x, FLOOR, z, "birch_planks")
+        emerald(b, t, x, FLOOR, 0)
+    finish(b, t, 60, 84)
+    return b
+
+
 # --- Lobby -----------------------------------------------------------------
 
 MODES = (("solo", "red"), ("doubles", "orange"), ("3v3v3v3", "lime"),
@@ -241,4 +277,6 @@ ALL = (
     ("glowcap_hollow", "Glowcap Hollow", glowcap_hollow),
     ("sky_temple", "Sky Temple", sky_temple),
     ("neon_district", "Neon District", neon_district),
+    ("cinder_crater", "Cinder Crater", cinder_crater),
+    ("windmill_fields", "Windmill Fields", windmill_fields),
 )

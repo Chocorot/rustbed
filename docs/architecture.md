@@ -10,7 +10,8 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `src/map.rs` | `Map`, `Base`, `Region`, `Blocks`: a map as plain data |
 | `src/arena.rs` | `Mode`, `TeamColor`, the plain maps and lobby for tests |
 | `src/maps/` | Reading, checking and listing [maps](maps.md) |
-| `tools/make_maps.py` | Builds the included maps |
+| `tools/make_maps.py` | Builds the included maps made for Rustbed |
+| `tools/convert_pgm.py` | Turns the Overcast Community's maps into included ones |
 | `src/game.rs` | `GamePlugin`, `GameSet`, the list of feature plugins |
 | `src/game/` | One module for each feature, listed below |
 | `src/net*` | The network and the protocol translators |

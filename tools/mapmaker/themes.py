@@ -541,3 +541,236 @@ def neon_middle(b, t):
     path(b, t, -1, -24, 1, -12)
     path(b, t, -1, 12, 1, 24)
     return island
+
+
+# --- Cinder Crater ---------------------------------------------------------
+
+def charred(b, x, y, z, seed):
+    """A burnt tree whose last branches still glow."""
+    b.fill(x, y, z, x, y + 4 + seed % 2, z, "coal_block")
+    for index, (dx, dz) in enumerate(((1, 0), (0, 1), (-1, 0), (0, -1))):
+        if (seed + index) % 4 == 3:
+            continue
+        up = 2 + (seed + index) % 3
+        for step in (1, 2):
+            b.set(x + dx * step, y + up + step - 1, z + dz * step, "nether_brick_fence")
+        b.set(x + dx, y + up - 1, z + dz, "nether_brick_fence")
+        b.set(x + dx * 2, y + up + 2, z + dz * 2,
+              "orange_wool" if index % 2 else "red_wool")
+    b.set(x, y + 5 + seed % 2, z, "nether_brick_fence")
+
+
+def cinder_top(x, z, edge):
+    crack = abs(noise(161, x * 0.13, z * 0.13))
+    if crack < 0.045 and edge < 0.9:
+        return "magma_block"
+    if noise(162, x * 0.2, z * 0.2) > 0.3:
+        return "gravel"
+    if crack < 0.14:
+        return "coal_block"
+    return "gray_terracotta"
+
+
+CINDER = Theme(
+    surface=cinder_top,
+    under=((2.5, ("black_terracotta", "gray_terracotta")), (5, ("blackstone", "coal_block")),
+           (6, ("orange_terracotta", "magma_block")), (10, ("blackstone",)),
+           (99, ("blackstone", "obsidian", "coal_block"))),
+    fringe="nether_brick_fence", path=("red_nether_bricks", "nether_bricks", "nether_bricks"),
+    dais="nether_bricks", pillar="red_nether_bricks", beam="chiseled_red_sandstone",
+    slab="red_sandstone_slab", stairs="red_sandstone_stairs",
+    post="nether_brick_fence", light="glowstone", wall="red_nether_brick_wall",
+    wall_block="nether_bricks", roof="red_nether_bricks", chimney="obsidian",
+    forge_floor="smooth_red_sandstone", tree=charred, base_depth=17,
+    decor={"gray_terracotta": ("dead_bush", "dead_bush", "nether_brick_fence"),
+           "gravel": ("dead_bush",)},
+    platform=("nether_bricks", "red_nether_bricks", "smooth_red_sandstone"),
+    platform_under="blackstone", rail="red_stained_glass",
+)
+
+
+def cinder_middle(b, t):
+    """A volcano that players cross through: two gates lead to a bridge over the
+    glowing crater, around a needle of obsidian."""
+    island = Island(b, 171, 0, 0, FLOOR, 25, 27, 20, t.surface, t.under,
+                    wobble=0.12, fringe=t.fringe)
+    for x in range(-19, 20):
+        for z in range(-19, 20):
+            far = math.hypot(x, z) + 1.1 * noise(172, x * 0.25, z * 0.25)
+            if far >= 18 or b.get(x, FLOOR, z) == "air":
+                continue
+            if far < 8:
+                # The molten floor: hard enough to walk on.
+                glow = noise(173, x * 0.35, z * 0.35)
+                b.set(x, UP, z, "glowstone" if glow > 0.45 else
+                      "magma_block" if glow > -0.35 else "orange_terracotta")
+                continue
+            # Up steeply from the outside, and down in steps on the inside.
+            tall = min((18 - far) * 1.15, (far - 7) * 2.6, 9)
+            for up in range(max(1, round(tall))):
+                streak = noise(174, math.atan2(z, x) * 7, 0) > 0.55 and far > 10
+                b.set(x, UP + up, z, "magma_block" if streak and up >= tall - 1.6 else
+                      t.pick(("blackstone", "blackstone", "coal_block", "gray_terracotta"),
+                             x + up * 31, z, 175))
+    # The way through, from one side to the other.
+    for z in range(-26, 27):
+        for x in range(-3, 4):
+            if b.get(x, FLOOR, z) == "air":
+                continue
+            wall = abs(x) == 3 and 9 <= abs(z) <= 15
+            if wall:
+                b.fill(x, UP, z, x, UP + 4, z, "nether_bricks")
+            elif abs(x) < 3 and abs(z) > 6:
+                b.fill(x, UP, z, x, UP + 12, z, "air")
+                b.set(x, FLOOR, z, t.pick(t.path, x, z, 3))
+    for z in (-15, -12, -9, 9, 12, 15):
+        for x in range(-3, 4):
+            b.set(x, UP + 5, z, "red_nether_bricks" if abs(x) == 3 else
+                  "red_sandstone_slab[type=top]")
+        b.set(0, UP + 5, z, "glowstone")
+    # The needle, and a ring to walk on around it.
+    disc(b, 0, UP, 0, 4.4, "nether_bricks")
+    disc(b, 0, UP + 1, 0, 1.5, "obsidian")
+    b.fill(0, UP + 2, 0, 0, UP + 15, 0, "obsidian")
+    for dx, dz in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+        b.fill(dx, UP + 2, dz, dx, UP + (9 if dx else 6), dz, "obsidian")
+        b.set(dx, UP + (10 if dx else 7), dz, "magma_block")
+    b.set(0, UP + 16, 0, "glowstone")
+    for x, z in ((20, 9), (-20, -9), (19, -12), (-19, 12)):
+        charred(b, x, UP, z, abs(x) + z)
+    for x, z in ((6, 21), (-6, 21), (6, -21), (-6, -21)):
+        lamp(b, t, x, UP, z, 3)
+    return island
+
+
+# --- Windmill Fields -------------------------------------------------------
+
+def willow(b, x, y, z, seed):
+    b.fill(x, y, z, x, y + 3, z, "birch_log[axis=y]")
+    blob(b, x, y + 5, z, 3, 2, ("oak_leaves[persistent=true]",
+                                "birch_leaves[persistent=true]"), seed, 0.05)
+    for index, (dx, dz) in enumerate(((3, 0), (0, 3), (-3, 0), (0, -3))):
+        b.fill(x + dx, y + 2 + (seed + index) % 2, z + dz, x + dx, y + 4, z + dz,
+               "oak_leaves[persistent=true]")
+
+
+def field_top(x, z, edge):
+    if edge > 0.88 and chance(181, x, 3, z) < 0.5:
+        return "coarse_dirt"
+    return "grass_block"
+
+
+FIELDS = Theme(
+    surface=field_top,
+    under=((2.5, ("dirt",)), (4, ("dirt", "coarse_dirt", "clay")),
+           (6, ("clay", "light_gray_terracotta")),
+           (99, ("stone", "cobblestone", "andesite", "stone"))),
+    fringe="oak_fence", path=("bricks", "bricks", "granite"),
+    dais="birch_planks", pillar="stripped_birch_log[axis=y]", beam="bricks",
+    slab="brick_slab", stairs="brick_stairs", post="birch_fence", light="sea_lantern",
+    wall="brick_wall", wall_block="bricks", roof="spruce_planks", chimney="bricks",
+    forge_floor="polished_andesite", tree=willow, base_depth=13,
+    decor={"grass_block": ("red_tulip", "orange_tulip", "white_tulip", "pink_tulip",
+                           "grass", "grass")},
+    platform=("birch_planks", "bricks", "birch_planks", "white_concrete"),
+    platform_under="spruce_planks", rail="pink_stained_glass",
+)
+
+
+def windmill(b, x, z, side):
+    """A round white mill with a thatched cap. The sails look along `side`, 1 for
+    south and -1 for north, and the door is below them."""
+    for up in range(14):
+        radius = 4.3 - up * 0.13
+        block = "bricks" if up < 3 else "white_terracotta" if up == 8 else "white_concrete"
+        disc(b, x, UP + up, z, radius, block, radius - 1.3)
+        disc(b, x, UP + up, z, radius - 1.3, "air")
+    disc(b, x, FLOOR, z, 4.3, "spruce_planks")
+    disc(b, x, UP + 6, z, 2.4, "spruce_planks")
+    b.set(x, UP + 5, z, "sea_lantern")
+    for up, radius in enumerate((3.6, 3.1, 2.4, 1.3)):
+        disc(b, x, UP + 14 + up, z, radius, "hay_block[axis=y]")
+    for dx in (-1, 0, 1):
+        for reach in (3, 4, 5):
+            b.fill(x + dx, UP, z + side * reach, x + dx, UP + 2, z + side * reach, "air")
+    for turned in ((-4, 0), (4, 0), (0, -4 * side)):
+        for deep in (0, 1):
+            dx = turned[0] - (deep if turned[0] > 0 else -deep if turned[0] else 0)
+            dz = turned[1] - (deep if turned[1] > 0 else -deep if turned[1] else 0)
+            if b.get(x + dx, UP + 4, z + dz) != "air":
+                b.set(x + dx, UP + 4, z + dz, "light_blue_stained_glass")
+    # The axle and four sails.
+    hub, front = UP + 11, z + side * 5
+    for dz in (3, 4, 5):
+        b.set(x, hub, z + side * dz, "spruce_log[axis=z]")
+    for dx, dy in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        for step in range(1, 8):
+            b.set(x + dx * step, hub + dy * step, front, "spruce_planks")
+            b.set(x + dx * step, hub + dy * (step - 1), front, "spruce_planks")
+            if step > 2:
+                # Cloth on the side that turns away.
+                for wide in (1, 2):
+                    if dx == dy:
+                        place = x + dx * (step + wide - 1), hub + dy * (step - wide - 1)
+                    else:
+                        place = x + dx * (step - wide), hub + dy * (step + wide)
+                    b.put(place[0], place[1], front, "white_wool")
+
+
+def fields_middle(b, t):
+    """Tulip fields on both banks of a canal, with a mill on each."""
+    island = Island(b, 191, 0, 0, FLOOR, 29, 24, 17, t.surface, t.under,
+                    wobble=0.08, fringe=t.fringe)
+    tulips = ("red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "dandelion")
+    for (x, z), edge in island.columns.items():
+        if edge > 0.85 or abs(z) < 6 or abs(x) < 3:
+            continue
+        # Rows of one color, with a furrow between them.
+        row = abs(z) - 6
+        if row % 2 == 0 and b.get(x, FLOOR, z) == "grass_block":
+            b.set(x, UP, z, tulips[(row // 2 + (x > 0) * 2) % len(tulips)])
+        elif row % 2:
+            b.set(x, FLOOR, z, "coarse_dirt")
+    # The canal, whose ends are locks of brick.
+    for x in range(-22, 23):
+        for z in range(-4, 5):
+            bank = abs(z) == 4 or abs(x) == 22
+            b.set(x, FLOOR, z, "bricks" if bank else "water[level=0]")
+            b.set(x, FLOOR - 1, z, "bricks" if bank else "clay")
+            b.put(x, FLOOR - 2, z, "stone")
+    for x in range(-22, 23):
+        for z in (-5, 5):
+            b.set(x, FLOOR, z, t.pick(t.path, x, z, 3))
+            b.set(x, UP, z, "air")
+    path(b, t, -2, -23, 2, -5)
+    path(b, t, -2, 5, 2, 23)
+    # A humpbacked bridge.
+    for z in range(-6, 7):
+        up = UP + (1 if abs(z) < 4 else 0)
+        for x in range(-2, 3):
+            if abs(z) in (4, 6):
+                step = f"brick_stairs[facing={'north' if z > 0 else 'south'},half=bottom]"
+                b.set(x, up, z, step if abs(z) == 6 else "bricks")
+                if abs(z) == 4:
+                    b.set(x, up + 1, z, step)
+            else:
+                b.set(x, up, z, "bricks" if abs(x) == 2 else "birch_planks")
+        if abs(z) < 4:
+            for x in (-2, 2):
+                b.set(x, up + 1, z, "brick_wall")
+    for x in (-2, 2):
+        b.set(x, UP + 3, 0, "sea_lantern")
+    windmill(b, 14, -13, 1)
+    windmill(b, -14, 13, -1)
+    for x, z in ((-16, -14), (16, 14), (-8, -17), (8, 17)):
+        willow(b, x, UP, z, 7 + x + z)
+    for x, z in ((20, -7), (-20, 7), (-20, -7), (20, 7)):
+        lamp(b, t, x, UP, z, 2)
+        b.set(x, FLOOR, z, "bricks")
+    # A boat of flowers on either side of the bridge.
+    for x in (-17, 17):
+        b.fill(x - 2, UP, -1, x + 2, UP, 1, "spruce_slab[type=bottom]")
+        b.fill(x - 1, UP, 0, x + 1, UP, 0, "grass_block")
+        for dx in (-1, 0, 1):
+            b.set(x + dx, UP + 1, 0, tulips[dx + 1])
+    return island

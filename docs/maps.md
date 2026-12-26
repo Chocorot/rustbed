@@ -132,16 +132,18 @@ A changed lobby applies after a restart.
 
 ## The included maps
 
-Rustbed brings six maps and the lobby, and writes each into `maps/` if its
+Rustbed brings 23 maps and the lobby, and writes each into `maps/` if its
 folder is not there. A newer Rustbed replaces them only if they are still exactly
 as it wrote them, so you can open them in Minecraft and change them. Delete a
 folder to get the original back at the next start.
 
-A new line for every map goes into `src/maps/settings.toml`: the server and
-`tools/make_maps.py` both write it.
+A new line for every map goes into `src/maps/settings.toml`, which the server and
+the tools add to a new `map.toml`.
 
-When you change an included map in `tools/mapmaker`, add the old digest to
-`EARLIER` in `src/maps/library.rs`, or hosts keep the old one.
+When an included map changes, add the old digest to `EARLIER` in
+`src/maps/library.rs`, or hosts keep the old one.
+
+### Made for Rustbed
 
 | Folder | Teams | Theme |
 | --- | ---: | --- |
@@ -151,10 +153,65 @@ When you change an included map in `tools/mapmaker`, add the old digest to
 | `glowcap_hollow` | 4 | Giant mushrooms |
 | `sky_temple` | 2 | Domed temple among clouds |
 | `neon_district` | 2 | Towers and rings of light |
+| `cinder_crater` | 2 | A volcano with a way through its crater |
+| `windmill_fields` | 2 | Tulip fields and two mills on a canal |
 
 `python3 tools/make_maps.py` builds them again from `tools/mapmaker/`, into
 `src/maps/included/`, which is packed into the program. `--render DIR` draws
-pictures, and `--world DIR` writes them as world folders.
+pictures, and `--world DIR` writes them as world folders. Names after it build
+only those maps.
+
+### From the Overcast Community
+
+These are changed versions of maps from
+[CommunityMaps](https://github.com/OvercastCommunity/CommunityMaps), under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not under the
+license of Rustbed. Each folder has a `CREDITS.txt` with the authors, the
+contributors, the source and what was changed. **Keep that file** when you share
+such a map, and share your changes under the same license.
+
+| Folder | Teams | Authors | Theme |
+| --- | ---: | --- | --- |
+| `above_the_clouds` | 8 | Cazadorian, Mewzzy, Tundren, Zero_Frosty | Tower blocks with roof gardens |
+| `arid` | 8 | Mewzzy, Tundren | Domes around a sandstone court |
+| `kaia` | 8 | Obelistics | Overgrown ruins on sand |
+| `spore` | 8 | Mewzzy, Tundren | Giant mushrooms on mycelium |
+| `ayutthaya` | 4 | Zero_Frosty | Temple ruins and pools |
+| `bodiam_castle` | 4 | _Pear, Santiagx, _iMan, Wesdial | Castle with a moat |
+| `grand_enterprise` | 4 | Technodono, Obelistics | Office tower and streets |
+| `imperium` | 4 | Mewzzy, Tundren | Roman halls and a great temple |
+| `karesansui` | 4 | Cazadorian, Zero_Frosty | Japanese houses and gardens |
+| `riptide` | 4 | Cazadorian, Mewzzy, Tundren, Zero_Frosty | Pirate ships around a wheel |
+| `rizz` | 4 | Strangey | White villas with pools |
+| `sagojn` | 4 | zzuf | Stone courts between cliffs |
+| `savoy` | 4 | Zero_Frosty, Tundren | Castles with pointed roofs |
+| `somnosphere` | 4 | Cazadorian, Tundren | White halls with colored lines |
+| `undergrowth` | 4 | Zero_Frosty, Tundren, Mewzzy | Jungle around a sinkhole |
+
+In `arid`, `kaia` and `spore` the far bases are more than 200 blocks apart, so
+`map check` warns about it. They are played anyway.
+
+`tools/convert_pgm.py` converts them. It reads a copy of the folder
+`other/bedwars` of that repository, and `--commit` is the commit of the copy:
+
+```sh
+python3 -I tools/convert_pgm.py bedwars --commit a39ab026682f71eada13a42288a9655e9a1a27db
+```
+
+It takes the spawns, beds, shops, generators and bounds from `map.xml`, and the
+blocks from the 1.8 world (`tools/mapmaker/legacy.py`). It also:
+
+- moves the map to x 0, z 0, because the dragons of sudden death fly there;
+- uses the platform of the observers as the waiting area if it floats alone above
+  the map, with barriers around it, or else builds one;
+- puts the upgrades on the right of the spawn if both keepers were on the left;
+- leaves out what lies outside the playing field;
+- prints what it had to move, and what a team cannot reach or has further away
+  than the others.
+
+Jump pads and other actions of `map.xml` do nothing in Rustbed. Look at the
+pictures of `--render DIR` before you add another map to `MAPS` in the script and
+to `INCLUDED` in `src/maps/library.rs`.
 
 ## Schematics
 

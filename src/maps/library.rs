@@ -27,7 +27,9 @@ macro_rules! included {
     };
 }
 
-/// The maps that come with the server, made by `tools/make_maps.py`.
+/// The maps that come with the server, made by `tools/make_maps.py`, and those of
+/// the Overcast Community, which `tools/convert_pgm.py` converts. The latter
+/// carry their authors and license in `CREDITS.txt`.
 pub const INCLUDED: &[(&str, &[u8])] = included!(
     "lobby",
     "amber_orchard",
@@ -35,7 +37,24 @@ pub const INCLUDED: &[(&str, &[u8])] = included!(
     "frost_harbor",
     "glowcap_hollow",
     "sky_temple",
-    "neon_district"
+    "neon_district",
+    "cinder_crater",
+    "windmill_fields",
+    "above_the_clouds",
+    "arid",
+    "ayutthaya",
+    "bodiam_castle",
+    "grand_enterprise",
+    "imperium",
+    "kaia",
+    "karesansui",
+    "riptide",
+    "rizz",
+    "sagojn",
+    "savoy",
+    "somnosphere",
+    "spore",
+    "undergrowth"
 );
 
 /// The `files::digest` of what earlier releases wrote for these maps. Add the

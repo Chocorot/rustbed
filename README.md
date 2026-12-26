@@ -5,11 +5,11 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 Rustbed is a Rust Bed Wars server for Minecraft Java Edition. It runs five modes
-with 1.8-style combat, original arenas, and Hypixel-style queue commands.
+with 1.8-style combat, many arenas, and Hypixel-style queue commands.
 
 - **One file to host** on Windows, Linux or macOS. No Java, no plugins.
 - **Every Java release from 1.8 to 26.4.1** joins the same server and matches.
-- **Five modes:** Solo, Doubles, 3s, 4s and 4v4, on six included maps.
+- **Five modes:** Solo, Doubles, 3s, 4s and 4v4, on 23 included maps.
 - **Your own maps:** normal Minecraft worlds with a few signs in them.
 - **Your own rules:** damage, knockback, prices and timings are in a text file.
 
@@ -132,7 +132,7 @@ For releases newer than the ones above.
 
 ## Maps
 
-The first start writes six maps and a lobby into `maps/`. They are normal
+The first start writes 23 maps and a lobby into `maps/`. They are normal
 Minecraft worlds: open them, change them, or copy your own in. See
 [making maps](docs/maps.md).
 
@@ -163,6 +163,12 @@ Run `cargo test --locked --bin rustbed` for the match and protocol tests. See [g
 Rustbed is licensed under the [GNU AGPL, version 3](LICENSE). If you change it
 and let others play on your server, you must offer those players the source of
 your version.
+
+Fifteen of the included maps come from the
+[Overcast Community](https://github.com/OvercastCommunity/CommunityMaps), and are
+under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) instead.
+The `CREDITS.txt` in each map's folder names the authors and what was changed;
+see [the included maps](docs/maps.md#from-the-overcast-community).
 
 The protocol tables use data from PicoLimbo
 ([MIT](src/net/versions/data/LICENSE-PicoLimbo)) and minecraft-data
