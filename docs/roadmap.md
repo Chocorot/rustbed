@@ -1,7 +1,7 @@
 # Roadmap
 
-Plans, not features: nothing on this page is built yet. What exists is in
-[Gameplay](gameplay.md).
+Plans, not features. What exists is in [Gameplay](gameplay.md), and the part of the
+bots that is built is in [Bots](bots.md).
 
 ## The idea
 
@@ -36,14 +36,17 @@ that does not count, `stats::settle` runs once for each player and result, and
 place, click. So it follows the same rules, cannot cheat, and needs no second set
 of game rules.
 
-**Recommended mix.** Ordinary code shops, bridges and plans; only the fighting is
-trained. This gives playable bots early and keeps the learning part small.
+**Everything is learned:** walking, bridging, 1.8 fighting, buying and rushes.
+Ordinary code only finds ways and clicks through the shop window.
 
-- **What a bot sees:** its own state, the players and items near it, a small grid
-  of blocks around it, beds and the time. Never what a real player could not know.
-- **Difficulty:** slower reactions and less exact aim, not more damage or health.
+- **Three levels from one training:** Noob, Pro and YouTuber. Each match deals a
+  bot a card with what it knows and how good its hands are.
+- **What a bot sees:** what is in front of it and not behind a block. It hears the
+  kind and a rough direction of a sound, and Noobs hear nothing.
+- **Difficulty:** reactions, aim and known techniques, not more damage or health.
 - **Behavior:** rewards must not teach tricks such as hiding or running forever.
   Each trained version plays against older ones and against the scripted bots.
+- **Play with Bots** in the play menu, next to **Play Online**.
 - Bots are marked in the tab list, so nobody mistakes them for people.
 
 ## Order
@@ -51,14 +54,14 @@ trained. This gives playable bots early and keeps the learning part small.
 | Step, in this order | Difficulty | Claude's working time, roughly |
 | --- | --- | --- |
 | 1. Ranks: rating, tiers, seasons, ranked queue | Easy to medium | 1 to 2 hours |
-| 2. Fast simulator: matches without network, fixed random seed, compact view for bots | Medium to hard | 2 to 4 hours |
-| 3. Scripted bots that play a whole match | Medium to hard | 3 to 6 hours |
-| 4. Trained fighting | Hard | 2 to 4 hours of building, plus training |
-| 5. Trained bots that play a whole match alone | Very hard, may not work well | No honest estimate yet |
+| 2. Bots' senses, limits and levels | Medium | 1 to 2 hours |
+| 3. Scripted bots, and Play with Bots in the menu | Medium to hard | 2 to 4 hours |
+| 4. The trainer, and drills for single skills | Hard | 2 to 4 hours, plus training |
+| 5. Trained bots that play a whole Solo match | Very hard, may not work well | No honest estimate yet |
 
 - The times are rough. They cover writing, builds and tests, not playtesting.
-- How long training takes is unknown until step 2 shows how many matches a second
-  the simulator runs. Measure that before promising step 4.
+- How long training takes is unknown until step 3 shows how many decisions a
+  second the game runs. Measure that before promising step 5.
 - Ranks do not need bots, so they can be built first and alone.
 
 ## Prepare for it now

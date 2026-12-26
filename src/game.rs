@@ -169,6 +169,7 @@ impl Plugin for GamePlugin {
                 reconnect::plugin,
                 scenery::plugin,
                 lobby::plugin,
+                crate::bot::plugin,
             ))
             .add_plugins((
                 effects::plugin,

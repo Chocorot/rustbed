@@ -239,6 +239,17 @@ fn page(shop: &Shop, tab: Tab, quick: &[Option<String>]) -> Vec<Option<usize>> {
     page
 }
 
+/// The places to click for a product, from the page that the menu opens with:
+/// its category, then the product.
+#[allow(dead_code)] // For bots.
+pub fn way_to(shop: &Shop, id: &str) -> Option<[u16; 2]> {
+    let wanted = shop.find(id)?;
+    let category = shop.items[wanted].category;
+    let page = page(shop, Tab::Category(category), &[]);
+    let index = page.iter().position(|&index| index == Some(wanted))?;
+    Some([category as u16 + 1, ITEM_SLOTS[index]])
+}
+
 /// An empty shop window with its top row.
 fn tabs(row: &[(Tab, String, ItemKind)], tab: Tab) -> Vec<ItemStack> {
     let mut slots = vec![ItemStack::EMPTY; 54];

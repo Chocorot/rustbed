@@ -116,6 +116,12 @@ pub fn sold(shop: &Shop, id: &str) -> bool {
     Offer::find(shop, id).is_some()
 }
 
+/// The slot of the menu that has something with this `id`.
+#[allow(dead_code)] // For bots.
+pub fn slot_of(shop: &Shop, id: &str) -> Option<u16> {
+    (0..54).find(|&slot| chosen(shop, slot) == Some(id))
+}
+
 /// What is at a slot of the menu.
 pub fn chosen(shop: &Shop, slot: u16) -> Option<&str> {
     let slot = usize::from(slot);

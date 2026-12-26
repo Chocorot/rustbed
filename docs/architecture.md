@@ -15,6 +15,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `tools/convert_pgm.py` | Turns the Overcast Community's maps into included ones |
 | `src/game.rs` | `GamePlugin`, `GameSet`, the list of feature plugins |
 | `src/game/` | One module for each feature, listed below |
+| `src/bot/` | [Bots](bots.md): clients without a screen, inside the server |
 | `src/net*` | The network and the protocol translators |
 | `tools/release.sh` | Builds the downloads into `dist/` |
 | `.github/workflows/test.yml` | Runs the tests on GitHub, for pushes to `master` and pull requests |
@@ -380,6 +381,7 @@ that nothing panics or stays behind. To time a tick with it, run
 `cargo test --release --bin rustbed soak -- --ignored --nocapture`.
 
 A mock client never confirms a teleport, so move players with `move_player`.
+Bots do confirm them: see [bots](bots.md#learned-the-hard-way).
 
 Run `cargo test --locked --bin rustbed <name>` for one test. The tick time of
 eight full matches, with and without what players see:

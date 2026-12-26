@@ -1,4 +1,5 @@
 mod arena;
+mod bot;
 mod config;
 mod game;
 mod map;
