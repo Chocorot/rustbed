@@ -591,7 +591,8 @@ pub fn build(
     };
     let map = Map {
         name: name.into(),
-        title: clean(&title),
+        title: clean(&title, 32),
+        author: clean(&meta.author, 80),
         modes: modes(meta, bases.len(), findings),
         bases,
         generators,
@@ -613,7 +614,7 @@ pub fn build(
 
 /// A name from a stranger, fit to be shown: short, and without the characters
 /// that change colors.
-fn clean(text: &str) -> String {
+fn clean(text: &str, most: usize) -> String {
     let shown = text.chars().filter(|c| !c.is_control() && *c != '§');
-    shown.take(32).collect()
+    shown.take(most).collect()
 }

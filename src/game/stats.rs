@@ -128,6 +128,10 @@ pub struct Profile {
     pub daily: Daily,
     /// The shop's quick buy slots, by product.
     pub quick_buy: Vec<Option<String>>,
+    /// Marked in the map menu, by the name of their folder.
+    pub favorite_maps: Vec<String>,
+    /// How many matches were played on each map.
+    pub maps_played: BTreeMap<String, u32>,
 }
 
 /// The experience that a level takes, from level 1 up.
@@ -227,6 +231,10 @@ impl Profile {
             .title()
             .map_or_else(String::new, |title| format!("{}§r ", title.shown));
         format!("§7[{level}✫] {title}")
+    }
+
+    fn played(&mut self, map: &str) {
+        *self.maps_played.entry(map.to_owned()).or_insert(0) += 1;
     }
 
     /// Adds one finished match and returns what to tell the player.
@@ -665,6 +673,7 @@ fn settle(
                 let mode = game.mode.name();
                 if !game.unranked {
                     absentee.profile.settle(mode, tally, result, seconds, day);
+                    absentee.profile.played(&game.map.name);
                 }
                 store.write(&absentee);
                 continue;
@@ -679,6 +688,7 @@ fn settle(
         };
         let before = level(profile.xp).0;
         let lines = profile.settle(game.mode.name(), tally, result, seconds, day);
+        profile.played(&game.map.name);
         if level(profile.xp).0 > before {
             levels.send(LevelUp(player));
         }

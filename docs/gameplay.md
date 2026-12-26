@@ -5,8 +5,9 @@ You join the open match of that mode, or a new one, and wait on a platform above
 its arena. You cannot fall from it for good: you are put back. `/lobby` or the
 bed item leaves.
 
-Maps of a mode take turns. A lobby guide lets you pick a random map or a certain
-one, and shows how many wait on each. In the waiting area the paper item opens a
+Maps of a mode take turns. A lobby guide opens a menu to play on any map, to pick
+one in the Map Selector, or to rejoin the match you left. The selector shows how
+many wait on each map; right-click one to make it a favorite. In the waiting area the paper item opens a
 vote when there are several maps: five seconds before the start the most voted
 one wins, and everyone is moved to it. A tie keeps the map. A chosen map is not
 voted on. See [maps](maps.md) for the maps and how to make your own.

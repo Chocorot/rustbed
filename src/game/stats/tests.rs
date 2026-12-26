@@ -68,6 +68,7 @@ fn a_profile_is_still_there_after_a_restart() {
     app.world_mut().entity_mut(again).insert(UniqueId(uuid));
     tick_until(&mut app, |app| profile(app, again).is_some());
     assert_eq!(profile(&app, again).unwrap().total.wins, 1);
+    assert_eq!(profile(&app, again).unwrap().maps_played["eight"], 1);
 }
 
 #[test]
@@ -184,5 +185,6 @@ fn staying_away_is_a_loss_once_the_seat_is_gone() {
     assert_eq!(saved(&app).total.losses, 0);
     tick(&mut app, 45);
     assert_eq!(saved(&app).total.losses, 1);
+    assert_eq!(saved(&app).maps_played["eight"], 1);
     assert_eq!(profile(&app, first).unwrap().total.wins, 1);
 }

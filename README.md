@@ -138,7 +138,8 @@ Minecraft worlds: open them, change them, or copy your own in. See
 
 ## Play
 
-Right-click a lobby guide or run one of these commands to join a queue.
+Right-click a lobby guide to pick a map, or run one of these commands to join a
+queue.
 
 | Mode | Teams × players | Command |
 | --- | ---: | --- |

@@ -244,6 +244,7 @@ fn generate(name: &str, modes: &[Mode], diamonds: &[(i32, i32)]) -> Map {
     Map {
         name: name.into(),
         title: name.into(),
+        author: String::new(),
         modes: modes.to_vec(),
         bases,
         generators,

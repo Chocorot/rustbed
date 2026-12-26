@@ -111,9 +111,16 @@ maps are in use.
 
 ## Choosing a map in game
 
-Maps of a mode take turns. At a lobby guide a player can pick a random map or a
-certain one when there are several. In the waiting area, a paper item opens a
-vote. Five seconds before the start the most voted map wins; a tie keeps the
+Maps of a mode take turns. A lobby guide opens a small menu: play on any map, or
+open the **Map Selector**.
+
+- Each map shows its author (`author` in its `map.toml`), its open games, the
+  players waiting and how often you played it.
+- Click a map to play it. Right-click it to make it a favorite: favorites have a
+  star and come first the next time the menu opens.
+- Below the maps are a random map, a random favorite, and arrows for more pages.
+
+In the waiting area, a paper item opens a vote with the same look. Five seconds before the start the most voted map wins; a tie keeps the
 current one. A match whose map was chosen has no vote. The vote and leave items
 cannot be moved or thrown away.
 

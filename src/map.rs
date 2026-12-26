@@ -261,6 +261,8 @@ pub struct Map {
     pub name: String,
     /// The name that players see.
     pub title: String,
+    /// Who made it, as players see it. May be empty.
+    pub author: String,
     pub modes: Vec<Mode>,
     pub bases: Vec<Base>,
     pub generators: Vec<GeneratorSite>,

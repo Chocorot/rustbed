@@ -1,6 +1,7 @@
 use super::{MapMenu, Purpose};
 use crate::game::matches::Maps;
 use crate::game::npc::{Kind, Npc};
+use crate::game::stats::Profile;
 use crate::game::support::*;
 
 /// A game with a second Solo map, called "other".
@@ -9,6 +10,7 @@ fn two_maps() -> App {
     let mut copy = arena::maps().swap_remove(0);
     copy.name = "other".into();
     copy.title = "A \"quoted\" name".into();
+    copy.author = "Someone".into();
     let mut maps = app.world_mut().resource_mut::<Maps>();
     maps.0.push(std::sync::Arc::new(copy));
     app
@@ -67,7 +69,7 @@ fn the_vote_moves_the_match_to_the_winning_map_before_the_start() {
 
     use_slot(&mut app, &mut client, 4);
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Vote));
-    choose(&mut app, first, &mut client, 1);
+    choose(&mut app, first, &mut client, 10);
     assert!(app.world().get::<OpenInventory>(first).is_none());
     assert_eq!(menus(&mut app), 0);
     assert_eq!(
@@ -100,7 +102,7 @@ fn a_tied_vote_keeps_the_map() {
     queue(&mut other, Mode::Solo);
     tick(&mut app, 3);
     let id = map_of(&app, first).0;
-    for (entity, client, slot) in [(first, &mut client, 0), (second, &mut other, 1)] {
+    for (entity, client, slot) in [(first, &mut client, 11), (second, &mut other, 10)] {
         use_slot(&mut app, client, 4);
         choose(&mut app, entity, client, slot);
     }
@@ -150,6 +152,22 @@ fn ask_guide(app: &mut App, player: Entity, client: &mut MockClientHelper, mode:
     tick(app, 3);
 }
 
+/// The name and the text of a menu's slot, as JSON.
+fn shown(app: &App, entity: Entity, slot: u16) -> String {
+    let open = app.world().get::<OpenInventory>(entity).expect("a menu");
+    let window = app.world().get::<Inventory>(open.entity).unwrap();
+    format!("{:?}", window.slot(slot))
+}
+
+fn mark(app: &mut App, entity: Entity, client: &mut MockClientHelper, slot: i16) {
+    client.send(&click(app, entity, slot, 1, ClickMode::Click));
+    tick(app, 3);
+}
+
+fn profile(app: &App, entity: Entity) -> &Profile {
+    app.world().get::<Profile>(entity).unwrap()
+}
+
 #[test]
 fn a_guide_offers_the_maps_and_a_chosen_one_is_kept() {
     let mut app = two_maps();
@@ -158,29 +176,124 @@ fn a_guide_offers_the_maps_and_a_chosen_one_is_kept() {
     let (second, mut other) = connect(&mut app, "Second");
     tick(&mut app, 2);
     ask_guide(&mut app, first, &mut client, Mode::Solo);
-    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Join));
-    choose(&mut app, first, &mut client, 2);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Guide));
+    // Nothing to go back to.
+    assert!(!shown(&app, first, 35).contains("Rejoin"));
+    choose(&mut app, first, &mut client, 14);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Select));
+    // By name: "A "quoted" name" is before "eight".
+    assert!(shown(&app, first, 10).contains("By: §fSomeone"));
+    // The arrow leads back.
+    choose(&mut app, first, &mut client, 49);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Guide));
+    choose(&mut app, first, &mut client, 14);
+    choose(&mut app, first, &mut client, 10);
     assert_eq!(map_of(&app, first).1, "other");
     assert!(map_of(&app, first).2);
     // A chosen map is not voted away.
     assert_eq!(item(&app, first, 40).0, ItemKind::Air);
     assert_eq!(menus(&mut app), 0);
 
-    // "Random map" joins the match that waits.
+    // The selector counts who waits, and "Play" joins the match that waits.
     ask_guide(&mut app, second, &mut other, Mode::Solo);
-    choose(&mut app, second, &mut other, 0);
+    choose(&mut app, second, &mut other, 14);
+    let text = shown(&app, second, 10);
+    assert!(text.contains("Open Games: §a1"), "{text}");
+    assert!(text.contains("Players Waiting: §a1"), "{text}");
+    choose(&mut app, second, &mut other, 49);
+    choose(&mut app, second, &mut other, 12);
     assert_eq!(map_of(&app, second), map_of(&app, first));
 }
 
 #[test]
-fn a_guide_joins_at_once_when_there_is_one_map() {
+fn the_small_menu_closes_and_ignores_empty_slots() {
     let mut app = setup(true);
     tick(&mut app, 1);
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 2);
     ask_guide(&mut app, first, &mut client, Mode::Doubles);
-    assert!(app.world().get::<OpenInventory>(first).is_none());
+    choose(&mut app, first, &mut client, 0);
+    assert_eq!(menus(&mut app), 1);
+    choose(&mut app, first, &mut client, 31);
+    assert_eq!(menus(&mut app), 0);
+    assert_eq!(player(&app, first).life, Life::Lobby);
+}
+
+#[test]
+fn favorites_are_marked_at_once_and_come_first_the_next_time() {
+    let mut app = two_maps();
+    tick(&mut app, 1);
+    let (first, mut client) = connect(&mut app, "First");
+    tick(&mut app, 2);
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    choose(&mut app, first, &mut client, 14);
+    // Without a favorite, a random one says so and the menu stays.
+    choose(&mut app, first, &mut client, 51);
+    assert_eq!(player(&app, first).life, Life::Lobby);
+    assert_eq!(menus(&mut app), 1);
+
+    mark(&mut app, first, &mut client, 11);
+    assert_eq!(profile(&app, first).favorite_maps, ["eight"]);
+    // It has its star, and stays where it is while the menu is open.
+    assert!(shown(&app, first, 11).contains('✯'));
+    assert!(!shown(&app, first, 10).contains('✯'));
+    choose(&mut app, first, &mut client, 49);
+    choose(&mut app, first, &mut client, 14);
+    assert!(shown(&app, first, 10).contains('✯'));
+    mark(&mut app, first, &mut client, 10);
+    assert!(profile(&app, first).favorite_maps.is_empty());
+    mark(&mut app, first, &mut client, 10);
+
+    choose(&mut app, first, &mut client, 51);
     assert_eq!(map_of(&app, first).1, "eight");
+    assert!(map_of(&app, first).2);
+}
+
+#[test]
+fn many_maps_have_pages() {
+    let mut app = setup(true);
+    let map = arena::maps().swap_remove(0);
+    let mut maps = app.world_mut().resource_mut::<Maps>();
+    for number in 0..24 {
+        let mut copy = map.clone();
+        copy.name = format!("map{number}");
+        copy.title = format!("Copy {number:02}");
+        maps.0.push(std::sync::Arc::new(copy));
+    }
+    tick(&mut app, 1);
+    let (first, mut client) = connect(&mut app, "First");
+    tick(&mut app, 2);
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    choose(&mut app, first, &mut client, 14);
+    assert!(shown(&app, first, 34).contains("Copy 20"));
+    assert!(!shown(&app, first, 45).contains("Page"));
+    choose(&mut app, first, &mut client, 53);
+    assert!(shown(&app, first, 10).contains("Copy 21"));
+    assert!(!shown(&app, first, 53).contains("Page"));
+    choose(&mut app, first, &mut client, 45);
+    assert!(shown(&app, first, 10).contains("Copy 00"));
+    choose(&mut app, first, &mut client, 53);
+    choose(&mut app, first, &mut client, 12);
+    assert_eq!(map_of(&app, first).1, "map23");
+}
+
+#[test]
+fn the_guide_brings_a_player_back_to_their_match() {
+    let mut app = setup(true);
+    let [(first, mut client), (_, mut other)] =
+        ["First", "Second"].map(|name| connect(&mut app, name));
+    queue(&mut client, Mode::Solo);
+    queue(&mut other, Mode::Solo);
+    tick(&mut app, START_DELAY + 10);
+    let id = map_of(&app, first).0;
+    command(&mut client, "lobby");
+    tick(&mut app, 10);
+    assert_eq!(player(&app, first).life, Life::Lobby);
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    assert!(shown(&app, first, 35).contains("Rejoin"));
+    choose(&mut app, first, &mut client, 35);
+    tick(&mut app, 10);
+    assert_eq!(map_of(&app, first).0, id);
 }
 
 #[test]
@@ -198,7 +311,12 @@ fn matches_that_move_leave_nothing_behind() {
         let (_, name, _) = map_of(&app, first);
         use_slot(&mut app, &mut client, 4);
         // Votes for the map that is not this one.
-        choose(&mut app, first, &mut client, i16::from(name == "eight"));
+        choose(
+            &mut app,
+            first,
+            &mut client,
+            if name == "eight" { 10 } else { 11 },
+        );
         tick(&mut app, START_DELAY + 40);
         assert_ne!(map_of(&app, first).1, name);
         command(&mut client, "lobby");
@@ -222,7 +340,7 @@ fn a_forced_start_survives_the_vote() {
     tick(&mut app, 3);
     let old = map_of(&app, first).0;
     use_slot(&mut app, &mut client, 4);
-    choose(&mut app, first, &mut client, 1);
+    choose(&mut app, first, &mut client, 10);
     // An admin's `/start`.
     let now = app.world().resource::<Server>().current_tick();
     let mut game = app.world_mut().get_mut::<Match>(old).unwrap();

@@ -126,6 +126,11 @@ impl Match {
             && self.roster.len() < self.mode.capacity()
     }
 
+    /// Whether a place in it is kept for someone who left.
+    pub fn keeps(&self, name: &str) -> bool {
+        self.away.iter().any(|away| away.name == name)
+    }
+
     /// Skips the waiting, for as few as one player.
     pub fn force_start(&mut self, tick: i64) -> bool {
         let waiting = matches!(self.phase, Phase::Waiting | Phase::Countdown(_));

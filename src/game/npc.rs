@@ -17,7 +17,7 @@ use valence::protocol::packets::play::{EntityAnimationS2c, EntitySetHeadYawS2c, 
 use valence::protocol::{ByteAngle, VarInt, WritePacket};
 
 use super::hologram::{self, Hologram};
-use super::map_menu::ChooseMap;
+use super::map_menu::{ChooseMap, Purpose};
 use super::matches::Match;
 use super::player::Player;
 use super::shop::OpenShop;
@@ -214,6 +214,7 @@ fn interact(
                 choose.send(ChooseMap {
                     player: event.client,
                     mode,
+                    purpose: Purpose::Guide,
                 });
             }
             // Every keeper serves every team.

@@ -44,6 +44,9 @@ fn a_guide_queues_and_counts_its_players() {
     let (_, id, position, _) = find(&mut app, |kind| matches!(kind, Kind::Queue(Mode::Solo)));
     move_player(&mut app, first, position + DVec3::Z * 2.0);
     click_on(&mut client, id);
+    tick(&mut app, 3);
+    // "Play" in its menu.
+    client.send(&click(&app, first, 12, 0, ClickMode::Click));
     tick(&mut app, 22);
     assert_eq!(player(&app, first).life, Life::Waiting);
     let mut signs = app.world_mut().query::<&Hologram>();

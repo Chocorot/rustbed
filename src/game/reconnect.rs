@@ -165,11 +165,8 @@ fn arrivals(
 ) {
     let tick = server.current_tick();
     let held = |entity| {
-        names.get(entity).is_ok_and(|name| {
-            matches
-                .iter()
-                .any(|game| game.away.iter().any(|away| away.name == name.0))
-        })
+        let name = names.get(entity);
+        name.is_ok_and(|name| matches.iter().any(|game| game.keeps(&name.0)))
     };
     // Only those with a seat are marked, so that the others stay as they are.
     for entity in clients.iter().filter(|&entity| held(entity)) {
