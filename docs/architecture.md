@@ -138,6 +138,7 @@ protection). `player::die` is the only way to die.
   entry, so characters are listed with `listed: false`, which `net` turns into
   an add and a later removal before 1.19.3. Entries are written in `Update`, so
   they arrive before the entity.
+- An entry carries the `Properties` of the player's profile, which is the skin.
 - `teams` mirrors the teams each client holds and sends only differences; 1.8
   fails on removing a member from a team it is not in.
 - `npc` characters are `Player` entities without a `textures` property. A client
@@ -153,6 +154,10 @@ protection). `player::die` is the only way to die.
 - Speeds in the game are in blocks per tick; `Velocity` and
   `Client::set_velocity` want blocks per second (times 20).
 - `motion::Trail::velocity` estimates a player's speed; clients do not tell it.
+- Valence can send an entity's move before the entity itself when both happen in
+  one tick, as at a respawn. `net/order.rs` puts them in order for every release.
+- With a window open, Valence does not send the armor slots. `items::maintain`
+  sends the player's own window whole instead.
 - Push a player only through `Hurt::knockback` or an explosion.
 - Change what a player has through `effects::ApplyEffect`; take effects away
   with `Effects::remove` or `clear`.

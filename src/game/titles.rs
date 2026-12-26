@@ -7,7 +7,6 @@ use valence::protocol::WritePacket;
 
 use super::combat::Cause;
 use super::format;
-use super::items;
 use super::matches::Match;
 use super::player::{Life, Player};
 use super::signals::*;
@@ -238,13 +237,12 @@ fn currency_name(item: ItemKind) -> Option<&'static str> {
 #[derive(bevy_ecs::system::SystemParam)]
 struct Doings<'w, 's> {
     picked: EventReader<'w, 's, ItemPickedUp>,
-    placed: EventReader<'w, 's, BlockPlaced>,
     hurt: EventReader<'w, 's, PlayerHurt>,
 }
 
 fn bars(
     mut events: Doings,
-    players: Query<(&Player, &Inventory, &Username)>,
+    players: Query<(&Player, &Username)>,
     mut bars: EventWriter<ShowActionBar>,
 ) {
     let mut say = |player, priority, text| {
@@ -261,29 +259,12 @@ fn bars(
             say(event.player, Priority::Pickup, text);
         }
     }
-    for event in events.placed.read() {
-        let Ok((_, inventory, _)) = players.get(event.player) else {
-            continue;
-        };
-        // The stack that the block came from has one less already.
-        let left: u32 = items::storage()
-            .chain([items::OFF_HAND])
-            .map(|slot| inventory.slot(slot))
-            .filter(|stack| items::placed_block(stack.item) == Some(event.block))
-            .map(|stack| u32::from(stack.count.max(0) as u8))
-            .sum();
-        say(
-            event.player,
-            Priority::Blocks,
-            format!("§fBlocks: §a{left}"),
-        );
-    }
     for event in events.hurt.read() {
         let shot = event.cause == Cause::Projectile && !event.lethal;
         let Some(attacker) = event.attacker.filter(|a| shot && *a != event.victim) else {
             continue;
         };
-        if let Ok((victim, _, name)) = players.get(event.victim) {
+        if let Ok((victim, name)) = players.get(event.victim) {
             let text = format!("§7{} is on §c{:.1} HP", name.0, victim.health);
             say(attacker, Priority::Target, text);
         }

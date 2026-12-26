@@ -16,6 +16,7 @@ use valence::protocol::{VarInt, WritePacket};
 use super::combat::Cause;
 use super::matches::{Match, Phase};
 use super::player::{Life, Player};
+use super::shop::BuyRequest;
 use super::signals::*;
 use super::stats::LevelUp;
 use crate::arena;
@@ -335,15 +336,17 @@ fn shopping(
     }
 }
 
-/// Clicks in menus and coming back to the lobby.
+/// Clicks in menus and coming back to the lobby. Buying has its own sounds.
 fn menus(
     mut clicks: EventReader<ClickSlotEvent>,
+    mut buys: EventReader<BuyRequest>,
     open: Query<&OpenInventory>,
     inventories: Query<&Inventory>,
     mut arrived: Query<(Entity, &Player, &mut Ears)>,
     mut listeners: Listeners,
 ) {
-    for click in clicks.read() {
+    let buyers: Vec<_> = buys.read().map(|request| request.player).collect();
+    for click in clicks.read().filter(|c| !buyers.contains(&c.client)) {
         let menu = open
             .get(click.client)
             .ok()

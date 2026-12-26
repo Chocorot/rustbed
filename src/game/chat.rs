@@ -16,8 +16,7 @@ use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::signals::*;
 use super::stats::Profile;
-use crate::arena::Mode;
-use crate::config::{Gameplay, TimelineStep};
+use crate::config::TimelineStep;
 
 /// The longest message.
 const LENGTH: usize = 100;
@@ -27,17 +26,6 @@ const PACE: i64 = 20;
 /// Ticks within which the same line is refused.
 const REPEAT: i64 = 100;
 const SHOUT_TICKS: i64 = 600;
-/// How often the lobby gets a tip.
-const TIP_TICKS: i64 = 2400;
-
-const TIPS: [&str; 5] = [
-    "Right-click a guide or use /play to join a match.",
-    "Use /stats to see your numbers and titles you can unlock.",
-    "In team modes chat goes to your team. /shout reaches everyone.",
-    "Daily challenges give extra experience. See /stats.",
-    "Defend your bed first: without it there is no coming back.",
-];
-
 /// What a player has said lately.
 #[derive(Component, Default)]
 struct Guard {
@@ -46,7 +34,6 @@ struct Guard {
     last: String,
     last_at: i64,
     shout_from: i64,
-    joined: i64,
 }
 
 impl Guard {
@@ -75,12 +62,6 @@ impl Audience<'_, '_> {
     fn one(&mut self, player: Entity, text: impl Into<String>) {
         if let Ok(mut client) = self.clients.get_mut(player) {
             client.send_chat_message(text.into());
-        }
-    }
-
-    fn many(&mut self, players: &[Entity], text: &str) {
-        for &player in players {
-            self.one(player, text.to_owned());
         }
     }
 
@@ -139,12 +120,9 @@ impl Names<'_, '_> {
     }
 }
 
-fn add_guard(mut commands: Commands, server: Res<Server>, players: Query<Entity, Added<Player>>) {
+fn add_guard(mut commands: Commands, players: Query<Entity, Added<Player>>) {
     for player in &players {
-        commands.entity(player).insert(Guard {
-            joined: server.current_tick(),
-            ..Guard::default()
-        });
+        commands.entity(player).insert(Guard::default());
     }
 }
 
@@ -249,14 +227,6 @@ fn talk(
     }
 }
 
-fn welcome(mut clients: Query<&mut Client, Added<Client>>) {
-    for mut client in &mut clients {
-        client.send_chat_message(
-            "Welcome to Rustbed. Choose a Bed Wars mode at a lobby guide or use /play.",
-        );
-    }
-}
-
 /// Lines about who comes and goes.
 fn comings(
     joined: Query<(Entity, &Username), Added<Player>>,
@@ -281,20 +251,6 @@ fn comings(
     }
 }
 
-fn tips(
-    server: Res<Server>,
-    mut players: Query<(&mut Client, &Player, &Guard), Without<Despawned>>,
-) {
-    let tick = server.current_tick();
-    for (mut client, player, guard) in &mut players {
-        let here = tick - guard.joined;
-        if player.life == Life::Lobby && here > 0 && here % TIP_TICKS == 0 {
-            let tip = TIPS[(here / TIP_TICKS - 1) as usize % TIPS.len()];
-            client.send_chat_message(format!("§bTip: §7{tip}"));
-        }
-    }
-}
-
 /// Answers to commands, for players and the console.
 fn replies(mut replies: EventReader<Reply>, mut audience: Audience) {
     for reply in replies.read() {
@@ -312,7 +268,6 @@ struct Queueing<'w, 's> {
     started: EventReader<'w, 's, CountdownStarted>,
     cancelled: EventReader<'w, 's, CountdownCancelled>,
     rejoined: EventReader<'w, 's, PlayerRejoined>,
-    afk: EventReader<'w, 's, AfkChanged>,
 }
 
 fn queue(
@@ -329,28 +284,12 @@ fn queue(
     };
     for event in events.joined.read() {
         let text = format!(
-            "Queued for {} ({}/{}). Use /lobby to leave.",
-            event.mode.name(),
-            event.count,
-            event.capacity
-        );
-        audience.one(event.player, text);
-        let others = format!(
             "§7{} §ehas joined (§b{}§e/§b{}§e)!",
             name(event.player),
             event.count,
             event.capacity
         );
-        let Ok(game) = audience.matches.get(event.id) else {
-            continue;
-        };
-        let roster: Vec<_> = game
-            .roster
-            .iter()
-            .copied()
-            .filter(|&p| p != event.player)
-            .collect();
-        audience.many(&roster, &others);
+        audience.all(event.id, &text);
     }
     for event in events.left.read() {
         let playing = audience.matches.get(event.id).is_ok_and(Match::playing);
@@ -372,19 +311,11 @@ fn queue(
         let who = names.colored(event.player);
         audience.all(event.id, &format!("{who} §eis back."));
     }
-    for event in events.afk.read() {
-        let text = if event.afk {
-            "§7You are now marked as away."
-        } else {
-            "§7You are no longer marked as away."
-        };
-        audience.one(event.player, text);
-    }
     for event in events.cancelled.read() {
-        audience.all(event.id, "Countdown cancelled. Waiting for players.");
+        audience.all(event.id, "§cNot enough players. The start is cancelled.");
     }
     for event in events.started.read() {
-        let text = format!("Match starts in {} seconds.", event.seconds);
+        let text = format!("§eThe game starts in §c{} §eseconds!", event.seconds);
         audience.all(event.id, &text);
     }
 }
@@ -473,7 +404,6 @@ const BED_LINES: [&str; 6] = [
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Fighting<'w, 's> {
-    started: EventReader<'w, 's, MatchStarted>,
     died: EventReader<'w, 's, PlayerDied>,
     beds: EventReader<'w, 's, BedBroken>,
     out: EventReader<'w, 's, TeamEliminated>,
@@ -484,7 +414,6 @@ struct Fighting<'w, 's> {
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn match_events(
     server: Res<Server>,
-    gameplay: Res<Gameplay>,
     mut events: Fighting,
     names: Names,
     logs: Query<&MatchLog>,
@@ -492,35 +421,6 @@ fn match_events(
     mut audience: Audience,
 ) {
     let tick = server.current_tick();
-    for event in events.started.read() {
-        let Ok(game) = audience.matches.get(event.id) else {
-            continue;
-        };
-        let members: Vec<_> = game
-            .roster
-            .iter()
-            .filter_map(|&player| {
-                let team = names.people.get(player).ok()?.1.team?;
-                Some((player, game.base(team).color))
-            })
-            .collect();
-        for (player, color) in members {
-            let team = color.name();
-            let text = format!(
-                "{} started. You are on §{}Team {team}§r.",
-                event.mode.name(),
-                format::code(color)
-            );
-            audience.one(player, text);
-        }
-        let team_chat = event.mode != Mode::Solo;
-        if team_chat {
-            audience.all(
-                event.id,
-                "§7Chat goes to your team. Use /shout for everyone.",
-            );
-        }
-    }
     for (index, event) in events.died.read().enumerate() {
         let victim = names.colored(event.victim);
         let dragon = struck.get(event.victim).is_ok_and(|s| tick - s.0 <= 40);
@@ -536,17 +436,6 @@ fn match_events(
             line.push_str(" §b§lFINAL KILL!");
         }
         audience.all(event.id, &line);
-        // Someone who died by leaving for the lobby has been told already.
-        let here = audience.matches.get(event.id);
-        if !here.is_ok_and(|game| game.roster.contains(&event.victim)) {
-            continue;
-        }
-        if event.final_kill {
-            audience.one(event.victim, "§cFinal death. Your bed is gone.");
-        } else {
-            let seconds = gameplay.rounds.respawn_ticks / 20;
-            audience.one(event.victim, format!("Respawning in {seconds} seconds."));
-        }
     }
     for event in events.beds.read() {
         let Ok(game) = audience.matches.get(event.id) else {
@@ -650,14 +539,12 @@ pub(super) fn plugin(app: &mut App) {
         Update,
         (
             add_guard,
-            welcome,
             talk,
             replies,
             queue,
             match_events,
             shopping,
             comings,
-            tips,
         )
             .chain()
             .in_set(super::LookSet::Show),

@@ -127,8 +127,6 @@ impl Sidebar {
 pub enum Priority {
     /// Something was picked up.
     Pickup,
-    /// Blocks left while building.
-    Blocks,
     /// Where the tracked enemy is.
     Tracker,
     /// What an arrow hit.

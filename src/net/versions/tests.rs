@@ -2100,7 +2100,6 @@ fn join(server: &mut Server, peer: &mut Peer, name: &str) -> Result<Entity> {
         // The inventory is still empty; this is what holds the cursor.
         "slot -1/-1 empty",
         "attack speed ",
-        "say Welcome to Rustbed",
         "listed Observer",
         "meta ",
         "chunk",
@@ -2112,6 +2111,7 @@ fn join(server: &mut Server, peer: &mut Peer, name: &str) -> Result<Entity> {
         );
     }
     ensure!(count("login ") == 1, "joined twice");
+    ensure!(count("say ") == 0, "talked to on joining: {said:?}");
     let spawns = |kind: &str| {
         said.iter()
             .filter(|line| line.starts_with("spawn ") && line.contains(kind))

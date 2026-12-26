@@ -59,6 +59,16 @@ fn players_hear_what_happens_but_nothing_twice() {
     let sounds = ["entity.villager.no", "block.note_block.pling"];
     assert_eq!(heard(&mut client), sounds);
 
+    // From the menu it sounds the same: not of a click as well.
+    visit(&mut app, first, &mut client, false);
+    give(&mut app, first, 9, ItemKind::IronIngot, 4);
+    heard(&mut client);
+    let wool = crate::game::shop::ITEM_SLOTS[0] as i16;
+    client.send(&click(&app, first, wool, 0, ClickMode::Click));
+    tick(&mut app, 2);
+    assert_eq!(heard(&mut client), ["block.note_block.pling"]);
+    app.world_mut().entity_mut(first).remove::<OpenInventory>();
+
     let drop = PlayerActionC2s {
         action: PlayerAction::DropAllItems,
         position: BlockPos::new(0, 0, 0),

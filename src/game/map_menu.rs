@@ -202,7 +202,6 @@ fn use_items(
             Some(LEAVE) => {
                 let tick = server.current_tick();
                 player::return_to_lobby(&mut commands, player, &mut entry, layers.lobby, tick);
-                replies.send(Reply::to_player(player, "Returned to the Bed Wars lobby."));
             }
             Some(VOTE) => {
                 let game = entry.player.match_id.and_then(|id| matches.get(id).ok());

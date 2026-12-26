@@ -93,5 +93,28 @@ fn a_last_death_is_called_a_final_kill() {
         lines.iter().any(|l| l.contains("▬")),
         "a summary: {lines:?}"
     );
-    assert!(heard_line(&mut client, "Your bed is gone"));
+    assert!(heard_line(&mut client, "FINAL KILL!"));
+}
+
+#[test]
+fn a_queue_says_who_joined_and_when_it_starts_and_no_more() {
+    let mut app = setup(true);
+    let (_, mut first) = connect(&mut app, "First");
+    let (_, mut second) = connect(&mut app, "Second");
+    tick(&mut app, 3);
+    assert!(!heard_line(&mut second, "Welcome"));
+    hush([&mut first]);
+
+    queue(&mut first, Mode::Solo);
+    tick(&mut app, 2);
+    assert_eq!(said(&mut first), ["§7First §ehas joined (§b1§e/§b8§e)!"]);
+    queue(&mut second, Mode::Solo);
+    tick(&mut app, START_DELAY + 5);
+    let seconds = START_DELAY / 20;
+    let told = [
+        "§7Second §ehas joined (§b2§e/§b8§e)!".to_owned(),
+        format!("§eThe game starts in §c{seconds} §eseconds!"),
+    ];
+    assert_eq!(said(&mut first), told);
+    assert_eq!(said(&mut second), told);
 }

@@ -192,15 +192,16 @@ Right-click the chests at a base.
 - **Titles** for the countdown, the start, your death and the seconds to
   respawn, a lost bed, an eliminated team, final kills, traps, beds gone, sudden
   death and the result.
-- **Above the hotbar.** Resources picked up, blocks left while building, the
-  health of whoever your arrow hit, and, with a compass in hand, how far the
-  nearest enemy is.
+- **Above the hotbar.** Resources picked up, the health of whoever your arrow
+  hit, and, with a compass in hand, how far the nearest enemy is.
 - **Floating text** over generators (tier and countdown, with a turning block),
   beds, keepers and lobby guides (with the players of each mode), and three lobby
   boards: most wins, most final kills and highest level, next to your own numbers.
 - **Guides and keepers** look like players with default skins, look at you when
   you are near and swing when clicked. A skin of their own would need Mojang's
   signature.
+- **Players** wear the skin of their account. On a server without account checks
+  the skin of the name is looked up; see `skins` in [hosting](hosting.md).
 
 ## Chat
 
@@ -211,6 +212,8 @@ Right-click the chests at a base.
 - Sending more than three messages at once, or the same line again within five
   seconds, is refused. Messages are cut at 100 characters and color codes are
   removed.
+- Waiting for a match, chat says who joined or left, and in how many seconds the
+  game starts. There is no welcome, no tips and no other help in chat.
 - Deaths, destroyed beds, eliminated teams and generator upgrades are announced.
   A match ends with its three best killers.
 
@@ -220,7 +223,8 @@ The server plays the sounds that a client does not make by itself:
 
 - Blocks that other players place and break, and hits on other players.
 - Bows, thrown items, fireballs and lit TNT, and chests that open and close.
-- Picking up an item, buying, a refused purchase and menu clicks.
+- Picking up an item, buying, a refused purchase and clicks in menus. A purchase
+  is one note, without the click.
 - The countdown, the start, a respawn, kills and final kills, your death, an
   arrow hit, a destroyed bed (worse for its owners), traps, a new level, the
   return to the lobby, a heartbeat at three hearts or less, and the result, with
@@ -228,7 +232,8 @@ The server plays the sounds that a client does not make by itself:
 
 Your own blocks and footsteps come from your client. 1.8 is an exception: it
 leaves the sounds of placing a block and picking up an item to the server, so
-the 1.8 adapter adds them. Footsteps of other players are not sent.
+the 1.8 adapter adds them. 26.4 plays them only with the list of block sounds
+that the server sends on joining. Footsteps of other players are not sent.
 
 ## Timeline and dragons
 

@@ -443,14 +443,10 @@ pub(super) fn leave_command(
             };
             let kept = departures.leave(&leaver, tick);
             return_to_lobby(&mut commands, entity, &mut entry, layers.lobby, tick);
-            let text = match kept {
-                Some(ticks) => format!(
-                    "You left your match. Use /rejoin within {} seconds to go back.",
-                    ticks / 20
-                ),
-                None => "Returned to the Bed Wars lobby.".into(),
-            };
-            replies.send(Reply::to_player(entity, text));
+            if let Some(ticks) = kept {
+                let text = format!("§e/rejoin §7within §c{} §7seconds to go back.", ticks / 20);
+                replies.send(Reply::to_player(entity, text));
+            }
         }
     }
 }
