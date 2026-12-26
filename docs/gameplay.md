@@ -149,7 +149,8 @@ Right-click the chests at a base.
   contents are lost when you are eliminated or give up your place, and wait for
   you while you can still rejoin.
 - Punch a chest to put in all your iron, gold, diamonds and emeralds at once,
-  whatever you hold. What has no room stays with you.
+  whatever you hold. What has no room stays with you. The chest sounds as if it
+  closed when something was stored.
 
 ## Utility items
 

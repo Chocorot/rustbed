@@ -587,3 +587,23 @@ fn one_punch_stores_every_resource_whatever_is_in_the_hand() {
     ];
     assert_eq!(stored, wanted);
 }
+
+#[test]
+fn a_punch_that_stores_sounds_like_the_chest_closing() {
+    let mut app = setup(true);
+    let [(first, mut one, base), _, _] = team_of_two(&mut app);
+    for (chest, sound) in [
+        (base.team_chest, "block.chest.close"),
+        (base.ender_chest, "block.ender_chest.close"),
+    ] {
+        give(&mut app, first, 9, ItemKind::IronIngot, 5);
+        for wanted in [vec![sound], vec![]] {
+            tick(&mut app, 5);
+            one.clear_received();
+            reach_for(&mut app, first, &mut one, chest, true);
+            let mut sounds = heard(&mut one);
+            sounds.retain(|name| name.contains("chest"));
+            assert_eq!(sounds, wanted);
+        }
+    }
+}

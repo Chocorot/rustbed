@@ -180,6 +180,7 @@ fn use_chests(
     mut chests: Query<(Entity, &mut Chest, &MatchScoped)>,
     mut replies: EventWriter<Reply>,
     mut signals: EventWriter<ChestOpened>,
+    mut closed: EventWriter<ChestClosed>,
 ) {
     let clicks = opened.read().filter(|event| event.hand == Hand::Main);
     let clicks = clicks.map(|event| (event.client, event.position, false));
@@ -262,6 +263,8 @@ fn use_chests(
             }
         };
         if punch {
+            let id = seat.id;
+            closed.send(ChestClosed { id, pos, ender });
             continue;
         }
         let title = if ender { "Ender Chest" } else { "Team Chest" };

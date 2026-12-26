@@ -41,6 +41,8 @@ pub const TELEPORT: (Sound, f32) = (Sound::EntityEndermanTeleport, 1.0);
 pub const LEVEL_UP: (Sound, f32) = (Sound::EntityPlayerLevelup, 1.2);
 pub const CHEST: (Sound, f32) = (Sound::BlockChestOpen, 1.0);
 pub const CHEST_CLOSED: (Sound, f32) = (Sound::BlockChestClose, 1.0);
+pub const ENDER_CHEST: (Sound, f32) = (Sound::BlockEnderChestOpen, 1.0);
+pub const ENDER_CHEST_CLOSED: (Sound, f32) = (Sound::BlockEnderChestClose, 1.0);
 pub const CLICK: (Sound, f32) = (Sound::UiButtonClick, 1.0);
 pub const HEARTBEAT: (Sound, f32) = (Sound::BlockNoteBlockBasedrum, 0.6);
 pub const ARROW_HIT: (Sound, f32) = (Sound::EntityArrowHitPlayer, 1.0);
@@ -54,7 +56,7 @@ pub const THROWN: (Sound, f32) = (Sound::EntitySnowballThrow, 0.4);
 
 /// All of the above, for the check against old releases.
 #[cfg(test)]
-pub const ALL: [(Sound, f32); 27] = [
+pub const ALL: [(Sound, f32); 29] = [
     START,
     COUNTDOWN,
     RESPAWN,
@@ -76,6 +78,8 @@ pub const ALL: [(Sound, f32); 27] = [
     ARROW_HIT,
     FIREWORK,
     CHEST_CLOSED,
+    ENDER_CHEST,
+    ENDER_CHEST_CLOSED,
     SHOT,
     FIREBALL,
     FUSE,
@@ -393,10 +397,18 @@ fn world(
     mut launched: EventReader<ProjectileLaunched>,
     mut listeners: Listeners,
 ) {
-    let opened = opened.read().map(|e| (e.id, arena::center(e.pos), CHEST));
-    let closed = closed
-        .read()
-        .map(|e| (e.id, arena::center(e.pos), CHEST_CLOSED));
+    let opened = opened.read().map(|e| {
+        let sound = if e.ender { ENDER_CHEST } else { CHEST };
+        (e.id, arena::center(e.pos), sound)
+    });
+    let closed = closed.read().map(|e| {
+        let sound = if e.ender {
+            ENDER_CHEST_CLOSED
+        } else {
+            CHEST_CLOSED
+        };
+        (e.id, arena::center(e.pos), sound)
+    });
     let launched = launched.read().map(|event| {
         let sound = match event.item {
             ItemKind::Arrow => SHOT,
