@@ -218,6 +218,9 @@ Right-click the chests at a base.
 | `/lobby` | `/l`, `/hub`, `/leave` | Leaves the queue or the match |
 | `/rejoin` | `/rj` | Goes back to the match you left |
 | `/party <player>` | `/p` | Invites a player to your party. See [parties](#parties) |
+| `/friend <player>` | `/f` | Asks a player to be your friend. See [friends](#friends-and-messages) |
+| `/msg <player> <message>` | `/w`, `/tell` | Writes to one player, wherever they are |
+| `/reply <message>` | `/r` | Answers the last one you wrote with |
 | `/shout <message>` | `/ac` | Talks to everyone in a team match |
 | `/stats [player]` | | Shows the numbers of a player |
 | `/title [name]` | | Lists your titles, or wears one. `none` takes it off |
@@ -254,6 +257,19 @@ A party queues together and plays in one team as far as it fits.
   fight each other. A match starts only when there are at least two teams.
 - The place of a member who disconnects is kept for 5 minutes. A party ends when
   one player is left in it, and when the server stops.
+
+## Friends and messages
+
+- `/f <player>` asks someone who is online. They have 5 minutes to click
+  **[ACCEPT]** or **[DENY]**, or to type `/f accept [player]` or
+  `/f deny [player]`. Asking back accepts too. Who denies is not asked again
+  until the 5 minutes are over, and the other one is not told.
+- `/f list` or `/fl` shows who is online and what they play. `/f remove <player>`
+  ends a friendship. A player has at most 200 friends.
+- Friends are told when you join or leave the server, unless they are in the same
+  place, where a line says so anyway.
+- Friends are kept when the server restarts. Requests and parties are not.
+- Party and private messages are not written to the server's log.
 
 ## Chat
 

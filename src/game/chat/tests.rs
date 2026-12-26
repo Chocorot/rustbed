@@ -118,3 +118,39 @@ fn a_queue_says_who_joined_and_when_it_starts_and_no_more() {
     assert_eq!(said(&mut first), told);
     assert_eq!(said(&mut second), told);
 }
+
+#[test]
+fn a_private_message_reaches_one_player_who_can_answer() {
+    let mut app = setup(true);
+    let [(_, mut a), (second, mut b), (_, mut c)] =
+        ["First", "Second", "Third"].map(|name| connect(&mut app, name));
+    tick(&mut app, 2);
+    hush([&mut a, &mut b, &mut c]);
+    command(&mut b, "r too early");
+    tick(&mut app, 1);
+    command(&mut a, "msg second hello you");
+    tick(&mut app, 1);
+    let lines = said(&mut b);
+    assert!(
+        lines.contains(&"§cNobody has written to you yet.".into()),
+        "{lines:?}"
+    );
+    let from = |line: &String| line.starts_with("§dFrom ") && line.ends_with("§fhello you");
+    assert!(lines.iter().any(from), "{lines:?}");
+    assert!(heard_line(&mut a, "§dTo "));
+    command(&mut b, "r and you");
+    command(&mut c, "w Third me");
+    command(&mut c, "tell Nobody hello");
+    tick(&mut app, 1);
+    assert!(heard_line(&mut a, "and you"));
+    assert_eq!(
+        said(&mut c),
+        ["§cYou cannot write to yourself.", "§cNobody is not online."]
+    );
+    app.world_mut().entity_mut(second).insert(Despawned);
+    tick(&mut app, 2);
+    hush([&mut a]);
+    command(&mut a, "r still there");
+    tick(&mut app, 1);
+    assert!(heard_line(&mut a, "§cThey are not online any more."));
+}

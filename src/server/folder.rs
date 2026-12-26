@@ -58,6 +58,11 @@ impl DataDir {
         self.data().join("matches")
     }
 
+    /// Who is whose friend.
+    pub fn friends(&self) -> PathBuf {
+        self.data().join("friends.json")
+    }
+
     pub fn logs(&self) -> PathBuf {
         self.0.join("logs")
     }

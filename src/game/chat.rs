@@ -35,6 +35,8 @@ struct Guard {
     last: String,
     last_at: i64,
     shout_from: i64,
+    /// The last one they wrote to, or heard from, alone.
+    partner: Option<Entity>,
 }
 
 impl Guard {
@@ -86,6 +88,11 @@ struct Names<'w, 's> {
 }
 
 impl Names<'_, '_> {
+    fn is(&self, player: Entity, name: &str) -> bool {
+        let found = self.people.get(player);
+        found.is_ok_and(|(own, ..)| own.0.eq_ignore_ascii_case(name))
+    }
+
     /// The name in its team's color, or gray.
     fn colored(&self, player: Entity) -> String {
         let Ok((name, state, _)) = self.people.get(player) else {
@@ -134,6 +141,10 @@ enum Channel {
     Near,
     Shout,
     Party,
+    /// To one player, by name.
+    Private,
+    /// To the one they last talked with.
+    Reply,
 }
 
 /// Who a player's message reaches, and how it begins. `shout` asks for
@@ -190,6 +201,8 @@ fn talk(
         let (channel, words) = match (command.name, command.args.split_first()) {
             ("shout", _) => (Channel::Shout, &command.args[..]),
             ("party", Some((word, rest))) if word == "chat" => (Channel::Party, rest),
+            ("msg", _) => (Channel::Private, &command.args[..]),
+            ("reply", _) => (Channel::Reply, &command.args[..]),
             _ => return None,
         };
         Some((command.sender.player()?, words.join(" "), channel))
@@ -199,7 +212,12 @@ fn talk(
         let Ok((_, player)) = players.get(speaker) else {
             continue;
         };
-        let text = format::clean(&message, LENGTH);
+        // A private message begins with a name.
+        let (to, message) = match message.split_once(' ') {
+            Some((name, rest)) if channel == Channel::Private => (name, rest),
+            _ => ("", message.as_str()),
+        };
+        let text = format::clean(message, LENGTH);
         let Ok(mut guard) = guards.get_mut(speaker) else {
             continue;
         };
@@ -232,12 +250,46 @@ fn talk(
             tell(speaker, "§cYou are not in a party.".into());
             continue;
         }
+        let mut partner = None;
+        if matches!(channel, Channel::Private | Channel::Reply) {
+            let named = |(entity, _): &(Entity, &Player)| match channel {
+                Channel::Reply => guard.partner == Some(*entity),
+                _ => names.is(*entity, to),
+            };
+            partner = players.iter().find(named).map(|(entity, _)| entity);
+            let why = match partner {
+                Some(partner) if partner == speaker => "§cYou cannot write to yourself.".into(),
+                Some(_) => String::new(),
+                None if channel == Channel::Private => {
+                    format!("§c{} is not online.", format::clean(to, 16))
+                }
+                None if guard.partner.is_some() => "§cThey are not online any more.".into(),
+                None => "§cNobody has written to you yet.".into(),
+            };
+            if !why.is_empty() {
+                tell(speaker, why);
+                continue;
+            }
+        }
         if let Err(why) = guard.allow(&text, tick) {
             tell(speaker, why.into());
             continue;
         }
         if shout {
             guard.shout_from = tick + SHOUT_TICKS;
+        }
+        if let Some(partner) = partner {
+            // Not for the log either.
+            tell(speaker, format!("§dTo {}§7: §f{text}", names.full(partner)));
+            tell(
+                partner,
+                format!("§dFrom {}§7: §f{text}", names.full(speaker)),
+            );
+            guard.partner = Some(partner);
+            if let Ok(mut guard) = guards.get_mut(partner) {
+                guard.partner = Some(speaker);
+            }
+            continue;
         }
         if let Some(party) = party.filter(|_| channel == Channel::Party) {
             // Not for the log: it is between them.
@@ -577,20 +629,25 @@ fn shopping(
 
 pub(super) fn plugin(app: &mut App) {
     let shout = CommandSpec::new("shout", Permission::Player, Args::Text("message"));
-    app.add_command(shout.aliases(&[("ac", "")])).add_systems(
-        Update,
-        (
-            add_guard,
-            talk,
-            replies,
-            queue,
-            match_events,
-            shopping,
-            comings,
-        )
-            .chain()
-            .in_set(super::LookSet::Show),
-    );
+    let msg = CommandSpec::new("msg", Permission::Player, Args::PlayerText("message", true));
+    let reply = CommandSpec::new("reply", Permission::Player, Args::Text("message"));
+    app.add_command(shout.aliases(&[("ac", "")]))
+        .add_command(msg.aliases(&[("w", ""), ("tell", "")]))
+        .add_command(reply.aliases(&[("r", "")]))
+        .add_systems(
+            Update,
+            (
+                add_guard,
+                talk,
+                replies,
+                queue,
+                match_events,
+                shopping,
+                comings,
+            )
+                .chain()
+                .in_set(super::LookSet::Show),
+        );
 }
 
 #[cfg(test)]

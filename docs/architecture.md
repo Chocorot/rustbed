@@ -48,6 +48,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `tab`, `teams` | Tab list; name colors, health under names |
 | `chat`, `sounds` | Chat, routing and announcements; sounds, particles, fireworks |
 | `party` | Parties: ranks, invites, and who shares a team (`Parties::teams`) |
+| `friends` | Friends and their requests, in `data/friends.json` |
 | `npc` | Lobby guides and shop keepers |
 | `map_menu` | Map chooser, map vote, leave item |
 | `hologram`, `leaderboard` | Floating text; the lobby boards |

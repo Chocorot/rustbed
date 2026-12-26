@@ -17,6 +17,7 @@ pub mod effects;
 pub mod events;
 pub mod explosions;
 pub mod format;
+pub mod friends;
 pub mod generators;
 pub mod hologram;
 pub mod items;
@@ -150,6 +151,7 @@ impl Plugin for GamePlugin {
             ))
             .add_plugins((
                 party::plugin,
+                friends::plugin,
                 traps::plugin,
                 utility::plugin,
                 tower::plugin,

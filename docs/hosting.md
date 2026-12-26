@@ -59,6 +59,7 @@ from a source you trust.
 | `maps/` | The included maps and your own. See [Maps](maps.md) |
 | `data/players/` | Player profiles |
 | `data/matches/` | Records of matches |
+| `data/friends.json` | Friends |
 | `data/bans.json` | Bans |
 | `data/ops.json` | Admins added with `op` |
 | `logs/` | `latest.log` and up to 10 older ones, dated in UTC |
@@ -120,10 +121,11 @@ Everything stays on this computer; the server sends none of it anywhere.
 
 | File | Holds |
 | --- | --- |
-| `data/players/<uuid>.json` | One player: last name, games, wins, losses, streaks, kills, deaths, final kills and deaths, beds, assists, damage, resources, time played, the same per mode, experience, title, daily challenges, quick buy slots |
+| `data/players/<uuid>.json` | One player: last name, games, wins, losses, streaks, kills, deaths, final kills and deaths, beds, assists, damage, resources, time played, the same per mode, experience, title, daily challenges, quick buy slots, favorite maps, matches per map |
 | `data/matches/<year>-<month>.jsonl` | One line per finished match: time, map, mode, length, players (ID, name, team, kills, final kills, deaths, beds), winner, how it ended, purchases by item, beds and eliminations, most players online, average tick time |
+| `data/friends.json` | Names and IDs of players who have friends, and who those are |
 | `data/bans.json`, `data/ops.json` | Names of banned players and of admins |
-| `logs/` | Who joined and left, commands and chat |
+| `logs/` | Who joined and left, commands and chat, without party and private messages |
 
 - Profiles are saved when a match ends, when a player leaves and at `stop`. A
   match cut off by `stop` counts for nobody.
@@ -132,9 +134,10 @@ Everything stays on this computer; the server sends none of it anywhere.
 - `report [days]` sums up the matches of the last days (30 if not given):
   number, average length, popular maps, modes and items, most players, win rate
   by team color.
-- `forget <player>` (the player must be offline) deletes their profile and
-  replaces their name and ID in the match files. Ban and admin lists and logs are
-  not changed: edit or delete those yourself. Backups keep their copies.
+- `forget <player>` (the player must be offline) deletes their profile,
+  takes them out of every friend list and replaces their name and ID in the match
+  files. Ban and admin lists and logs are not changed: edit or delete those
+  yourself. Backups keep their copies.
 
 ## Port forwarding and firewall
 
