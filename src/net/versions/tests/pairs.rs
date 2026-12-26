@@ -199,6 +199,10 @@ impl Old {
                     None => Vec::new(),
                 }
             }
+            0x32 => {
+                let (window, action) = (body.u8()?, body.i16()?);
+                vec![format!("transaction {window} {action} {}", body.bool()?)]
+            }
             0x18 => {
                 let id = body.var()?;
                 let [x, y, z] = fixed(body)?;
@@ -668,7 +672,30 @@ impl Peep {
                 arrived.push((about, packet.body.to_vec(), line));
             }
         }
+        // One update is one tick of the client.
+        let mut left = Vec::new();
         for (about, data, line) in arrived {
+            if self.protocol < V1_14 {
+                if line.starts_with("destroy ") {
+                    left.extend(numbers::<i32>(&line));
+                } else if let Some(rest) = line.strip_prefix("spawn ") {
+                    let id = numbers::<i32>(rest)[0];
+                    ensure!(!left.contains(&id), "{id} is shown again within a tick");
+                } else if line.starts_with("transaction ") && line.ends_with("false") {
+                    let number = numbers::<i16>(&line)[1];
+                    let answer = |out: &mut Vec<u8>| {
+                        0i8.encode(&mut *out)?;
+                        number.encode(&mut *out)?;
+                        true.encode(out)
+                    };
+                    if let Some(old) = &mut self.old {
+                        old.send(0x0f, answer)?;
+                    } else if let Some(peer) = &mut self.new {
+                        let (_, id, ..) = peer.table.ticks().context("no such packet")?;
+                        peer.send(id, answer)?;
+                    }
+                }
+            }
             let mut body = Body(&data);
             match about {
                 About::Tab => self.entries(&mut body)?,

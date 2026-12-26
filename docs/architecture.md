@@ -171,6 +171,10 @@ Two things learned the hard way:
 - `motion::Trail::velocity` estimates a player's speed; clients do not tell it.
 - Valence can send an entity's move before the entity itself when both happen in
   one tick, as at a respawn. `net/order.rs` puts them in order for every release.
+- A client before 1.14 loses a player who is shown again in the tick in which the
+  chunk they stood in went away: two players who change worlds together would not
+  see each other. `net/again.rs` holds the player back until the client has done a
+  tick, which it proves by answering a question and then moving.
 - With a window open, Valence does not send the armor slots. `items::maintain`
   sends the player's own window whole instead.
 - Push a player only through `Hurt::knockback` or an explosion.

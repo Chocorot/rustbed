@@ -30,6 +30,7 @@ use valence::protocol::{
 };
 use valence::{CompressionThreshold, PROTOCOL_VERSION};
 
+mod again;
 mod auth;
 mod clicks;
 mod legacy;
@@ -518,15 +519,21 @@ async fn connect(
     let mut internal = PacketDecoder::new();
     internal.set_compression(server.compression);
     let mut order = order::Order::default();
+    let mut again = again::Again::new(version);
     loop {
         tokio::select! {
             received = read_packet(&mut reader, &mut decoder) => {
-                for packet in session.serverbound(received?, &mut encoder)? {
+                let received = received?;
+                let ready = again.heard(&received);
+                for packet in session.serverbound(received, &mut encoder)? {
                     // A closed queue means that the game let this player go.
                     // Its last packets, such as the reason, must still go out.
                     if let Err(TrySendError::Full(_)) = to_game.try_send(packet) {
                         bail!("incoming packet queue is full");
                     }
+                }
+                for sent in ready {
+                    session.clientbound(sent, &mut encoder)?;
                 }
                 session.flush(&mut encoder)?;
                 let reply = encoder.take();
@@ -534,7 +541,8 @@ async fn connect(
             }
             batch = from_game.recv() => {
                 let Some(batch) = batch else { break };
-                for sent in order.arrange(batch, &mut internal)? {
+                let batch = order.arrange(batch, &mut internal)?;
+                for sent in again.hold(batch, Instant::now(), &mut encoder)? {
                     session.clientbound(sent, &mut encoder)?;
                 }
                 session.flush(&mut encoder)?;

@@ -26,12 +26,12 @@ pub(super) struct Order {
 }
 
 /// What a packet does with one entity.
-enum About {
+pub(super) enum About {
     Shows(i32),
     Changes(i32),
 }
 
-fn about(frame: &PacketFrame) -> Result<Option<About>> {
+pub(super) fn about(frame: &PacketFrame) -> Result<Option<About>> {
     let mut body = &frame.body[..];
     Ok(match frame.id {
         PlayerSpawnS2c::ID | EntitySpawnS2c::ID | ExperienceOrbSpawnS2c::ID => {

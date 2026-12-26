@@ -220,6 +220,19 @@ impl Table {
             .filter(|packet| !packet.configuration())
     }
 
+    /// How to learn that a client before 1.14 has done a tick: the packet that
+    /// refuses a click, the client's answer to it, and its moves: on the ground,
+    /// position, look, and the last two together.
+    pub fn ticks(&self) -> Option<(i32, i32, [i32; 3], i32)> {
+        let id = |packet: In| self.serverbound[packet as usize];
+        let question = self.clientbound(Out::Transaction).ok()?;
+        // The answer comes two places before a click in all of these releases.
+        (self.protocol < V1_14).then(|| {
+            let moves = [In::Ground, In::Position, In::Look].map(id);
+            (question, id(In::Click) - 2, moves, id(In::PositionLook))
+        })
+    }
+
     pub fn configuration(&self, id: i32) -> Option<In> {
         IN.iter().copied().find(|packet| {
             id >= 0 && packet.configuration() && self.serverbound[*packet as usize] == id
