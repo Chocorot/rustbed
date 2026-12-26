@@ -284,8 +284,13 @@ them; do not add constants for anything a host may want to change. When you add
 a field, add it to the commented file in `config.rs` (a test compares them) and,
 if some values would break the game, a range in `server/config_file.rs`.
 
-`Store`, `Texts`, `Sounds` and `Rewards` hold the other files. `server::run` inserts all from the files before `GamePlugin`. `reload` replaces
-them and sends `Reloaded`: whatever you build once from them must be rebuilt on
+`Store`, `Texts`, `Sounds` and `Rewards` hold the other files. The modes are not a
+resource: `arena::Mode` is a small value that points to one, and `Mode::all()` has
+those of `modes.toml` from the start to the end of the program. `Mode::Solo` and the
+others are the included ones, for tests. Compare with `==`, not in a `match`.
+
+`server::run` inserts all from the files before `GamePlugin`. `reload` replaces
+them, but not the modes, and sends `Reloaded`: whatever you build once from them must be rebuilt on
 that event. The address needs a restart.
 
 `development` in `GamePlugin` makes two players enough, whatever

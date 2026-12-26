@@ -8,11 +8,12 @@ use serde::de::DeserializeOwned;
 use toml_edit::{ImDocument, Item};
 
 use super::folder::{
-    DataDir, GAMEPLAY_NAME, REWARDS_NAME, SETTINGS_NAME, SHOP_NAME, SOUNDS_NAME, TEXTS_NAME,
+    DataDir, GAMEPLAY_NAME, MODES_NAME, REWARDS_NAME, SETTINGS_NAME, SHOP_NAME, SOUNDS_NAME,
+    TEXTS_NAME,
 };
-use crate::arena::Mode;
 use crate::config::{
-    Gameplay, Mistakes, Rewards, RewardsFile, Settings, Shop, ShopFile, Sounds, Texts,
+    build_modes, Gameplay, Mistakes, ModeSpec, ModesFile, Rewards, RewardsFile, Settings, Shop,
+    ShopFile, Sounds, Texts,
 };
 
 const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
@@ -20,6 +21,7 @@ const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
 #[derive(Debug)]
 pub struct Config {
     pub settings: Settings,
+    pub modes: Vec<ModeSpec>,
     pub gameplay: Gameplay,
     pub shop: Shop,
     pub texts: Texts,
@@ -62,8 +64,14 @@ impl Reading {
 /// All files, or every mistake that keeps them from being used.
 pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
     let mut reading = Reading::default();
+    let modes = reading.file(dir, MODES_NAME, |file, raw: ModesFile| {
+        let mut errors = Vec::new();
+        let modes = build_modes(raw, &mut errors);
+        file.errors(errors);
+        modes
+    });
     let settings = reading.file(dir, SETTINGS_NAME, |file, settings: Settings| {
-        check_settings(file, &settings);
+        check_settings(file, &settings, modes.as_deref());
         settings
     });
     let gameplay = reading.file(dir, GAMEPLAY_NAME, |file, gameplay: Gameplay| {
@@ -101,6 +109,7 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
     let config = || {
         Some(Config {
             settings: settings?,
+            modes: modes?,
             gameplay: gameplay?,
             shop: shop?,
             texts: texts?,
@@ -201,7 +210,7 @@ fn line(text: &str, offset: usize) -> usize {
     1 + before.iter().filter(|&&byte| byte == b'\n').count()
 }
 
-fn check_settings(file: &mut File, settings: &Settings) {
+fn check_settings(file: &mut File, settings: &Settings, modes: Option<&[ModeSpec]>) {
     if settings.address.parse::<std::net::SocketAddr>().is_err() {
         file.error(
             "address",
@@ -215,10 +224,22 @@ fn check_settings(file: &mut File, settings: &Settings) {
         0.0,
         3600.0,
     );
+    // With a mistake in the modes, nobody knows which there are.
+    let Some(modes) = modes else {
+        return;
+    };
     for (mode, &players) in &settings.minimum_players {
         let key = format!("minimum_players.{mode}");
-        match Mode::ALL.iter().find(|known| known.command() == mode) {
-            Some(known) => file.range(&key, players as f64, 2.0, known.capacity() as f64),
+        match modes
+            .iter()
+            .find(|known| known.all_words().any(|w| w == mode))
+        {
+            Some(known) => file.range(
+                &key,
+                players as f64,
+                2.0,
+                (known.teams * known.players) as f64,
+            ),
             None => file.warn(&key, "is no mode, so it does nothing. Check the spelling."),
         }
     }

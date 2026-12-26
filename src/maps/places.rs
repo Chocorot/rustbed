@@ -154,11 +154,13 @@ fn text(source: &str) -> Template {
 impl NpcPlace {
     /// A guide to a mode, as the signs of a lobby make it.
     pub fn guide(mode: Mode, at: DVec3, yaw: f32) -> Self {
+        let mut modes = Mode::all().iter();
+        let index = modes.position(|one| *one == mode).unwrap_or(0);
         Self {
             id: mode.short().into(),
             spot: Spot { at, yaw },
             // Sunny, Noor and others on new releases; Steve or Alex on old ones.
-            skin: Skin::Default(10 + 2 * mode.index() as u32 % 8),
+            skin: Skin::Default(10 + 2 * index as u32 % 8),
             lines: vec![
                 text("&e&lCLICK TO PLAY"),
                 text(&format!("&bBed Wars {}", mode.name())),
@@ -316,7 +318,7 @@ pub fn parse_skin(word: &str, texture: Option<Property>) -> Result<Skin, String>
 
 fn mode(word: &str) -> Result<Mode, String> {
     Mode::find(word).ok_or_else(|| {
-        let modes: Vec<_> = Mode::ALL.iter().map(|mode| mode.short()).collect();
+        let modes: Vec<_> = Mode::all().iter().map(|mode| mode.short()).collect();
         format!("{word:?} is no mode: write {}", modes.join(", "))
     })
 }

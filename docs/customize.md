@@ -285,3 +285,36 @@ xp = 200
   out again from it.
 - Keep an `id` when you change a name. A title that is gone is no longer shown, and is
   back if you bring it back.
+
+## modes.toml
+
+The game modes. This file needs a restart, not only a `reload`.
+
+```toml
+[[mode]]
+id = "1v1"
+name = "1v1"
+teams = 2
+players = 1
+```
+
+| Line | Means |
+| --- | --- |
+| `id` | What players type, as in `/play 1v1`. Statistics are kept by it, so keep it once the mode was played |
+| `name` | What players see. Plain letters |
+| `words` | More words for it, such as `["duel"]` |
+| `teams` | 2 to 8. The mode is played on maps with as many bases |
+| `players` | In each team, 1 to 16 |
+| `prices` | `"price"` or `"team_price"`: which line of `shop.toml` counts. Left out: `team_price` from three players on |
+
+- `1v1` and `2v2` are in the file behind a `#`. They can use the four included maps
+  with two bases at once.
+- Give a new mode a guide in the lobby: `/npc create duel`, then
+  `/npc click duel play 1v1`.
+- Up to 9 modes. Take out those that you do not want: their guides must go too, with
+  `/npc remove`.
+- A map with a list of `modes` in its `map.toml` is only for those. The lists that
+  Rustbed itself wrote there before keep nothing out.
+- Team generators have the faster speeds from three players a team on, whatever
+  `prices` says.
+- A mode waits for a full match unless `minimum_players` in `config.toml` has its `id`.

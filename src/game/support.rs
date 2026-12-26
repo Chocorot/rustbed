@@ -67,7 +67,7 @@ pub fn command(client: &mut MockClientHelper, command: &str) {
 }
 
 pub fn queue(client: &mut MockClientHelper, mode: Mode) {
-    command(client, &format!("play {}", mode.command()));
+    command(client, &format!("play {}", mode.short()));
 }
 
 /// The oldest match of a mode that is not being removed.

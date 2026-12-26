@@ -8,12 +8,14 @@ use valence::prelude::{bevy_ecs, Resource};
 
 use super::save;
 use crate::config::{
-    carry_over, GAMEPLAY_FILE, REWARDS_FILE, SETTINGS_FILE, SHOP_FILE, SOUNDS_FILE, TEXTS_FILE,
+    carry_over, GAMEPLAY_FILE, MODES_FILE, REWARDS_FILE, SETTINGS_FILE, SHOP_FILE, SOUNDS_FILE,
+    TEXTS_FILE,
 };
 
 pub const SETTINGS_NAME: &str = "config.toml";
 pub const GAMEPLAY_NAME: &str = "gameplay.toml";
 pub const SHOP_NAME: &str = "shop.toml";
+pub const MODES_NAME: &str = "modes.toml";
 pub const TEXTS_NAME: &str = "texts.toml";
 pub const SOUNDS_NAME: &str = "sounds.toml";
 pub const REWARDS_NAME: &str = "rewards.toml";
@@ -94,6 +96,7 @@ impl DataDir {
         for (name, text) in [
             (SETTINGS_NAME, SETTINGS_FILE),
             (GAMEPLAY_NAME, GAMEPLAY_FILE),
+            (MODES_NAME, MODES_FILE),
             (TEXTS_NAME, TEXTS_FILE),
             (SOUNDS_NAME, SOUNDS_FILE),
             (REWARDS_NAME, REWARDS_FILE),

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender as Channel};
 use std::sync::Mutex;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use valence::inventory::{ClickSlotEvent, InventoryKind, OpenInventory};
 use valence::nbt::{compound, List};
 use valence::prelude::*;
@@ -21,7 +21,8 @@ use super::player::Player;
 use super::records::{MatchLog, Tally};
 use super::signals::*;
 use super::GameSet;
-use crate::config::{Challenge, Count, Rewards, Say, Texts, Title, Values};
+use crate::arena::Mode;
+use crate::config::{Challenge, Count, Rewards, Say, Texts, Title, Values, MOST_MODES};
 use crate::server::save::{load_json, Saver};
 use crate::server::{DataDir, Shutdown};
 
@@ -113,6 +114,17 @@ impl From<SavedDaily> for Daily {
     }
 }
 
+/// Files had the names of the included modes before modes had ids.
+fn by_id<'de, D: Deserializer<'de>>(file: D) -> Result<BTreeMap<String, Counters>, D::Error> {
+    let mut modes = BTreeMap::deserialize(file)?;
+    for mode in [Mode::Solo, Mode::Doubles, Mode::Threes, Mode::Fours] {
+        if let Some(counts) = modes.remove(mode.name()) {
+            modes.entry(mode.short().to_owned()).or_insert(counts);
+        }
+    }
+    Ok(modes)
+}
+
 /// A player's lasting record.
 #[derive(Component, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -121,7 +133,8 @@ pub struct Profile {
     pub name: String,
     #[serde(flatten)]
     pub total: Counters,
-    /// The same counts for each mode, by its name.
+    /// The same counts for each mode, by its id.
+    #[serde(deserialize_with = "by_id")]
     pub modes: BTreeMap<String, Counters>,
     pub xp: u64,
     /// The day of the last first win of a day.
@@ -661,7 +674,7 @@ fn settle(
             // They may be back in the lobby already, with a profile of their own.
             let back = seats.online.iter().find(|(_, u)| u.0 == absentee.uuid);
             let Some((entity, _)) = back else {
-                let mode = game.mode.name();
+                let mode = game.mode.short();
                 if !game.unranked {
                     let profile = &mut absentee.profile;
                     profile.settle(&rewards, mode, tally, result, seconds, day);
@@ -679,7 +692,7 @@ fn settle(
             continue;
         };
         let before = rewards.level(profile.xp).0;
-        let news = profile.settle(&rewards, game.mode.name(), tally, result, seconds, day);
+        let news = profile.settle(&rewards, game.mode.short(), tally, result, seconds, day);
         profile.played(&game.map.name);
         if rewards.level(profile.xp).0 > before {
             levels.send(LevelUp(player));
@@ -771,16 +784,21 @@ fn contents(profile: &Profile, rewards: &Rewards) -> Inventory {
         0,
         menu_item(ItemKind::ExperienceBottle, "§bLevel", &progress),
     );
-    let modes = [
-        ("Solo", ItemKind::WoodenSword),
-        ("Doubles", ItemKind::StoneSword),
-        ("3v3v3v3", ItemKind::IronSword),
-        ("4v4v4v4", ItemKind::GoldenSword),
-        ("4v4", ItemKind::DiamondSword),
+    let icons = [
+        ItemKind::WoodenSword,
+        ItemKind::StoneSword,
+        ItemKind::IronSword,
+        ItemKind::GoldenSword,
+        ItemKind::DiamondSword,
     ];
-    for (slot, (mode, icon)) in (11..).zip(modes) {
-        let counts = profile.modes.get(mode).copied().unwrap_or_default();
-        let name = format!("§a{mode}");
+    // Around the middle of the second row.
+    let modes = Mode::all();
+    let first = 13 - modes.len().min(MOST_MODES) as u16 / 2;
+    let icons = icons.into_iter().cycle();
+    for ((slot, mode), icon) in (first..18).zip(modes).zip(icons) {
+        let counts = profile.modes.get(mode.short());
+        let counts = counts.copied().unwrap_or_default();
+        let name = format!("§a{}", mode.name());
         menu.set_slot(slot, menu_item(icon, &name, &count_lines(&counts)));
     }
     let titles: Vec<_> = rewards

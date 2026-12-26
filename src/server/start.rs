@@ -14,6 +14,7 @@ use super::console::Console;
 use super::folder::SETTINGS_NAME;
 use super::gate::Closing;
 use super::{config_file, logging, restart, window, DataDir, Gate, Saver};
+use crate::arena::Mode;
 use crate::config::Say;
 use crate::{game, maps, net};
 
@@ -80,6 +81,7 @@ fn host(dir: DataDir) -> Result<(Closing, Console), String> {
     for warning in &config.warnings {
         tracing::warn!("{warning}");
     }
+    Mode::install(&config.modes);
     let mut settings = config.settings;
     let address_override = env::var("RUSTBED_ADDR").ok();
     if let Some(address) = &address_override {

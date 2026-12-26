@@ -1,0 +1,67 @@
+# The game modes. A change here needs a restart.
+#
+# A mode can be played on every map with as many bases as it has teams, unless
+# the map's map.toml lists other modes. Guides in the lobby are placed with
+# /npc, such as: /npc create duel, then /npc click duel play 1v1
+#
+# id       What players type, as in /play solo. Statistics are kept by it, so do
+#          not change the id of a mode that was played.
+# name     What players see.
+# words    More words for it, if any.
+# teams    2 to 8.
+# players  In each team, 1 to 16.
+# prices   Which line of shop.toml counts: "price" or "team_price". Left out, it
+#          is team_price from three players on.
+
+[[mode]]
+id = "solo"
+name = "Solo"
+words = ["bedwars_eight_one"]
+teams = 8
+players = 1
+prices = "price"
+
+[[mode]]
+id = "doubles"
+name = "Doubles"
+words = ["bedwars_eight_two"]
+teams = 8
+players = 2
+prices = "price"
+
+[[mode]]
+id = "3s"
+name = "3v3v3v3"
+words = ["bedwars_four_three"]
+teams = 4
+players = 3
+prices = "team_price"
+
+[[mode]]
+id = "4s"
+name = "4v4v4v4"
+words = ["bedwars_four_four"]
+teams = 4
+players = 4
+prices = "team_price"
+
+[[mode]]
+id = "4v4"
+name = "4v4"
+words = ["bedwars_two_four"]
+teams = 2
+players = 4
+prices = "team_price"
+
+# Two more for the maps with two bases. Take the # away to use them.
+#[[mode]]
+#id = "1v1"
+#name = "1v1"
+#teams = 2
+#players = 1
+#
+#[[mode]]
+#id = "2v2"
+#name = "2v2"
+#teams = 2
+#players = 2

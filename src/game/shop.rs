@@ -18,7 +18,7 @@ use super::upgrades;
 use super::utility::{self, Tracking};
 use super::{combat, GameSet};
 use crate::arena::{self, TeamColor};
-use crate::config::{Cost, Currency, Goods, Price, Product, Say, Shop, Texts, PAGE};
+use crate::config::{Cost, Currency, Goods, Price, Prices, Product, Say, Shop, Texts, PAGE};
 
 mod free;
 
@@ -261,7 +261,7 @@ fn tabs(row: &[(Tab, String, ItemKind)], tab: Tab) -> Vec<ItemStack> {
 /// Who looks at the shop, as far as it matters for what they see.
 struct Look<'a> {
     shop: &'a Shop,
-    team_size: usize,
+    prices: Prices,
     inventory: &'a Inventory,
     gear: Gear,
     color: TeamColor,
@@ -292,7 +292,7 @@ impl Look<'_> {
                 continue;
             };
             let product = &self.shop.items[product];
-            let price = next_cost(product, &self.gear).map(|cost| cost.at(self.team_size));
+            let price = next_cost(product, &self.gear).map(|cost| cost.at(self.prices));
             let price = price.map(|price| (price, missing(self.inventory, price)));
             let icon = stack(product, &self.gear, self.color);
             let more = [hint.to_owned()];
@@ -687,10 +687,10 @@ fn refresh(
         let Ok(game) = matches.get(seat.id) else {
             continue;
         };
-        let team_size = game.mode.team_size();
+        let prices = game.mode.prices();
         let look = Look {
             shop: &game.shop,
-            team_size,
+            prices,
             inventory,
             gear: gear.copied().unwrap_or_default(),
             color: game.base(seat.team).color,
@@ -703,7 +703,7 @@ fn refresh(
             Page::Tracker => utility::tracker_menu(game, seat.team),
             Page::Upgrades => {
                 let upgrades = &game.teams[seat.team].upgrades;
-                upgrades::menu(upgrades, &game.shop, team_size, inventory)
+                upgrades::menu(upgrades, &game.shop, prices, inventory)
             }
         };
         for (slot, stack) in (0..).zip(slots) {
@@ -773,10 +773,10 @@ fn buy(
             refuse(Refusal::TooFar);
             continue;
         };
-        let size = game.mode.team_size();
+        let prices = game.mode.prices();
         let result = purchase(
             product,
-            |cost| cost.at(size),
+            |cost| cost.at(prices),
             &entry.inventory,
             *gear,
             game.base(seat.team).color,

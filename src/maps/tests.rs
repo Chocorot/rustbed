@@ -75,7 +75,7 @@ fn every_included_map_passes_the_check_without_findings() {
             text(report)
         );
     }
-    for mode in Mode::ALL {
+    for &mode in Mode::all() {
         let fitting = arenas().iter().filter(|m| m.modes.contains(&mode)).count();
         assert!(fitting >= 2, "{mode:?}");
     }
@@ -446,7 +446,7 @@ fn a_folder_is_read_but_the_world_is_left_as_it_is() {
     assert_eq!(loaded, ["fine"]);
     assert_eq!(reports.len(), if cfg!(unix) { 4 } else { 3 });
     let toml = std::fs::read_to_string(folder.0.join("fine/map.toml")).unwrap();
-    assert!(toml.contains("name = \"Fine\"") && toml.contains("bedwars_two_four"));
+    assert!(toml.contains("name = \"Fine\"") && toml.contains("modes = []"));
     for (name, bytes) in fixture("new") {
         assert_eq!(
             std::fs::read(folder.0.join("fine").join(name)).unwrap(),

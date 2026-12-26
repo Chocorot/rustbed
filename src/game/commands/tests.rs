@@ -153,8 +153,8 @@ fn unknown_forbidden_and_wrong_commands_each_say_so_in_red() {
 
 #[test]
 fn every_alias_and_every_word_for_a_mode_works() {
-    for mode in Mode::ALL {
-        for word in [mode.short(), mode.command()] {
+    for &mode in Mode::all() {
+        for word in mode.words() {
             let mut app = setup(true);
             let (entity, mut client) = connect(&mut app, "Player");
             command(&mut client, &format!("Play {}", word.to_uppercase()));

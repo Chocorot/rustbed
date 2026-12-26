@@ -2,8 +2,11 @@
 //! server plays the maps in `maps/`; these remain for tests and as a last
 //! resort.
 
+use std::sync::OnceLock;
+
 use valence::prelude::*;
 
+use crate::config::{ModeSpec, Prices};
 use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region, Zone};
 use crate::maps::places::{BoardPlace, NpcPlace, Places, Shows, Spot, LIFT};
 use crate::maps::Lobby;
@@ -20,91 +23,164 @@ const REACH: i32 = 73;
 /// this is seen from one end to the other; `map check` reports wider ones.
 pub const MAX_VIEW: i8 = 16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Solo,
-    Doubles,
-    Threes,
-    Fours,
-    FourVsFour,
+/// What a mode is, for as long as the server runs.
+struct ModeInfo {
+    id: &'static str,
+    name: &'static str,
+    words: &'static [&'static str],
+    teams: usize,
+    players: usize,
+    prices: Prices,
+}
+
+/// A mode. The names below are the included ones, for tests and for the maps that
+/// are built in; a server plays those of `Mode::all`.
+#[derive(Clone, Copy)]
+pub struct Mode(&'static ModeInfo);
+
+impl PartialEq for Mode {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.id == other.0.id
+    }
+}
+
+impl Eq for Mode {}
+
+impl std::fmt::Debug for Mode {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.0.id)
+    }
+}
+
+/// The modes of `modes.toml`, once it was read.
+static MODES: OnceLock<Vec<Mode>> = OnceLock::new();
+
+static INCLUDED: [Mode; 5] = [
+    Mode::Solo,
+    Mode::Doubles,
+    Mode::Threes,
+    Mode::Fours,
+    Mode::FourVsFour,
+];
+
+#[allow(non_upper_case_globals)] // They read as the names that they are.
+impl Mode {
+    pub const Solo: Self = Self(&ModeInfo {
+        id: "solo",
+        name: "Solo",
+        words: &["bedwars_eight_one"],
+        teams: 8,
+        players: 1,
+        prices: Prices::Price,
+    });
+    pub const Doubles: Self = Self(&ModeInfo {
+        id: "doubles",
+        name: "Doubles",
+        words: &["bedwars_eight_two"],
+        teams: 8,
+        players: 2,
+        prices: Prices::Price,
+    });
+    pub const Threes: Self = Self(&ModeInfo {
+        id: "3s",
+        name: "3v3v3v3",
+        words: &["bedwars_four_three"],
+        teams: 4,
+        players: 3,
+        prices: Prices::TeamPrice,
+    });
+    pub const Fours: Self = Self(&ModeInfo {
+        id: "4s",
+        name: "4v4v4v4",
+        words: &["bedwars_four_four"],
+        teams: 4,
+        players: 4,
+        prices: Prices::TeamPrice,
+    });
+    pub const FourVsFour: Self = Self(&ModeInfo {
+        id: "4v4",
+        name: "4v4",
+        words: &["bedwars_two_four"],
+        teams: 2,
+        players: 4,
+        prices: Prices::TeamPrice,
+    });
 }
 
 impl Mode {
-    pub const ALL: [Self; 5] = [
-        Self::Solo,
-        Self::Doubles,
-        Self::Threes,
-        Self::Fours,
-        Self::FourVsFour,
-    ];
-
-    pub fn index(self) -> usize {
-        self as usize
+    /// The modes that this server has.
+    pub fn all() -> &'static [Self] {
+        MODES.get().map_or(&INCLUDED, Vec::as_slice)
     }
 
+    /// Sets the modes, before anything asks for them. They stay until the end of
+    /// the program, as matches, maps and commands are made for them.
+    pub fn install(modes: &[ModeSpec]) {
+        let _ = MODES.set(modes.iter().map(Self::of).collect());
+    }
+
+    /// Makes a mode, which is kept for good.
+    pub fn of(spec: &ModeSpec) -> Self {
+        let text = |text: &String| -> &'static str { text.clone().leak() };
+        let words: Vec<_> = spec.words.iter().map(text).collect();
+        Self(Box::leak(Box::new(ModeInfo {
+            id: text(&spec.id),
+            name: text(&spec.name),
+            words: words.leak(),
+            teams: spec.teams,
+            players: spec.players,
+            prices: spec.prices(),
+        })))
+    }
+
+    /// Whether this is what a file says.
+    pub fn is(self, spec: &ModeSpec) -> bool {
+        let ModeInfo {
+            id,
+            name,
+            words,
+            teams,
+            players,
+            prices,
+        } = *self.0;
+        (id, name) == (&spec.id, &spec.name)
+            && words == spec.words
+            && (teams, players, prices) == (spec.teams, spec.players, spec.prices())
+    }
+
+    /// What players see.
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Solo => "Solo",
-            Self::Doubles => "Doubles",
-            Self::Threes => "3v3v3v3",
-            Self::Fours => "4v4v4v4",
-            Self::FourVsFour => "4v4",
-        }
+        self.0.name
     }
 
-    pub fn command(self) -> &'static str {
-        match self {
-            Self::Solo => "bedwars_eight_one",
-            Self::Doubles => "bedwars_eight_two",
-            Self::Threes => "bedwars_four_three",
-            Self::Fours => "bedwars_four_four",
-            Self::FourVsFour => "bedwars_two_four",
-        }
-    }
-
-    /// What players type for a mode.
+    /// What players type for it, and what it is saved as.
     pub fn short(self) -> &'static str {
-        match self {
-            Self::Solo => "solo",
-            Self::Doubles => "doubles",
-            Self::Threes => "3s",
-            Self::Fours => "4s",
-            Self::FourVsFour => "4v4",
-        }
+        self.0.id
     }
 
-    /// Every word for a mode: the short ones, and those of Hypixel.
-    pub fn words() -> Vec<&'static str> {
-        let short = Self::ALL.iter().map(|mode| mode.short());
-        short
-            .chain(Self::ALL.iter().map(|mode| mode.command()))
-            .collect()
+    /// Everything that players can type for it.
+    pub fn words(self) -> impl Iterator<Item = &'static str> {
+        let words = self.0.words.iter().copied();
+        [self.0.id].into_iter().chain(words).chain([self.0.name])
     }
 
     /// A mode by one of its words, or by the name that players see.
     pub fn find(text: &str) -> Option<Self> {
         let text = text.trim();
-        Self::ALL.into_iter().find(|mode| {
-            let words = [mode.short(), mode.command(), mode.name()];
-            words.iter().any(|word| word.eq_ignore_ascii_case(text))
-        })
+        let mut modes = Self::all().iter().copied();
+        modes.find(|mode| mode.words().any(|word| word.eq_ignore_ascii_case(text)))
+    }
+
+    pub fn prices(self) -> Prices {
+        self.0.prices
     }
 
     pub fn team_size(self) -> usize {
-        match self {
-            Self::Solo => 1,
-            Self::Doubles => 2,
-            Self::Threes => 3,
-            Self::Fours | Self::FourVsFour => 4,
-        }
+        self.0.players
     }
 
     pub fn team_count(self) -> usize {
-        match self {
-            Self::Solo | Self::Doubles => 8,
-            Self::Threes | Self::Fours => 4,
-            Self::FourVsFour => 2,
-        }
+        self.0.teams
     }
 
     pub fn capacity(self) -> usize {
@@ -314,8 +390,10 @@ pub fn lobby() -> Lobby {
     let mut blocks = Blocks::default();
     island(&mut blocks, 0, 0, 13, BlockState::STONE_BRICKS);
     let place = |x, z| feet(BlockPos::new(x, FLOOR + 1, z));
-    let guides = Mode::ALL.map(|mode| {
-        let at = place((mode.index() as i32 - 2) * 4, -3);
+    let modes = Mode::all().iter().zip(0..);
+    let first = Mode::all().len() as i32 / 2;
+    let guides = modes.map(|(&mode, index)| {
+        let at = place((index - first) * 4, -3);
         NpcPlace::guide(mode, at, 0.0)
     });
     let boards = [
@@ -335,7 +413,7 @@ pub fn lobby() -> Lobby {
                 at: LOBBY.into(),
                 yaw: 0.0,
             }),
-            npcs: guides.to_vec(),
+            npcs: guides.collect(),
             boards: boards.to_vec(),
             ..Default::default()
         },

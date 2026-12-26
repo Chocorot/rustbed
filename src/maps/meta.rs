@@ -12,11 +12,10 @@ use toml_edit::{value, DocumentMut};
 
 use super::check::Findings;
 use super::files::Files;
-use crate::arena::Mode;
 use crate::config::Generators;
 
 const HEADER: &str = "# About this map. Delete the file to have it written again.\n\
-                      # modes: solo, doubles, 3v3v3v3, 4v4v4v4, 4v4. Empty means every\n\
+                      # modes: those of modes.toml, such as \"solo\". Empty means every\n\
                       # mode that fits the number of bases.\n";
 
 /// The settings of a map as they are first written, with comments. The tools
@@ -135,15 +134,14 @@ pub fn title(folder: &str) -> String {
     capitalized.collect::<Vec<_>>().join(" ")
 }
 
-/// Writes `map.toml` into a map's folder if there is none. A lobby has no modes
-/// and no settings. The generators start with the speeds of `gameplay.toml`.
-pub fn create(folder: &Path, name: &str, modes: &[Mode], rates: &Generators) -> Result<()> {
-    let modes: Vec<_> = modes.iter().map(|mode| mode.command()).collect();
+/// Writes `map.toml` into a map's folder if there is none. A lobby has no
+/// settings. The generators start with the speeds of `gameplay.toml`.
+pub fn create(folder: &Path, name: &str, arena: bool, rates: &Generators) -> Result<()> {
     let mut text = format!(
-        "{HEADER}name = {:?}\nauthor = \"\"\nmodes = {modes:?}\n",
+        "{HEADER}name = {:?}\nauthor = \"\"\nmodes = []\n",
         title(name)
     );
-    if !modes.is_empty() {
+    if arena {
         let mut settings: DocumentMut = SETTINGS.parse()?;
         for (key, number, ..) in rates.ranges() {
             let line = &mut settings["generators"][key];

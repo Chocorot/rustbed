@@ -177,9 +177,9 @@ fn missing_bed(
 
 fn bases(markers: &[Marker], blocks: &Blocks, findings: &mut Findings) -> Vec<Base> {
     let spawns = spawns(markers, findings);
-    if ![2, 4, 8].contains(&spawns.len()) {
+    if !(2..=8).contains(&spawns.len()) {
         findings.error(format!(
-            "a map needs 2, 4 or 8 teams, each with a [spawn] sign; this one has {}",
+            "a map needs 2 to 8 teams, each with a [spawn] sign; this one has {}",
             spawns.len()
         ));
     }
@@ -444,12 +444,27 @@ fn build_box(
     region
 }
 
+/// What older versions wrote into each `map.toml`: all modes that there were for
+/// its number of bases, so it keeps no mode away.
+const ALL_OF_OLD: [&[&str]; 3] = [
+    &["bedwars_eight_one", "bedwars_eight_two"],
+    &["bedwars_four_three", "bedwars_four_four"],
+    &["bedwars_two_four"],
+];
+
 /// The modes of a map: those of its `map.toml`, if they suit the number of
 /// bases, or else every mode that does.
 fn modes(meta: &Meta, teams: usize, findings: &mut Findings) -> Vec<Mode> {
-    let fitting = Mode::ALL.into_iter().filter(|m| m.team_count() == teams);
+    let fitting = Mode::all().iter().copied();
+    let fitting = fitting.filter(|mode| mode.team_count() == teams);
     let mut modes = Vec::new();
-    for text in &meta.modes {
+    let listed = meta.modes.as_slice();
+    let listed = if ALL_OF_OLD.iter().any(|old| listed == *old) {
+        &[]
+    } else {
+        listed
+    };
+    for text in listed {
         match Mode::find(text) {
             Some(mode) if mode.team_count() == teams => modes.push(mode),
             Some(mode) => findings.warn(format!(

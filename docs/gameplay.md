@@ -214,7 +214,7 @@ Right-click the chests at a base.
 
 | Command | Also | Does |
 | --- | --- | --- |
-| `/play <mode>` | | Joins a queue: `solo`, `doubles`, `3s`, `4s`, `4v4`, or Hypixel's names such as `bedwars_eight_one` |
+| `/play <mode>` | | Joins a queue: `solo`, `doubles`, `3s`, `4s`, `4v4`, one of the [host's own](customize.md#modestoml), or Hypixel's names such as `bedwars_eight_one` |
 | `/lobby` | `/l`, `/hub`, `/leave` | Leaves the queue or the match |
 | `/rejoin` | `/rj` | Goes back to the match you left |
 | `/party <player>` | `/p` | Invites a player to your party. See [parties](#parties) |

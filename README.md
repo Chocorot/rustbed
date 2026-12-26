@@ -9,7 +9,8 @@ with 1.8-style combat, many arenas, and Hypixel-style commands.
 
 - **One file to host** on Windows, Linux or macOS. No Java, no plugins.
 - **Every Java release from 1.8 to 26.4.1** joins the same server and matches.
-- **Five modes:** Solo, Doubles, 3s, 4s and 4v4, on 23 included maps.
+- **Five modes:** Solo, Doubles, 3s, 4s and 4v4, on 23 included maps, or
+  your own.
 - **Your own maps:** normal Minecraft worlds with a few signs in them.
 - **Your own rules:** damage, knockback and timings, a shop with your own
   items, prices, upgrades and traps, your own texts, sounds, titles and

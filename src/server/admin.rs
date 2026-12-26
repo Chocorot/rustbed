@@ -96,7 +96,7 @@ fn listed(names: &[String], name: &str) -> bool {
 
 fn register(app: &mut App) {
     let admin = |name, args| CommandSpec::new(name, Permission::Admin, args);
-    let modes = Mode::ALL.iter().map(|mode| mode.short().to_owned());
+    let modes = Mode::all().iter().map(|mode| mode.short().to_owned());
     let start = admin("start", Args::Maybe("mode or match", modes.collect()));
     for spec in [
         admin("list", Args::Nothing),
@@ -367,6 +367,14 @@ impl Configuration<'_> {
             settings.address = address.clone();
         }
         let mut notes = config.warnings;
+        let now = Mode::all();
+        let same = now
+            .iter()
+            .zip(&config.modes)
+            .all(|(mode, spec)| mode.is(spec));
+        if !same || now.len() != config.modes.len() {
+            notes.push("The changed modes.toml needs a restart.".to_owned());
+        }
         if settings.address.parse() != Ok(self.host.address) {
             notes.push(format!(
                 "The new address {} needs a restart. Still listening on {}.",

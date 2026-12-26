@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
+mod modes;
 mod rewards;
 mod shop;
 mod sounds;
 mod texts;
+pub use modes::*;
 pub use rewards::*;
 pub use shop::*;
 pub use sounds::*;
@@ -81,14 +83,14 @@ maps = []
 # Names of the players who may run admin commands.
 admins = []
 
-# Players needed to start a match, at least 2. A mode left out waits for a full
-# roster.
+# Players needed to start a match, at least 2, by the id of the mode. A mode left
+# out waits for a full roster.
 [minimum_players]
-# bedwars_eight_one = 8
-# bedwars_eight_two = 16
-# bedwars_four_three = 12
-# bedwars_four_four = 16
-# bedwars_two_four = 8
+# solo = 8
+# doubles = 16
+# 3s = 12
+# 4s = 16
+# 4v4 = 8
 "#;
 
 /// The rules of a match, `gameplay.toml`. Times are in ticks, 20 to a second,

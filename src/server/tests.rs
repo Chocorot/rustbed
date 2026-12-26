@@ -63,7 +63,7 @@ fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     let scratch = Scratch::new("first");
     let dir = scratch.dir();
     let made = dir.prepare().unwrap();
-    assert_eq!(made.len(), 10, "{made:?}");
+    assert_eq!(made.len(), 11, "{made:?}");
     for folder in [dir.maps(), dir.players(), dir.matches(), dir.logs()] {
         assert!(folder.is_dir());
     }
@@ -151,6 +151,16 @@ fn mistakes_name_the_file_and_the_line() {
             "line 2: timeline.events.0.at_seconds",
         ),
         ("gameplay.toml", "[combat\n", "line 1"),
+        (
+            "config.toml",
+            "[minimum_players]\n4v4 = 9",
+            "line 2: minimum_players.4v4",
+        ),
+        (
+            "modes.toml",
+            "[[mode]]\nid = \"a\"\nname = \"A\"\nteams = 9\nplayers = 1",
+            "line 4: mode.0.teams",
+        ),
         ("sounds.toml", "\nwin = \"loud\"", "line 2: win"),
         (
             "rewards.toml",

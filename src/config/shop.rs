@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, ItemKind, Resource};
 use valence::protocol::status_effects::StatusEffect;
 
-use super::Mistakes;
+use super::{Mistakes, Prices};
 use crate::game::items::{self, Armor};
 use crate::maps::valid_id;
 
@@ -58,9 +58,11 @@ pub struct Cost {
 }
 
 impl Cost {
-    /// What it is in a mode with teams of this size.
-    pub fn at(&self, team_size: usize) -> Price {
-        self.team.filter(|_| team_size >= 3).unwrap_or(self.price)
+    /// What it is in a mode with this price list.
+    pub fn at(&self, prices: Prices) -> Price {
+        self.team
+            .filter(|_| prices == Prices::TeamPrice)
+            .unwrap_or(self.price)
     }
 }
 

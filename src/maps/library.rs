@@ -106,7 +106,11 @@ impl Report {
         let state = match (&self.map, &self.lobby) {
             (Some(map), _) => {
                 let modes: Vec<_> = map.modes.iter().map(|mode| mode.name()).collect();
-                format!("{} bases, {}", map.bases.len(), modes.join(" and "))
+                let modes = match modes.as_slice() {
+                    [] => "for no mode".to_owned(),
+                    modes => modes.join(" and "),
+                };
+                format!("{} bases, {modes}", map.bases.len())
             }
             (_, Some(_)) => "lobby".into(),
             _ => "cannot be used".into(),
@@ -243,9 +247,8 @@ pub fn load_entry(folder: &Path, entry: &str, rates: &Generators, lobby: &str) -
         }
     };
     let report = load(name, &files, schematic.as_deref(), name == lobby);
-    let modes = report.map.as_ref().map(|map| map.modes.as_slice());
     if report.loaded() {
-        if let Err(error) = meta::create(&path, name, modes.unwrap_or(&[]), rates) {
+        if let Err(error) = meta::create(&path, name, report.map.is_some(), rates) {
             tracing::warn!("Could not write map.toml for {name}: {error:#}");
         }
         let stands = match (&report.lobby, &report.map) {

@@ -57,6 +57,7 @@ from a source you trust.
 | `config.toml` | Server settings |
 | `gameplay.toml` | Match rules: damage, knockback, timings |
 | `shop.toml` | What is sold and for how much, upgrades, traps. See [Making it yours](customize.md#shoptoml) |
+| `modes.toml` | Game modes: teams, players, prices. Needs a restart. See [Making it yours](customize.md#modestoml) |
 | `texts.toml` | What players read: the name on F3, sidebar, titles, chat. See [Making it yours](customize.md#textstoml) |
 | `sounds.toml` | What players hear. See [Making it yours](customize.md#soundstoml) |
 | `rewards.toml` | Experience, levels, titles, daily challenges. See [Making it yours](customize.md#rewardstoml) |
@@ -93,7 +94,7 @@ with the file, the line and what is wrong.
 | `lobby` | `"lobby"` | The map in `maps/` where players arrive. `/setlobby` changes it |
 | `maps` | `[]` | Names of the maps to use. Empty: all |
 | `admins` | `[]` | Player names that may run admin commands |
-| `[minimum_players]` | empty | Players needed to start, per mode, at least 2, in at least two teams. A mode left out waits for a full roster |
+| `[minimum_players]` | empty | Players needed to start, by the `id` of the mode such as `solo`, at least 2, in at least two teams. A mode left out waits for a full roster |
 
 **Who can join**
 

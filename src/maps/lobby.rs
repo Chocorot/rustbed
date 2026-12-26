@@ -128,9 +128,11 @@ fn of_signs(markers: &[Marker], findings: &mut Findings) -> Places {
     let mut places = Places::default();
     for marker in of(Kind::Play) {
         let Some(mode) = Mode::find(&marker.detail) else {
+            let modes: Vec<_> = Mode::all().iter().map(|mode| mode.short()).collect();
             findings.warn(format!(
-                "[play] at {} names no mode: write solo, doubles, 3v3v3v3, 4v4v4v4 or 4v4",
-                at(marker.pos)
+                "[play] at {} names no mode: write one of {}",
+                at(marker.pos),
+                modes.join(", ")
             ));
             continue;
         };
@@ -145,7 +147,7 @@ fn of_signs(markers: &[Marker], findings: &mut Findings) -> Places {
         }
         places.npcs.push(guide);
     }
-    for mode in Mode::ALL {
+    for mode in Mode::all() {
         if places.npcs.iter().all(|npc| npc.id != mode.short()) {
             findings.warn(format!("no [play] sign for {}", mode.name()));
         }

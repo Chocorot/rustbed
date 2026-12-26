@@ -496,7 +496,12 @@ fn register(app: &mut App) {
     let admin = |name, args| CommandSpec::new(name, Permission::Admin, args);
     let id = |rest| Args::Then("id", Box::new(rest));
     let line = || id(Args::Then("number", Box::new(Args::Text("text or -"))));
-    let modes = || Args::OneOf("mode", Mode::ALL.iter().map(|mode| mode.short()).collect());
+    let modes = || {
+        Args::OneOf(
+            "mode",
+            Mode::all().iter().map(|mode| mode.short()).collect(),
+        )
+    };
     let clicks = Args::Words(
         vec![
             ("none", Args::Nothing),

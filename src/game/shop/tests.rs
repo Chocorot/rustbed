@@ -335,8 +335,9 @@ fn teams_of_three_pay_their_own_prices() {
     let shop = Shop::default();
     let price = |id, size| shop.items[shop.find(id).unwrap()].costs[0].at(size).amount;
     let tnt = |size| price("tnt", size);
-    assert_eq!((tnt(1), tnt(2), tnt(3), tnt(4)), (4, 4, 8, 8));
-    assert_eq!(price("wool", 4), 4);
+    let modes = [Mode::Solo, Mode::Doubles, Mode::Threes, Mode::Fours];
+    assert_eq!(modes.map(|mode| tnt(mode.prices())), [4, 4, 8, 8]);
+    assert_eq!(price("wool", Mode::Fours.prices()), 4);
     // Every product has a price.
     for product in &shop.items {
         assert!(!product.costs.is_empty(), "{}", product.id);

@@ -12,7 +12,7 @@ only reads your world. It adds two files: `map.toml` for its settings, and
    **The Void**. An empty world keeps the map small and quick to load.
 2. Build near the middle (x 0, z 0), between heights 0 and 255. Heights around
    64 are usual.
-3. Build one team island per team: 2, 4 or 8 of them, all alike. In creative,
+3. Build one team island per team: 2 to 8 of them, all alike. In creative,
    F3 shows where you are. A copy tool such as a structure block or WorldEdit
    saves time.
 4. On every team island:
@@ -76,7 +76,7 @@ Written the first time the map loads. Change it in any text editor, then
 ```toml
 name = "Sky Temple"        # what players see
 author = "you"
-modes = []                 # solo, doubles, 3v3v3v3, 4v4v4v4, 4v4
+modes = []                 # such as ["solo"]; empty: all that fit
 
 [protection]               # nothing can be placed this many blocks around
 spawn = 5
@@ -107,7 +107,8 @@ it.
 - `map check` names a wrong line. That line is not used; the others are.
 
 With `modes` empty, the number of teams decides: 8 teams play Solo and Doubles,
-4 teams 3v3v3v3 and 4v4v4v4, 2 teams 4v4. The `maps` setting can limit which
+4 teams 3v3v3v3 and 4v4v4v4, 2 teams 4v4, and any [mode of your own](customize.md#modestoml)
+with that many teams. The `maps` setting can limit which
 maps are in use.
 
 ## places.toml
@@ -142,7 +143,7 @@ world. After that the signs do nothing:
 | Line 1 | Line 2 | Marks |
 | --- | --- | --- |
 | `[lobby]` | | Where players arrive. Needed if there is no `places.toml` |
-| `[play]` | `solo`, `doubles`, `3v3v3v3`, `4v4v4v4` or `4v4` | A guide for that mode |
+| `[play]` | The `id` of a mode, such as `solo` | A guide for that mode |
 | `[stats]` | | Where players see their own numbers |
 | `[board]` | | A leaderboard. Three of them: wins, final kills, level |
 
@@ -248,7 +249,7 @@ is played anyway. `map list` shows every map and whether it loaded.
 
 | It says | Do this |
 | --- | --- |
-| needs 2, 4 or 8 teams | Add or remove `[spawn]` signs |
+| needs 2 to 8 teams | Add or remove `[spawn]` signs |
 | has no bed | Place a bed within 32 blocks of the spawn |
 | share the bed | Give every team its own bed |
 | has no `[shop]` / `[generator]` sign | Add the sign for that team |

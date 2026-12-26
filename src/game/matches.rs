@@ -225,7 +225,8 @@ fn required(settings: &Settings, development: Development, mode: Mode) -> usize 
     if development.0 {
         2
     } else {
-        let listed = settings.minimum_players.get(mode.command()).copied();
+        let mut words = mode.words();
+        let listed = words.find_map(|word| settings.minimum_players.get(word).copied());
         listed.map_or(mode.capacity(), |count| count.clamp(1, mode.capacity()))
     }
 }

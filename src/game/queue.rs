@@ -1,6 +1,7 @@
 //! Joining a match: the open one of the mode, or a new one.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 use valence::prelude::*;
 
@@ -77,7 +78,7 @@ fn handle(
     mut joined: EventWriter<PlayerJoinedMatch>,
     mut created: EventWriter<MatchCreated>,
     // How many matches of each mode were given a random map.
-    mut turns: Local<[usize; 5]>,
+    mut turns: Local<HashMap<&'static str, usize>>,
 ) {
     let mut wanted: Vec<_> = requests.queued.read().cloned().collect();
     for command in requests.invoked.read().filter(|c| c.name == "play") {
@@ -201,7 +202,7 @@ fn handle(
                             .maps
                             .fitting(&worlds.settings, request.mode)
                             .collect();
-                        let turn = &mut turns[request.mode.index()];
+                        let turn = turns.entry(request.mode.short()).or_default();
                         let next = (!fitting.is_empty()).then(|| fitting[*turn % fitting.len()]);
                         *turn = turn.wrapping_add(1);
                         next.cloned()
@@ -252,13 +253,31 @@ fn handle(
     }
 }
 
+/// "solo|doubles|3s", as the help shows it.
+fn mode_usage() -> &'static str {
+    static USAGE: OnceLock<String> = OnceLock::new();
+    USAGE.get_or_init(|| {
+        let modes: Vec<_> = Mode::all().iter().map(|mode| mode.short()).collect();
+        modes.join("|")
+    })
+}
+
 pub(super) fn plugin(app: &mut App) {
+    // Names may have spaces, which one word cannot.
+    let mut words: Vec<&str> = Vec::new();
+    let modes = Mode::all().iter();
+    let short = modes.clone().map(|mode| mode.short());
+    for word in short.chain(modes.flat_map(|mode| mode.words())) {
+        if !word.contains(' ') && !words.iter().any(|w| w.eq_ignore_ascii_case(word)) {
+            words.push(word);
+        }
+    }
     app.add_event::<JoinQueue>()
         .add_event::<JoinMatch>()
         .add_command(CommandSpec::new(
             "play",
             Permission::Player,
-            Args::OneOf("solo|doubles|3s|4s|4v4", Mode::words()),
+            Args::OneOf(mode_usage(), words),
         ))
         .add_systems(
             Update,

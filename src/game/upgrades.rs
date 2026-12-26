@@ -11,7 +11,7 @@ use super::shop::{self, BuyRequest};
 use super::signals::{PurchaseRefused, Refusal, UpgradeBought};
 use super::{items, GameSet};
 use crate::arena;
-use crate::config::{Cost, Level, Perk, Shop, Trap, Upgrade, QUEUE};
+use crate::config::{Cost, Level, Perk, Prices, Shop, Trap, Upgrade, QUEUE};
 
 /// How often the effects of upgrades are given again.
 const PULSE: i64 = 20;
@@ -135,12 +135,12 @@ pub fn chosen(shop: &Shop, slot: u16) -> Option<&str> {
 pub fn menu(
     upgrades: &Upgrades,
     shop: &Shop,
-    team_size: usize,
+    prices: Prices,
     inventory: &Inventory,
 ) -> Vec<ItemStack> {
     let mut slots = vec![ItemStack::EMPTY; 45];
     let price = |offer: Offer| {
-        let price = offer.cost(shop, upgrades).map(|cost| cost.at(team_size));
+        let price = offer.cost(shop, upgrades).map(|cost| cost.at(prices));
         price.map(|price| (price, shop::missing(inventory, price)))
     };
     for (slot, upgrade) in (UPGRADE_SLOTS..).zip(&shop.upgrades) {
@@ -148,7 +148,7 @@ pub fn menu(
         if upgrade.levels.len() > 1 {
             let owned = upgrades.level(upgrade.does);
             let line = |(tier, level): (usize, &Level)| {
-                let cost = shop::cost(level.cost.at(team_size));
+                let cost = shop::cost(level.cost.at(prices));
                 let color = if tier <= owned { 'a' } else { '7' };
                 format!("§{color}Tier {tier}: {}, {cost}", level.text)
             };
@@ -220,9 +220,9 @@ fn buy(
             refuse(Refusal::TooFar);
             continue;
         };
-        let team_size = game.mode.team_size();
+        let prices = game.mode.prices();
         let owned = &mut game.teams[seat.team].upgrades;
-        let Some(price) = offer.cost(&shop, owned).map(|cost| cost.at(team_size)) else {
+        let Some(price) = offer.cost(&shop, owned).map(|cost| cost.at(prices)) else {
             refuse(Refusal::AlreadyOwned);
             continue;
         };

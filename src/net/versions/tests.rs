@@ -3367,7 +3367,7 @@ fn click(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<()> {
 /// Moves to an arena, whose chunks hold beds.
 fn arena(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<()> {
     let protocol = peer.protocol;
-    let layer = crate::game::matches::create(server.app.world_mut(), Mode::ALL[0]);
+    let layer = crate::game::matches::create(server.app.world_mut(), Mode::Solo);
     let game = server.app.world().get::<crate::game::matches::Match>(layer);
     let spawn = game.context("match")?.base(0).spawn;
     let world = server.app.world_mut();

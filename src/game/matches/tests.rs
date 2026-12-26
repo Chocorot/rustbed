@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use crate::game::queue::JoinQueue;
+use crate::game::signals::MatchEnded;
 use crate::game::support::*;
 
 #[test]
@@ -184,7 +188,7 @@ fn all_public_modes_fill_exact_rosters_and_use_separate_layers() {
     ] {
         let mut group = Vec::new();
         for i in 0..(teams * size) {
-            let (entity, mut client) = connect(&mut app, &format!("P{}_{i}", mode.index()));
+            let (entity, mut client) = connect(&mut app, &format!("P{}_{i}", mode.short()));
             queue(&mut client, mode);
             group.push((entity, client));
         }
@@ -215,7 +219,7 @@ fn all_public_modes_fill_exact_rosters_and_use_separate_layers() {
 fn every_chunk_that_players_reach_is_surrounded_by_chunks() {
     let mut app = setup(true);
     tick(&mut app, 1);
-    for mode in Mode::ALL {
+    for &mode in Mode::all() {
         let id = matches::create(app.world_mut(), mode);
         let map = app.world().get::<Match>(id).unwrap().map.clone();
         let layer = app.world().get::<ChunkLayer>(id).unwrap();
@@ -457,4 +461,54 @@ fn a_match_reports_what_happens_in_it() {
     command(&mut client, "lobby");
     tick(&mut app, 2);
     assert_eq!(recorded::<signals::PlayerLeft>(&app)[0].player, first);
+}
+
+/// Modes of a host, on an included map with two bases.
+#[test]
+fn own_modes_are_played_from_the_queue_to_the_result() {
+    for (id, size) in [("1v1", 1), ("2v2", 2)] {
+        let spec = format!("id = \"{id}\"\nname = \"{id}\"\nteams = 2\nplayers = {size}");
+        let mode = Mode::of(&toml::from_str(&spec).unwrap());
+        let mut app = setup(false);
+        leaving_is_final(&mut app);
+        let maps = crate::maps::included().into_iter();
+        let mut maps = maps.filter_map(|report| report.map);
+        let map = maps.find(|map| map.bases.len() == 2).unwrap();
+        let map = crate::map::Map {
+            modes: vec![mode],
+            ..Arc::unwrap_or_clone(map)
+        };
+        app.insert_resource(matches::Maps(vec![Arc::new(map)]));
+        record::<MatchEnded>(&mut app);
+        let mut players = Vec::new();
+        for number in 0..2 * size {
+            let (player, client) = connect(&mut app, &format!("P{number}"));
+            app.world_mut().send_event(JoinQueue {
+                player,
+                mode,
+                map: None,
+            });
+            tick(&mut app, 2);
+            players.push((player, client));
+        }
+        // Full, so it starts.
+        tick(&mut app, 10 * 20 + 60);
+        let match_id = player(&app, players[0].0).match_id.unwrap();
+        let game = app.world().get::<Match>(match_id).unwrap();
+        assert!(game.playing() && game.teams.len() == 2, "{id}");
+        let teams = players.iter().map(|(p, _)| player(&app, *p).team.unwrap());
+        let teams: Vec<_> = teams.collect();
+        for team in 0..2 {
+            assert_eq!(teams.iter().filter(|t| **t == team).count(), size, "{id}");
+        }
+        for (index, (_, client)) in players.iter_mut().enumerate() {
+            if teams[index] == 1 {
+                command(client, "lobby");
+            }
+        }
+        tick(&mut app, 5);
+        let ended = recorded::<MatchEnded>(&app);
+        assert_eq!(ended.len(), 1, "{id}");
+        assert_eq!(ended[0].winner, Some(0), "{id}");
+    }
 }
