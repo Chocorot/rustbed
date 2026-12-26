@@ -19,6 +19,7 @@ with 1.8-style combat, many arenas, and Hypixel-style commands.
 | [Gameplay](docs/gameplay.md) | Learn the economy, shop and rules |
 | [Maps](docs/maps.md) | Build your own maps |
 | [Architecture](docs/architecture.md) | Change the code |
+| [Roadmap](docs/roadmap.md) | See what is planned: ranks and trained bots |
 
 ## Host a server
 
