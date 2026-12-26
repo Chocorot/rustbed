@@ -718,6 +718,9 @@ impl Peep {
     }
 }
 
+/// The time between two ticks of a real server.
+const TICK: Duration = Duration::from_millis(50);
+
 /// Runs the game while both clients report their position, every `delay` ticks.
 fn run(server: &mut Server, pair: &mut [Peep; 2], ticks: usize, delay: usize) -> Result<()> {
     for tick in 0..ticks {
@@ -740,18 +743,29 @@ fn check(server: &mut Server, pair: &mut [Peep; 2], delay: usize) -> Result<()> 
         run(server, pair, 3, delay)?;
         std::thread::sleep(Duration::from_millis(1));
     }
-    // The last tick may still be on its way to them.
-    for attempt in 0.. {
+    // Something may still be on its way, in either direction. The game goes on at
+    // its usual pace meanwhile. What is lost never comes, however long this waits.
+    let started = Instant::now();
+    let mut ticked = started;
+    loop {
         for peep in pair.iter_mut() {
             peep.update().with_context(|| peep.name.clone())?;
         }
-        let agreed = pair.iter().try_for_each(|peep| peep.agrees(server));
-        if agreed.is_ok() || attempt == 200 {
-            agreed?;
-            break;
+        let agreed = compare(server, pair);
+        if agreed.is_ok() || started.elapsed() > PATIENCE {
+            return agreed;
+        }
+        if ticked.elapsed() >= TICK {
+            ticked = Instant::now();
+            run(server, pair, 1, 1)?;
         }
         std::thread::sleep(Duration::from_micros(500));
     }
+}
+
+/// Whether both clients show what the game has.
+fn compare(server: &mut Server, pair: &[Peep; 2]) -> Result<()> {
+    pair.iter().try_for_each(|peep| peep.agrees(server))?;
     for index in 0..2 {
         let (viewer, other) = (&pair[index], &pair[1 - index]);
         let world = server.app.world();

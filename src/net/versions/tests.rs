@@ -18,6 +18,7 @@ use valence::event_loop::PacketEvent;
 use valence::keepalive::KeepaliveSettings;
 use valence::math::{DVec3, IVec3, Vec3};
 use valence::nbt::{self, Compound, List, Value};
+use valence::prelude::bevy_ecs::schedule::ExecutorKind;
 use valence::prelude::*;
 use valence::protocol::decode::PacketFrame;
 use valence::protocol::packets::play::chunk_delta_update_s2c::ChunkDeltaUpdateEntry;
@@ -163,6 +164,12 @@ impl Server {
             .init_resource::<Heard>()
             .add_systems(Update, listen);
         app.update();
+        // Many of these servers run at once. With the threads of Bevy they spend
+        // most of the time waking each other. The tests of the game keep them, and
+        // the first update has to start them.
+        for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+            schedule.set_executor_kind(ExecutorKind::SingleThreaded);
+        }
         let (client, observer) = testing::create_mock_client("Observer");
         app.world_mut().spawn(client);
         app.update();
