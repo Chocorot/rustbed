@@ -1556,6 +1556,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "anyhow",
+ "bevy_tasks",
  "bytes",
  "cfb8",
  "flate2",

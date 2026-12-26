@@ -14,6 +14,8 @@ train = []
 [dependencies]
 valence = { git = "https://github.com/valence-rs/valence.git", rev = "c4177cab47ae109c848a431756d5d7c0207c05ed", default-features = false, features = ["equipment", "inventory", "log", "network", "player_list", "testing"] }
 anyhow = "1"
+# One thread for each training worker; Bevy already depends on it.
+bevy_tasks = "0.14.2"
 # Unpacks the item and block tables; Valence already depends on it.
 flate2 = "1"
 bytes = "1"
