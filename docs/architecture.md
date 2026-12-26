@@ -282,7 +282,9 @@ in `places`.
 `Settings` and `Gameplay` are resources with today's values as defaults. Read
 them; do not add constants for anything a host may want to change. When you add
 a field, add it to the commented file in `config.rs` (a test compares them) and,
-if some values would break the game, a range in `server/config_file.rs`.
+if some values would break the game, a range in `server/config_file.rs`. The sections
+of `config/rules.rs` have their ranges beside them. What stays in the code protects the
+server or the clients, such as packet limits, or belongs to the look of a menu.
 
 `Store`, `Texts`, `Sounds` and `Rewards` hold the other files. The modes are not a
 resource: `arena::Mode` is a small value that points to one, and `Mode::all()` has

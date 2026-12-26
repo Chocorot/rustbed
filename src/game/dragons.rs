@@ -23,17 +23,6 @@ use crate::config::{Gameplay, Say, Texts, TimelineStep};
 
 /// The most dragons of one match: two for each of eight teams.
 pub const LIMIT: usize = 16;
-/// Blocks a tick.
-const SPEED: f64 = 0.6;
-/// How near a dragon hits, and how far it looks for someone to swoop at.
-const BITE: f64 = 4.0;
-const SIGHT: f64 = 45.0;
-const DAMAGE: f32 = 10.0;
-/// Ticks a dragon circles after a hit.
-const REST: i64 = 100;
-/// The most blocks one dragon breaks at a time, every ten ticks.
-const TEAR: usize = 4;
-
 #[derive(Component)]
 pub struct Dragon {
     pub id: MatchId,
@@ -105,12 +94,14 @@ type Flyer<'a> = (
 fn fly(
     mut commands: Commands,
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
     mut dragons: Query<Flyer, (Without<Despawned>, Without<Player>)>,
     players: Query<(Entity, &Player, &Position), Without<Despawned>>,
     mut hurts: EventWriter<Hurt>,
 ) {
     let tick = server.current_tick();
+    let rules = &gameplay.dragons;
     for (mut dragon, mut position, mut look, mut head) in &mut dragons {
         if !matches.get(dragon.id).is_ok_and(Match::playing) {
             continue;
@@ -126,19 +117,19 @@ fn fly(
                             .is_some_and(|s| s.id == dragon.id && s.team != dragon.team)
                     })
                     .map(|(entity, _, to)| (entity, to.0, to.0.distance(at)))
-                    .filter(|(.., distance)| *distance < SIGHT)
+                    .filter(|(.., distance)| *distance < rules.sight)
                     .min_by(|a, b| a.2.total_cmp(&b.2))
             })
             .flatten();
         let target = match prey {
             Some((_, to, _)) => to + DVec3::Y,
             None => {
-                dragon.angle += SPEED / dragon.radius;
+                dragon.angle += rules.speed / dragon.radius;
                 let (sin, cos) = dragon.angle.sin_cos();
                 DVec3::new(dragon.radius * cos, dragon.height, dragon.radius * sin)
             }
         };
-        let step = (target - at).clamp_length_max(SPEED);
+        let step = (target - at).clamp_length_max(rules.speed);
         position.0 = at + step;
         if step.x.abs() + step.z.abs() > 1e-6 {
             // The model looks backwards along its yaw.
@@ -146,15 +137,17 @@ fn fly(
             look.yaw = yaw;
             head.0 = yaw;
         }
-        if let Some((victim, to, _)) = prey.filter(|(_, to, _)| to.distance(position.0) <= BITE) {
-            dragon.rest_until = tick + REST;
+        if let Some((victim, to, _)) =
+            prey.filter(|(_, to, _)| to.distance(position.0) <= rules.bite_range)
+        {
+            dragon.rest_until = tick + rules.rest_ticks;
             let away = DVec3::new(to.x - at.x, 0.0, to.z - at.z).normalize_or_zero();
             commands.entity(victim).insert(DragonStruck(tick));
             hurts.send(Hurt {
                 victim,
                 attacker: None,
                 cause: Cause::Mob,
-                amount: DAMAGE,
+                amount: rules.damage,
                 knockback: Some(away.as_vec3() * 12.0 + Vec3::Y * 8.0),
             });
         }
@@ -164,6 +157,7 @@ fn fly(
 /// Dragons tear out blocks that players put there, never the map's own.
 fn tear(
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     dragons: Query<(&Dragon, &Position), Without<Despawned>>,
     mut matches: Query<(&mut Match, &mut ChunkLayer), Without<Despawned>>,
 ) {
@@ -181,7 +175,7 @@ fn tear(
             .placed
             .iter()
             .filter(|&&pos| crate::arena::center(pos).distance_squared(position.0) <= 16.0)
-            .take(TEAR)
+            .take(gameplay.dragons.blocks_broken)
             .copied()
             .collect();
         for pos in near {

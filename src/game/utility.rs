@@ -22,17 +22,10 @@ use super::signals::BlockPlaced;
 use super::traps::TrapImmunity;
 use super::{blocks, items, physics, GameSet};
 use crate::arena;
-use crate::config::{Gameplay, Say, Texts};
+use crate::config::{Gameplay, Items, Say, Texts};
 
 /// How long eating and drinking take.
 const CONSUME_TICKS: i64 = 32;
-/// Magic milk keeps traps quiet for this long.
-const MILK_TICKS: i64 = 600;
-/// Placed water stays this long and does not flow.
-const WATER_TICKS: i64 = 100;
-/// How far a sponge soaks up water.
-const SPONGE_REACH: i32 = 3;
-
 /// Something being eaten or drunk.
 #[derive(Component)]
 struct Consuming {
@@ -81,11 +74,15 @@ pub fn potion(
 }
 
 /// What eating or drinking something gives: effects, levels and ticks.
-fn effects_of(stack: &ItemStack) -> Vec<(StatusEffect, u8, i64)> {
+fn effects_of(stack: &ItemStack, rules: &Items) -> Vec<(StatusEffect, u8, i64)> {
     match stack.item {
         ItemKind::GoldenApple => vec![
-            (StatusEffect::Regeneration, 2, 100),
-            (StatusEffect::Absorption, 1, 2400),
+            (
+                StatusEffect::Regeneration,
+                rules.apple_regeneration_level,
+                rules.apple_regeneration_ticks,
+            ),
+            (StatusEffect::Absorption, 1, rules.apple_absorption_ticks),
         ],
         ItemKind::Potion => {
             let listed = stack.nbt.as_ref().and_then(|nbt| nbt.get(EFFECTS));
@@ -156,6 +153,7 @@ fn inputs(
 fn consume(
     mut commands: Commands,
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     mut clients: Query<(Entity, PlayerQuery, &Consuming), Without<Despawned>>,
     mut apply: EventWriter<ApplyEffect>,
 ) {
@@ -174,7 +172,7 @@ fn consume(
             continue;
         }
         take_one(&mut entry, meal.slot);
-        for (effect, level, ticks) in effects_of(&meal.stack) {
+        for (effect, level, ticks) in effects_of(&meal.stack, &gameplay.items) {
             apply.send(ApplyEffect {
                 player: entity,
                 effect,
@@ -185,7 +183,7 @@ fn consume(
         if meal.stack.item == ItemKind::MilkBucket {
             commands
                 .entity(entity)
-                .insert(TrapImmunity(tick + MILK_TICKS));
+                .insert(TrapImmunity(tick + gameplay.items.milk_ticks));
         }
     }
 }
@@ -265,7 +263,7 @@ fn pour(
         if game.playing() && free && !blocks::is_protected(game, pos) {
             let state = BlockState::WATER;
             layer.set_block(pos, state);
-            let until = server.current_tick() + WATER_TICKS;
+            let until = server.current_tick() + gameplay.items.water_ticks;
             commands.spawn((Fading { pos, state, until }, MatchScoped(id)));
             take_one(&mut entry, slot);
         } else {
@@ -277,6 +275,7 @@ fn pour(
 fn soak(
     mut commands: Commands,
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     mut placed: EventReader<BlockPlaced>,
     mut layers: Query<&mut ChunkLayer, Without<Despawned>>,
     fading: Query<(Entity, &Fading, &MatchScoped), Without<Despawned>>,
@@ -288,7 +287,7 @@ fn soak(
         .collect();
     for (entity, block, scope) in &fading {
         let soaked = sponges.iter().any(|sponge| {
-            let near = |a: i32, b: i32| (a - b).abs() <= SPONGE_REACH;
+            let near = |a: i32, b: i32| (a - b).abs() <= gameplay.items.sponge_reach;
             sponge.id == scope.0
                 && near(sponge.pos.x, block.pos.x)
                 && near(sponge.pos.y, block.pos.y)

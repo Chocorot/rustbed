@@ -12,13 +12,7 @@ use super::player::{Life, Player};
 use super::queue::JoinMatch;
 use super::timer::Timer;
 use super::GameSet;
-
-/// How long an invite can be accepted.
-const INVITE_TICKS: i64 = 60 * 20;
-/// How long the place of a member who disconnected is kept.
-const AWAY_TICKS: i64 = 5 * 60 * 20;
-/// The players of the largest match.
-const MOST: usize = 16;
+use crate::config::Gameplay;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
@@ -171,6 +165,7 @@ impl Parties {
 /// Those who are connected.
 #[derive(bevy_ecs::system::SystemParam)]
 struct People<'w, 's> {
+    gameplay: Res<'w, Gameplay>,
     all: Query<
         'w,
         's,
@@ -205,6 +200,7 @@ fn watch(
     }
     let tick = server.current_tick();
     let parties = &mut *parties;
+    let away = people.gameplay.social.party_away_ticks;
     for party in &mut parties.all {
         let mut news = Vec::new();
         let mut gone = Vec::new();
@@ -212,8 +208,8 @@ fn watch(
             let name = &member.name;
             match member.here {
                 Ok(entity) if !people.all.contains(entity) => {
-                    member.here = Err(Timer::after(tick, AWAY_TICKS));
-                    let minutes = AWAY_TICKS / 1200;
+                    member.here = Err(Timer::after(tick, away));
+                    let minutes = (away + 1199) / 1200;
                     news.push(format!(
                         "§7{name} §edisconnected. Their place is kept for §c{minutes} §eminutes."
                     ));
@@ -330,18 +326,20 @@ impl Parties {
             return Err(format!("{name} was invited a moment ago."));
         }
         let asked = self.invites.iter().filter(|i| i.party == party.id).count();
-        if party.members.len() + asked >= MOST {
-            return Err(format!("A party has at most {MOST} players."));
+        let rules = &people.gameplay.social;
+        let most = rules.party_players;
+        if party.members.len() + asked >= most {
+            return Err(format!("A party has at most {most} players."));
         }
         self.invites.push(Invite {
             party: party.id,
             from: asker.name.to_owned(),
             to: uuid,
             name: name.to_owned(),
-            until: Timer::after(asker.tick, INVITE_TICKS),
+            until: Timer::after(asker.tick, rules.party_invite_ticks),
             denied: false,
         });
-        let seconds = INVITE_TICKS / 20;
+        let seconds = rules.party_invite_ticks / 20;
         party.tell(
             replies,
             &format!(

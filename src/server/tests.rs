@@ -161,6 +161,16 @@ fn mistakes_name_the_file_and_the_line() {
             "[[mode]]\nid = \"a\"\nname = \"A\"\nteams = 9\nplayers = 1",
             "line 4: mode.0.teams",
         ),
+        (
+            "gameplay.toml",
+            "[bases]\ntrap_range = 0.0",
+            "line 2: bases.trap_range",
+        ),
+        (
+            "gameplay.toml",
+            "[items]\nstored_by_punch = [\"iron_ingot\", \"gold\"]",
+            "line 2: items.stored_by_punch.1",
+        ),
         ("sounds.toml", "\nwin = \"loud\"", "line 2: win"),
         (
             "rewards.toml",

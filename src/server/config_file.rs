@@ -6,6 +6,7 @@ use std::io;
 
 use serde::de::DeserializeOwned;
 use toml_edit::{ImDocument, Item};
+use valence::prelude::ItemKind;
 
 use super::folder::{
     DataDir, GAMEPLAY_NAME, MODES_NAME, REWARDS_NAME, SETTINGS_NAME, SHOP_NAME, SOUNDS_NAME,
@@ -332,6 +333,24 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
     for (name, value, low, high) in gameplay.generators.ranges() {
         let key = format!("generators.{name}");
         file.range(&key, value as f64, low as f64, high as f64);
+    }
+    for (table, ranges) in [
+        ("bases", gameplay.bases.ranges()),
+        ("dragons", gameplay.dragons.ranges()),
+        ("creatures", gameplay.creatures.ranges()),
+        ("items", gameplay.items.ranges()),
+        ("chat", gameplay.chat.ranges()),
+        ("social", gameplay.social.ranges()),
+    ] {
+        for (name, value, low, high) in ranges {
+            file.range(&format!("{table}.{name}"), value, low, high);
+        }
+    }
+    for (index, name) in gameplay.items.stored_by_punch.iter().enumerate() {
+        if ItemKind::from_str(name).is_none() {
+            let key = format!("items.stored_by_punch.{index}");
+            file.error(&key, format!("{name:?} is no item of Minecraft 1.20.1."));
+        }
     }
     for (table, left) in [
         ("prices", &gameplay.prices),

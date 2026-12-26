@@ -8,11 +8,13 @@ use valence::prelude::{bevy_ecs, Resource};
 
 mod modes;
 mod rewards;
+mod rules;
 mod shop;
 mod sounds;
 mod texts;
 pub use modes::*;
 pub use rewards::*;
+pub use rules::*;
 pub use shop::*;
 pub use sounds::*;
 pub use texts::*;
@@ -105,6 +107,12 @@ pub struct Gameplay {
     pub generators: Generators,
     pub rounds: Rounds,
     pub timeline: Timeline,
+    pub bases: Bases,
+    pub dragons: Dragons,
+    pub creatures: Creatures,
+    pub items: Items,
+    pub chat: Chat,
+    pub social: Social,
     /// Prices from before `shop.toml`, so that an old file can still be read.
     #[serde(skip_serializing)]
     pub prices: BTreeMap<String, OldPrice>,
@@ -650,6 +658,89 @@ rejoin_ticks = 3600
 split_radius = 2.0
 # Equal dropped items this close together become one stack.
 merge_radius = 0.75
+
+# What the bed of a base does for its team.
+[bases]
+# How near the bed an enemy sets off a trap, in blocks.
+trap_range = 12.0
+# How near the bed teammates get what a trap gives them.
+trap_ally_range = 20.0
+# Before the next trap of a team can go off.
+trap_cooldown_ticks = 600
+# How far around the bed the Heal Pool works.
+heal_range = 12.0
+
+# The dragons of sudden death.
+[dragons]
+# Blocks per tick.
+speed = 0.6
+# How near a dragon hits, and how far it looks for someone to swoop at.
+bite_range = 4.0
+sight = 45.0
+# Half hearts.
+damage = 10.0
+# How long it circles after a hit.
+rest_ticks = 100
+# Most placed blocks that one tears out every half second. 0: none.
+blocks_broken = 4
+
+# The Bed Bug and the Dream Defender.
+[creatures]
+# How far they look for someone to chase, and the time between two blows.
+sight = 24.0
+blow_ticks = 20
+# Health and damage in half hearts, speed in blocks per tick, and how many one
+# player may have at once.
+bed_bug_health = 8.0
+bed_bug_damage = 1.0
+bed_bug_speed = 0.2
+bed_bug_seconds = 15
+bed_bug_most = 5
+dream_defender_health = 100.0
+dream_defender_damage = 5.0
+dream_defender_speed = 0.14
+dream_defender_seconds = 240
+dream_defender_most = 3
+
+# What some items do.
+[items]
+# What punching a chest puts into it.
+stored_by_punch = ["iron_ingot", "gold_ingot", "diamond", "emerald"]
+# How long magic milk keeps traps quiet.
+milk_ticks = 600
+# How long placed water stays, and how far a sponge soaks it up.
+water_ticks = 100
+sponge_reach = 3
+# A golden apple, and the half hearts of each level of Absorption.
+apple_regeneration_level = 2
+apple_regeneration_ticks = 100
+apple_absorption_ticks = 2400
+absorption_health = 4.0
+
+# What players may write.
+[chat]
+# The most letters of a message. Clients before 1.11 cannot type more than 100.
+longest = 100
+# This many messages can come at once, then one every `pace_ticks`.
+burst = 3
+pace_ticks = 20
+# How long the same message is refused, and the time between two shouts.
+repeat_ticks = 100
+shout_ticks = 600
+
+# Parties and friends.
+[social]
+# The most players in a party.
+party_players = 16
+# How long an invite can be answered, and how long the place of someone who
+# disconnected is kept.
+party_invite_ticks = 1200
+party_away_ticks = 6000
+# The most friends, the most open requests of one player, and how long a request
+# can be answered.
+friends = 200
+friend_requests = 10
+friend_request_ticks = 6000
 
 # What happens in a match and when, in seconds after its start. Listing any
 # replaces the whole list. A match without "time_up" can go on for ever.

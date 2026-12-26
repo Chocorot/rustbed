@@ -118,8 +118,15 @@ with the file, the line and what is wrong.
   maps that do not say it in their own [`map.toml`](maps.md#maptoml);
   `[rounds]` respawn and result times; `[[timeline.events]]` the second of a
   match at which generators improve, beds go, dragons come and it ends.
+- `[bases]` where traps and the Heal Pool work; `[dragons]` and `[creatures]` how
+  strong and how fast they are; `[items]` magic milk, water, golden apples and what a
+  punch stores in a chest.
+- `[chat]` longest message, how many at once, time between shouts; `[social]` how big
+  a party is, how many friends, how long invites last.
 - `[healing]` how fast health comes back; `[projectiles]` thrown items, arrows,
   fireballs, TNT and explosions; `[speeds]` flying and attack speed.
+- After a `reload` these rules count at once, also in matches that are being played.
+  Prices do not: a match keeps the shop it started with.
 - **Older versions** had `[prices]` and `[upgrades]` here. Prices that you changed
   move to `shop.toml` at the first start; delete these sections after it.
 

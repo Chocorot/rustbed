@@ -16,12 +16,8 @@ use super::signals::ProjectileLanded;
 use super::utility::{aimed, correct, take_one};
 use super::{physics, GameSet};
 use crate::arena;
-use crate::config::Gameplay;
+use crate::config::{Creatures, Gameplay};
 
-/// How far a creature looks for someone to chase.
-const SIGHT: f64 = 24.0;
-/// Ticks between two blows.
-const BLOW: i64 = 20;
 /// Downward speed gained each tick, in blocks per tick.
 const GRAVITY: f64 = 0.08;
 
@@ -45,25 +41,25 @@ struct Traits {
 }
 
 impl Species {
-    fn traits(self) -> Traits {
+    fn traits(self, rules: &Creatures) -> Traits {
         match self {
             Self::BedBug => Traits {
                 name: "Bed Bug",
-                health: 8.0,
-                damage: 1.0,
-                speed: 0.2,
-                seconds: 15,
-                most: 5,
+                health: rules.bed_bug_health,
+                damage: rules.bed_bug_damage,
+                speed: rules.bed_bug_speed,
+                seconds: rules.bed_bug_seconds,
+                most: rules.bed_bug_most,
                 width: 0.4,
                 height: 0.3,
             },
             Self::DreamDefender => Traits {
                 name: "Dream Defender",
-                health: 100.0,
-                damage: 5.0,
-                speed: 0.14,
-                seconds: 240,
-                most: 3,
+                health: rules.dream_defender_health,
+                damage: rules.dream_defender_damage,
+                speed: rules.dream_defender_speed,
+                seconds: rules.dream_defender_seconds,
+                most: rules.dream_defender_most,
                 width: 1.4,
                 height: 2.7,
             },
@@ -82,8 +78,10 @@ pub struct Mob {
     fall: f64,
 }
 
+#[allow(clippy::too_many_arguments)] // All that a creature starts with.
 fn spawn(
     commands: &mut Commands,
+    rules: &Creatures,
     species: Species,
     id: MatchId,
     owner: Entity,
@@ -91,17 +89,17 @@ fn spawn(
     position: DVec3,
     tick: i64,
 ) {
-    let kind = species.traits();
+    let kind = species.traits(rules);
     let mob = Mob {
         species,
         owner,
         team,
         health: kind.health,
         until: tick + kind.seconds * 20,
-        next_blow: tick + BLOW,
+        next_blow: tick + rules.blow_ticks,
         fall: 0.0,
     };
-    let name = CustomName(Some(label(species, kind.seconds).into_text()));
+    let name = CustomName(Some(label(kind.name, kind.seconds).into_text()));
     let position = Position::new(position);
     let layer = EntityLayerId(id);
     let entity = match species {
@@ -127,35 +125,43 @@ fn spawn(
     commands.entity(entity).insert((mob, MatchScoped(id)));
 }
 
-fn label(species: Species, seconds: i64) -> String {
-    format!("{} [{seconds}s]", species.traits().name)
+fn label(name: &str, seconds: i64) -> String {
+    format!("{name} [{seconds}s]")
 }
 
 /// Whether the player may have another.
-fn room(mobs: &Query<&Mob, Without<Despawned>>, owner: Entity, species: Species) -> bool {
+fn room(
+    rules: &Creatures,
+    mobs: &Query<&Mob, Without<Despawned>>,
+    owner: Entity,
+    species: Species,
+) -> bool {
     let owned = mobs
         .iter()
         .filter(|mob| mob.owner == owner && mob.species == species);
-    owned.count() < species.traits().most
+    owned.count() < species.traits(rules).most
 }
 
 /// A bed bug comes out where the snowball lands.
 fn hatch(
     mut commands: Commands,
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
     players: Query<&Player, Without<Despawned>>,
     mobs: Query<&Mob, Without<Despawned>>,
     mut landed: EventReader<ProjectileLanded>,
 ) {
+    let rules = &gameplay.creatures;
     for event in landed.read() {
         if event.item != ItemKind::Snowball || !matches.get(event.id).is_ok_and(Match::playing) {
             continue;
         }
         let team = players.get(event.owner).ok().and_then(|player| player.team);
-        if let Some(team) = team.filter(|_| room(&mobs, event.owner, Species::BedBug)) {
+        if let Some(team) = team.filter(|_| room(rules, &mobs, event.owner, Species::BedBug)) {
             spawn(
                 &mut commands,
+                rules,
                 Species::BedBug,
                 event.id,
                 event.owner,
@@ -176,6 +182,7 @@ fn summon(
     mut events: EventReader<InteractBlockEvent>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
 ) {
+    let rules = &gameplay.creatures;
     for event in events.read() {
         let Ok(mut entry) = clients.get_mut(event.client) else {
             continue;
@@ -196,12 +203,13 @@ fn summon(
         let Some(team) = entry.player.team else {
             continue;
         };
-        if !game.playing() || !free || !room(&mobs, event.client, species) {
+        if !game.playing() || !free || !room(rules, &mobs, event.client, species) {
             continue;
         }
         take_one(&mut entry, slot);
         spawn(
             &mut commands,
+            rules,
             species,
             id,
             event.client,
@@ -240,7 +248,7 @@ fn hit(
             continue;
         };
         let eye = physics::eye(entry.position.0, entry.entity_flags.sneaking());
-        let kind = mob.species.traits();
+        let kind = mob.species.traits(&gameplay.creatures);
         let near = position.0 + DVec3::Y * kind.height.min(eye.y - position.0.y).max(0.0);
         let reach = gameplay.combat.attack_reach + kind.width / 2.0;
         if seat.id != layer.0 || seat.team == mob.team || eye.distance_squared(near) > reach * reach
@@ -257,6 +265,7 @@ fn hit(
 fn think(
     mut commands: Commands,
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     matches: Query<(&Match, &ChunkLayer), Without<Despawned>>,
     mut mobs: Query<
         (
@@ -275,13 +284,14 @@ fn think(
     mut hurts: EventWriter<Hurt>,
 ) {
     let tick = server.current_tick();
+    let rules = &gameplay.creatures;
     for (entity, mut mob, mut position, mut look, mut head, mut ground, mut name, layer) in
         &mut mobs
     {
         let Ok((game, chunk)) = matches.get(layer.0) else {
             continue;
         };
-        let kind = mob.species.traits();
+        let kind = mob.species.traits(rules);
         let here = players.get(mob.owner).is_ok_and(|(_, player, _)| {
             player.match_id == Some(layer.0) && player.team == Some(mob.team)
         });
@@ -290,7 +300,7 @@ fn think(
             continue;
         }
         let left = (mob.until - tick + 19) / 20;
-        let text = CustomName(Some(label(mob.species, left).into_text()));
+        let text = CustomName(Some(label(kind.name, left).into_text()));
         if *name != text {
             *name = text;
         }
@@ -303,7 +313,7 @@ fn think(
                 player
                     .alive()
                     .is_some_and(|seat| seat.id == layer.0 && seat.team != mob.team)
-                    && other.0.distance_squared(position.0) <= SIGHT * SIGHT
+                    && other.0.distance_squared(position.0) <= rules.sight * rules.sight
             })
             .min_by(|a, b| {
                 let [a, b] = [a, b].map(|player| player.2 .0.distance_squared(position.0));
@@ -323,7 +333,7 @@ fn think(
                 step = towards * kind.speed.min(distance);
             }
             if distance <= touching && offset.y.abs() < kind.height + 0.5 && tick >= mob.next_blow {
-                mob.next_blow = tick + BLOW;
+                mob.next_blow = tick + rules.blow_ticks;
                 hurts.send(Hurt {
                     victim,
                     attacker: Some(mob.owner),

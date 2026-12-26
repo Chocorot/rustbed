@@ -14,14 +14,10 @@ use super::matches::Match;
 use super::player::Player;
 use super::timer::Timer;
 use super::GameSet;
+use crate::config::Gameplay;
 use crate::server::save::{load_json, Saver};
 use crate::server::DataDir;
 
-/// How long a request can be accepted.
-const REQUEST_TICKS: i64 = 5 * 60 * 20;
-const MOST_FRIENDS: usize = 200;
-/// Requests that one player may have open.
-const MOST_REQUESTS: usize = 10;
 const VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -144,6 +140,7 @@ impl Disk<'_> {
 /// Everyone who is connected.
 #[derive(bevy_ecs::system::SystemParam)]
 struct People<'w, 's> {
+    gameplay: Res<'w, Gameplay>,
     all: Query<
         'w,
         's,
@@ -244,15 +241,16 @@ impl Friends {
         if mine.clone().any(|request| request.to.0 == other.0) {
             return Err(format!("You asked {} a moment ago.", other.1));
         }
-        if mine.count() >= MOST_REQUESTS {
+        if mine.count() >= people.gameplay.social.friend_requests {
             return Err("You have asked many players. Wait until they answer.".into());
         }
-        self.room(own.0, &other)?;
+        self.room(own.0, &other, people)?;
         replies.send(Reply::to_player(
             asker.player,
             format!("§eYou sent a friend request to §7{}§e.", other.1),
         ));
-        let minutes = REQUEST_TICKS / 1200;
+        let open = people.gameplay.social.friend_request_ticks;
+        let minutes = (open + 1199) / 1200;
         let text = format!(
             "§7{} §ewants to be your friend. You have §c{minutes} §eminutes.",
             own.1
@@ -264,20 +262,19 @@ impl Friends {
         self.requests.push(Request {
             from: own.clone(),
             to: other,
-            until: Timer::after(asker.tick, REQUEST_TICKS),
+            until: Timer::after(asker.tick, open),
             denied: false,
         });
         Ok(())
     }
 
     /// Whether both can have one more friend.
-    fn room(&self, own: Uuid, other: &(Uuid, String)) -> Answer {
-        if self.of(own).count() >= MOST_FRIENDS {
-            return Err(format!(
-                "You have {MOST_FRIENDS} friends, which is the most."
-            ));
+    fn room(&self, own: Uuid, other: &(Uuid, String), people: &People) -> Answer {
+        let most = people.gameplay.social.friends;
+        if self.of(own).count() >= most {
+            return Err(format!("You have {most} friends, which is the most."));
         }
-        if self.of(other.0).count() >= MOST_FRIENDS {
+        if self.of(other.0).count() >= most {
             return Err(format!("{} cannot have more friends.", other.1));
         }
         Ok(())
@@ -302,7 +299,7 @@ impl Friends {
     ) -> Answer {
         let index = self.asked(asker, from)?;
         let from = self.requests[index].from.clone();
-        self.room(asker.own.0, &from)?;
+        self.room(asker.own.0, &from, people)?;
         self.join(&asker.own, &from);
         // Also one that went the other way.
         let pair = [asker.own.0, from.0];

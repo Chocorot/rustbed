@@ -11,12 +11,10 @@ use super::shop::{self, BuyRequest};
 use super::signals::{PurchaseRefused, Refusal, UpgradeBought};
 use super::{items, GameSet};
 use crate::arena;
-use crate::config::{Cost, Level, Perk, Prices, Shop, Trap, Upgrade, QUEUE};
+use crate::config::{Cost, Gameplay, Level, Perk, Prices, Shop, Trap, Upgrade, QUEUE};
 
 /// How often the effects of upgrades are given again.
 const PULSE: i64 = 20;
-/// How near the bed the heal pool works, in blocks.
-const HEAL_RANGE: f64 = 12.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Upgrades {
@@ -247,6 +245,7 @@ fn buy(
 /// Gives haste to teams that own it, and healing near a base with a heal pool.
 fn pulse(
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
     players: Query<(Entity, &Player, &Position), Without<Despawned>>,
     mut effects: EventWriter<ApplyEffect>,
@@ -254,6 +253,7 @@ fn pulse(
     if server.current_tick() % PULSE != 0 {
         return;
     }
+    let range = gameplay.bases.heal_range;
     for (entity, player, position) in &players {
         let Some(seat) = player.alive() else {
             continue;
@@ -275,7 +275,7 @@ fn pulse(
             give(StatusEffect::Haste, upgrades.haste);
         }
         let base = arena::center(game.base(seat.team).bed.foot);
-        if upgrades.heal_pool && position.0.distance_squared(base) <= HEAL_RANGE * HEAL_RANGE {
+        if upgrades.heal_pool && position.0.distance_squared(base) <= range * range {
             give(StatusEffect::Regeneration, 1);
         }
     }

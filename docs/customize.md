@@ -1,5 +1,16 @@
 # Making it yours
 
+| To change | Look at |
+| --- | --- |
+| The lobby, NPCs, floating texts, leaderboards | [`places.toml`](#placestoml), or the [commands](#in-game) |
+| What is sold, prices, upgrades, traps | [`shop.toml`](#shoptoml) |
+| The server's name, sidebar, titles, chat | [`texts.toml`](#textstoml) |
+| Sounds | [`sounds.toml`](#soundstoml) |
+| Experience, levels, titles, challenges | [`rewards.toml`](#rewardstoml) |
+| Game modes | [`modes.toml`](#modestoml) |
+| Damage, speeds, timings, dragons, chat limits | [`gameplay.toml`](hosting.md#gameplaytoml) |
+| Generators and protection of one map | [`map.toml`](maps.md#maptoml) |
+
 What a host can change without code, file by file. Change a file, then run
 `reload` in the console, or `/reload` in game as an admin. A mistake changes
 nothing: the console names the file and the line, and the old values stay.

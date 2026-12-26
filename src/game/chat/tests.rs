@@ -1,5 +1,5 @@
 use super::{death_line, Guard};
-use crate::config::Texts;
+use crate::config::{Chat, Texts};
 use crate::game::combat::Cause;
 use crate::game::support::*;
 
@@ -9,14 +9,14 @@ fn heard_line(client: &mut MockClientHelper, part: &str) -> bool {
 
 #[test]
 fn fast_and_repeated_messages_are_refused() {
-    let mut guard = Guard::default();
-    assert!(guard.allow("a", 1000).is_ok());
-    assert!(guard.allow("a", 1001).is_err(), "the same again");
-    assert!(guard.allow("b", 1001).is_ok());
-    assert!(guard.allow("c", 1001).is_ok());
-    assert!(guard.allow("d", 1001).is_err(), "too quickly");
-    assert!(guard.allow("d", 1021).is_ok());
-    assert!(guard.allow("a", 1200).is_ok());
+    let (mut guard, rules) = (Guard::default(), Chat::default());
+    assert!(guard.allow(&rules, "a", 1000).is_ok());
+    assert!(guard.allow(&rules, "a", 1001).is_err(), "the same again");
+    assert!(guard.allow(&rules, "b", 1001).is_ok());
+    assert!(guard.allow(&rules, "c", 1001).is_ok());
+    assert!(guard.allow(&rules, "d", 1001).is_err(), "too quickly");
+    assert!(guard.allow(&rules, "d", 1021).is_ok());
+    assert!(guard.allow(&rules, "a", 1200).is_ok());
 }
 
 #[test]

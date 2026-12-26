@@ -26,9 +26,6 @@ use super::signals::PlayerHurt;
 use super::{physics, GameSet};
 use crate::config::{Gameplay, Speeds};
 
-/// Health that each level of Absorption adds in golden hearts.
-const ABSORPTION: f32 = 4.0;
-
 /// Gives a player an effect. Everything that does so sends this.
 #[derive(Event, Clone, Copy, Debug)]
 pub struct ApplyEffect {
@@ -87,7 +84,7 @@ impl Effects {
 
     /// Adds an effect. The same one refreshes its time, a stronger one takes
     /// its place, and a weaker one does nothing.
-    fn apply(&mut self, new: Active) {
+    fn apply(&mut self, new: Active, absorption: f32) {
         let old = self.active.iter_mut().find(|old| old.effect == new.effect);
         let taken = match old {
             Some(old) if new.level < old.level => return,
@@ -106,7 +103,7 @@ impl Effects {
             }
         };
         if new.effect == StatusEffect::Absorption {
-            self.absorption = ABSORPTION * f32::from(taken);
+            self.absorption = absorption * f32::from(taken);
         }
     }
 }
@@ -118,6 +115,7 @@ fn add(mut commands: Commands, players: Query<Entity, Added<Player>>) {
 }
 
 fn apply(
+    gameplay: Res<Gameplay>,
     server: Res<Server>,
     mut wanted: EventReader<ApplyEffect>,
     mut players: Query<(&Player, &mut Effects), Without<Despawned>>,
@@ -128,11 +126,14 @@ fn apply(
             continue;
         };
         if player.alive().is_some() && event.level > 0 && event.ticks > 0 {
-            effects.apply(Active {
-                effect: event.effect,
-                level: event.level,
-                until: tick.saturating_add(event.ticks),
-            });
+            effects.apply(
+                Active {
+                    effect: event.effect,
+                    level: event.level,
+                    until: tick.saturating_add(event.ticks),
+                },
+                gameplay.items.absorption_health,
+            );
         }
     }
 }

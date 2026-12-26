@@ -6,7 +6,16 @@ use rand::{Rng, SeedableRng};
 use super::{Chest, Owner};
 use crate::game::combat::{Cause, Hurt};
 use crate::game::items;
+use crate::game::signals::TrapTriggered;
 use crate::game::support::*;
+
+/// What a punch stores, unless the host says something else.
+const STORED: [ItemKind; 4] = [
+    ItemKind::IronIngot,
+    ItemKind::GoldIngot,
+    ItemKind::Diamond,
+    ItemKind::Emerald,
+];
 
 /// Three players in a running Solo match, the second moved into the team of the
 /// first, so that two can share a team chest.
@@ -258,7 +267,7 @@ fn totals(app: &mut App, players: &[Entity]) -> BTreeMap<String, i32> {
     let mut drops = world.query::<(&drops::Drop, &valence::entity::item::Stack)>();
     for (drop, stack) in drops.iter(world) {
         // `thrown` leaves out resources.
-        if drop.site.is_none() && super::STORED.contains(&stack.0.item) {
+        if drop.site.is_none() && STORED.contains(&stack.0.item) {
             add(&stack.0);
         }
     }
@@ -569,7 +578,7 @@ fn one_punch_stores_every_resource_whatever_is_in_the_hand() {
     }
     reach_for(&mut app, first, &mut one, base.team_chest, true);
     let inventory = app.world().get::<Inventory>(first).unwrap();
-    for kind in super::STORED {
+    for kind in STORED {
         assert_eq!(items::balance(inventory, kind), 0, "{kind:?}");
     }
     assert_eq!(items::balance(inventory, base.wool().0), 16);
@@ -606,4 +615,39 @@ fn a_punch_that_stores_sounds_like_the_chest_closing() {
             assert_eq!(sounds, wanted);
         }
     }
+}
+
+#[test]
+fn a_host_says_what_a_punch_stores_and_how_near_a_trap_is() {
+    let mut app = setup(true);
+    let mut rules = Gameplay::default();
+    rules.items.stored_by_punch = vec!["obsidian".to_owned(), "wooden_sword".to_owned()];
+    rules.bases.trap_range = 2.0;
+    app.insert_resource(rules);
+    let [(first, mut one, base), _, (enemy, ..)] = team_of_two(&mut app);
+    one.send(&UpdateSelectedSlotC2s { slot: 0 });
+    give(&mut app, first, 9, ItemKind::IronIngot, 5);
+    give(&mut app, first, 10, ItemKind::Obsidian, 3);
+    reach_for(&mut app, first, &mut one, base.team_chest, true);
+    let inventory = app.world().get::<Inventory>(first).unwrap();
+    assert_eq!(items::balance(inventory, ItemKind::IronIngot), 5);
+    assert_eq!(items::balance(inventory, ItemKind::Obsidian), 0);
+    // Their own sword stays with them even so.
+    assert_eq!(items::balance(inventory, ItemKind::WoodenSword), 1);
+
+    record::<TrapTriggered>(&mut app);
+    let id = player(&app, first).match_id.unwrap();
+    let team = player(&app, first).team.unwrap();
+    let mut game = app.world_mut().get_mut::<Match>(id).unwrap();
+    game.teams[team].upgrades.traps[0] = Some(0);
+    let bed = arena::center(base.bed.foot);
+    move_player(&mut app, enemy, bed + DVec3::new(3.0, 0.5, 0.0));
+    tick(&mut app, 3);
+    assert!(
+        recorded::<TrapTriggered>(&app).is_empty(),
+        "three blocks away"
+    );
+    move_player(&mut app, enemy, bed + DVec3::new(1.0, 0.5, 0.0));
+    tick(&mut app, 3);
+    assert_eq!(recorded::<TrapTriggered>(&app).len(), 1);
 }

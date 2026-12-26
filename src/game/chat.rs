@@ -17,16 +17,8 @@ use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::signals::*;
 use super::stats::Profile;
-use crate::config::{Rewards, Say, Texts, TimelineStep, Values};
+use crate::config::{Chat, Gameplay, Rewards, Say, Texts, TimelineStep, Values};
 
-/// The longest message.
-const LENGTH: usize = 100;
-/// A player may send this many messages at once, then one every `PACE` ticks.
-const BURST: i64 = 3;
-const PACE: i64 = 20;
-/// Ticks within which the same line is refused.
-const REPEAT: i64 = 100;
-const SHOUT_TICKS: i64 = 600;
 /// What a player has said lately.
 #[derive(Component, Default)]
 struct Guard {
@@ -41,14 +33,14 @@ struct Guard {
 
 impl Guard {
     /// Whether a message may go out now.
-    fn allow(&mut self, text: &str, tick: i64) -> Result<(), Say> {
-        if text == self.last && tick - self.last_at < REPEAT {
+    fn allow(&mut self, rules: &Chat, text: &str, tick: i64) -> Result<(), Say> {
+        if text == self.last && tick - self.last_at < rules.repeat_ticks {
             return Err(Say::ChatSaidAlready);
         }
-        if self.used_until.max(tick) - tick > (BURST - 1) * PACE {
+        if self.used_until.max(tick) - tick > (rules.burst - 1) * rules.pace_ticks {
             return Err(Say::ChatTooQuick);
         }
-        self.used_until = self.used_until.max(tick) + PACE;
+        self.used_until = self.used_until.max(tick) + rules.pace_ticks;
         self.last = text.to_owned();
         self.last_at = tick;
         Ok(())
@@ -205,6 +197,7 @@ fn route(
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn talk(
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     parties: Res<Parties>,
     mut typed: EventReader<ChatMessageEvent>,
     mut invoked: EventReader<CommandInvoked>,
@@ -216,6 +209,7 @@ fn talk(
 ) {
     let tick = server.current_tick();
     let texts = &names.texts;
+    let rules = &gameplay.chat;
     let said = typed
         .read()
         .map(|event| (event.client, event.message.to_string(), Channel::Near));
@@ -239,7 +233,7 @@ fn talk(
             Some((name, rest)) if channel == Channel::Private => (name, rest),
             _ => ("", message.as_str()),
         };
-        let text = format::clean(message, LENGTH);
+        let text = format::clean(message, rules.longest);
         let Ok(mut guard) = guards.get_mut(speaker) else {
             continue;
         };
@@ -299,12 +293,12 @@ fn talk(
                 continue;
             }
         }
-        if let Err(why) = guard.allow(&text, tick) {
+        if let Err(why) = guard.allow(rules, &text, tick) {
             tell(speaker, texts.say(why, &[]));
             continue;
         }
         if shout {
-            guard.shout_from = tick + SHOUT_TICKS;
+            guard.shout_from = tick + rules.shout_ticks;
         }
         if let Some(partner) = partner {
             // Not for the log either.

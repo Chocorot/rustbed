@@ -160,14 +160,6 @@ fn lid(
     }
 }
 
-/// What a punch puts into a chest.
-const STORED: [ItemKind; 4] = [
-    ItemKind::IronIngot,
-    ItemKind::GoldIngot,
-    ItemKind::Diamond,
-    ItemKind::Emerald,
-];
-
 /// Right clicks open chests; punching one puts all resources in.
 #[allow(clippy::too_many_arguments)] // What opening a chest touches.
 fn use_chests(
@@ -189,6 +181,13 @@ fn use_chests(
         .read()
         .filter(|event| event.state == DiggingState::Start);
     let punches = punches.map(|event| (event.client, event.position, true));
+    let listed = &gameplay.items.stored_by_punch;
+    // Gear that belongs to its player stays with them.
+    let stored_by_punch = |stack: &ItemStack| {
+        !stack.is_empty()
+            && !items::bound(stack)
+            && listed.iter().any(|name| name == stack.item.to_str())
+    };
     for (player, pos, punch) in clicks.chain(punches) {
         let Ok(mut entry) = clients.get_mut(player) else {
             continue;
@@ -208,10 +207,7 @@ fn use_chests(
         let held = entry.inventory.slot(slot).clone();
         if !in_reach(&gameplay, eye, pos, 0.0)
             || (!punch && sneaking && !held.is_empty())
-            || (punch
-                && STORED
-                    .iter()
-                    .all(|&item| items::balance(&entry.inventory, item) == 0))
+            || (punch && !items::storage().any(|slot| stored_by_punch(entry.inventory.slot(slot))))
         {
             continue;
         }
@@ -229,7 +225,7 @@ fn use_chests(
             let mut stored = false;
             for slot in items::storage() {
                 let stack = entry.inventory.slot(slot).clone();
-                if stack.is_empty() || !STORED.contains(&stack.item) {
+                if !stored_by_punch(&stack) {
                     continue;
                 }
                 let left = deposit(&mut slots, &stack);

@@ -10,13 +10,7 @@ use super::player::Player;
 use super::signals::TrapTriggered;
 use super::GameSet;
 use crate::arena;
-
-/// How near the bed an enemy sets off a trap, in blocks.
-const RANGE: f64 = 12.0;
-/// How near the bed teammates get the Counter-Offensive bonus.
-const ALLY_RANGE: f64 = 20.0;
-/// Ticks before a team's next trap can go off.
-const COOLDOWN: i64 = 600;
+use crate::config::Gameplay;
 
 /// A player who drank magic milk sets off no traps until this tick.
 #[derive(Component, Clone, Copy)]
@@ -30,6 +24,7 @@ struct Cooldowns(Vec<i64>);
 fn spring(
     mut commands: Commands,
     server: Res<Server>,
+    gameplay: Res<Gameplay>,
     mut matches: Query<(Entity, &mut Match, Option<&mut Cooldowns>), Without<Despawned>>,
     players: Query<(Entity, &Player, &Position, Option<&TrapImmunity>), Without<Despawned>>,
     mut effects: Query<&mut Effects>,
@@ -37,6 +32,7 @@ fn spring(
     mut triggered: EventWriter<TrapTriggered>,
 ) {
     let tick = server.current_tick();
+    let rules = &gameplay.bases;
     for (id, mut game, cooldowns) in &mut matches {
         let Some(mut cooldowns) = cooldowns else {
             commands.entity(id).insert(Cooldowns::default());
@@ -66,21 +62,21 @@ fn spring(
                     .alive()
                     .is_some_and(|seat| seat.id == id && seat.team != team)
                     && immune.is_none_or(|immune| tick >= immune.0)
-                    && near(position, RANGE)
+                    && near(position, rules.trap_range)
             });
             let Some((intruder, ..)) = intruder else {
                 continue;
             };
             let queue = &mut game.teams[team].upgrades.traps;
             *queue = [queue[1], queue[2], None];
-            cooldowns.0[team] = tick + COOLDOWN;
+            cooldowns.0[team] = tick + rules.trap_cooldown_ticks;
             let mut targets = vec![intruder];
             if trap.for_team {
                 let allies = players.iter().filter(|(_, player, position, _)| {
                     player
                         .alive()
                         .is_some_and(|seat| seat.id == id && seat.team == team)
-                        && near(position, ALLY_RANGE)
+                        && near(position, rules.trap_ally_range)
                 });
                 targets = allies.map(|(entity, ..)| entity).collect();
             }
