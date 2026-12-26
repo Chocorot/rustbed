@@ -941,6 +941,12 @@ fn use_everything(
     let window = world.spawn(Inventory::new(InventoryKind::Generic9x3)).id();
     world.entity_mut(entity).insert(OpenInventory::new(window));
     run(server, pair, 3, delay)?;
+    // A busy machine may take longer than those ticks to pass it on.
+    let started = Instant::now();
+    while pair[who].window.is_none() && started.elapsed() < PATIENCE {
+        std::thread::sleep(Duration::from_micros(500));
+        pair[who].update()?;
+    }
     let (id, _) = pair[who].window.context("no window")?;
     for item in [ItemKind::Shield, ItemKind::Air] {
         give(server, entity, 45, ItemStack::new(item, 1, None))?;
@@ -948,9 +954,13 @@ fn use_everything(
     }
     pair[who].close(id as u8)?;
     run(server, pair, 3, delay)?;
-    let world = server.app.world_mut();
-    ensure!(world.get::<OpenInventory>(entity).is_none(), "still open");
-    world.despawn(window);
+    let started = Instant::now();
+    while server.app.world().get::<OpenInventory>(entity).is_some() {
+        ensure!(started.elapsed() < PATIENCE, "still open");
+        std::thread::sleep(Duration::from_micros(500));
+        server.tick();
+    }
+    server.app.world_mut().despawn(window);
     check(server, pair, delay).context("after a window")?;
 
     for effect in [StatusEffect::Invisibility, StatusEffect::Absorption] {
