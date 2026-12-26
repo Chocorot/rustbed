@@ -110,13 +110,6 @@ pub fn currency(currency: Currency) -> ItemKind {
     }
 }
 
-pub fn is_currency(item: ItemKind) -> bool {
-    matches!(
-        item,
-        ItemKind::IronIngot | ItemKind::GoldIngot | ItemKind::Diamond | ItemKind::Emerald
-    )
-}
-
 /// An item that is told apart from others of its kind.
 pub fn tagged(kind: ItemKind, count: i8, tag: &str) -> ItemStack {
     ItemStack::new(kind, count, Some(compound!(TAG => tag.to_owned())))

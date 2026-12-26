@@ -70,3 +70,35 @@ fn a_respawn_is_counted_down() {
     assert_has(&found, "RESPAWNED!");
     assert_eq!(found.len(), 6, "once each: {found:#?}");
 }
+
+#[test]
+fn what_is_picked_up_together_is_counted_together() {
+    let mut app = setup(true);
+    let [(first, _client, _), _] = solo(&mut app);
+    record::<crate::game::ui::ShowActionBar>(&mut app);
+    let id = match_of(&app, Mode::Solo);
+    let pick = |app: &mut App, kinds: &[(ItemKind, i8)]| {
+        for &(item, count) in kinds {
+            app.world_mut().send_event(signals::ItemPickedUp {
+                id,
+                player: first,
+                dropped: Default::default(),
+                item,
+                count,
+                partial: false,
+            });
+        }
+        app.update();
+        let said = recorded::<crate::game::ui::ShowActionBar>(app);
+        said.last().unwrap().text.clone()
+    };
+    let (iron, gold) = (ItemKind::IronIngot, ItemKind::GoldIngot);
+    assert_eq!(
+        pick(&mut app, &[(iron, 3), (gold, 1), (iron, 2)]),
+        "§f+5 Iron  §6+1 Gold"
+    );
+    tick(&mut app, 10);
+    assert_eq!(pick(&mut app, &[(gold, 2)]), "§f+5 Iron  §6+3 Gold");
+    tick(&mut app, 40);
+    assert_eq!(pick(&mut app, &[(iron, 1)]), "§f+1 Iron");
+}

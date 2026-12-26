@@ -79,9 +79,11 @@ fn players_hear_what_happens_but_nothing_twice() {
     client.send(&drop);
     // It flies before it lies.
     tick(&mut app, 45);
-    let [(landed, _, _)] = thrown(&mut app)[..] else {
-        panic!("one item on the ground");
-    };
+    let lying = thrown(&mut app);
+    let landed = lying
+        .iter()
+        .find(|(_, kind, _)| *kind == ItemKind::Obsidian);
+    let landed = landed.expect("the item is on the ground").0;
     heard(&mut client);
     heard(&mut other);
     move_player(&mut app, first, landed);

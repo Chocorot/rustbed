@@ -162,3 +162,39 @@ fn the_water_of_a_map_comes_back_when_a_block_in_it_is_broken() {
     tick(&mut app, 2);
     assert_eq!(block(&app, pos), BlockState::WATER);
 }
+
+#[test]
+fn a_broken_block_pops_out_and_can_be_picked_up() {
+    let mut app = setup(true);
+    let [(first, mut client, _), _] = solo(&mut app);
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 2.5));
+    let wool = BlockPos::new(0, 65, 5);
+    let id = match_of(&app, Mode::Solo);
+    set_block(&mut app, Mode::Solo, wool, BlockState::RED_WOOL);
+    let mut game = app.world_mut().get_mut::<Match>(id).unwrap();
+    game.placed.insert(wool);
+    give(&mut app, first, 36, ItemKind::Shears, 1);
+    client.send(&PlayerActionC2s {
+        action: PlayerAction::StartDestroyBlock,
+        position: wool,
+        direction: Direction::Up,
+        sequence: VarInt(2),
+    });
+    tick(&mut app, 30);
+    client.send(&PlayerActionC2s {
+        action: PlayerAction::StopDestroyBlock,
+        position: wool,
+        direction: Direction::Up,
+        sequence: VarInt(3),
+    });
+    tick(&mut app, 2);
+    assert!(block(&app, wool).is_air());
+    let lying = thrown(&mut app);
+    assert_eq!(lying.len(), 1);
+    assert_eq!((lying[0].1, lying[0].2), (ItemKind::RedWool, 1));
+    move_player(&mut app, first, DVec3::new(0.5, 65.0, 5.5));
+    tick(&mut app, 12);
+    assert!(thrown(&mut app).is_empty());
+    let inventory = app.world().get::<Inventory>(first).unwrap();
+    assert_eq!(items::balance(inventory, ItemKind::RedWool), 1);
+}

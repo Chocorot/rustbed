@@ -1,5 +1,6 @@
 //! Placing and digging blocks, and what may be done to a block.
 
+use rand::Rng;
 use valence::event_loop::EventLoopUpdate;
 use valence::interact_block::InteractBlockEvent;
 use valence::prelude::*;
@@ -12,7 +13,7 @@ use super::matches::{Match, MatchId};
 use super::mining::{self, Digger};
 use super::player::{Life, PlayerQuery, PlayerQueryItem};
 use super::signals::{BedBroken, BlockBroken, BlockPlaced};
-use super::{chests, items, physics};
+use super::{chests, drops, items, physics};
 use crate::arena;
 use crate::config::Gameplay;
 
@@ -166,7 +167,26 @@ struct Broken<'w> {
     bed: EventWriter<'w, BedBroken>,
 }
 
+/// Ticks before a block that was broken can be picked up, as in vanilla.
+const DROP_DELAY: i64 = 10;
+
+/// A block that a player broke pops out as its item, whatever broke it.
+fn drop_block(commands: &mut Commands, id: MatchId, pos: BlockPos, state: BlockState, tick: i64) {
+    let item = state.to_kind().to_item_kind();
+    if items::placed_block(item).is_none() {
+        return;
+    }
+    let mut rng = rand::thread_rng();
+    let mut aside = || rng.gen_range(-0.1..0.1);
+    let at = arena::center(pos) + DVec3::new(aside(), -0.125, aside());
+    let velocity = DVec3::new(aside(), 0.2, aside());
+    let stack = ItemStack::new(item, 1, None);
+    drops::toss(commands, id, at, velocity, stack, tick + DROP_DELAY);
+}
+
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn dig(
+    mut commands: Commands,
     server: Res<Server>,
     gameplay: Res<Gameplay>,
     mut matches: Query<(&mut Match, &mut ChunkLayer), Without<Despawned>>,
@@ -243,6 +263,7 @@ fn dig(
             };
             if game.placed.remove(&pos) {
                 layer.set_block(pos, beneath(&game, pos));
+                drop_block(&mut commands, seat.id, pos, state, tick);
                 broken.block.send(event);
                 continue;
             }

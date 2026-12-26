@@ -258,7 +258,7 @@ fn totals(app: &mut App, players: &[Entity]) -> BTreeMap<String, i32> {
     let mut drops = world.query::<(&drops::Drop, &valence::entity::item::Stack)>();
     for (drop, stack) in drops.iter(world) {
         // `thrown` leaves out resources.
-        if drop.thrown_until.is_some() && items::is_currency(stack.0.item) {
+        if drop.thrown_until.is_some() && super::STORED.contains(&stack.0.item) {
             add(&stack.0);
         }
     }
@@ -549,4 +549,41 @@ fn two_first_deposits_in_one_tick_go_into_one_chest() {
     tick(&mut app, 3);
     let inside: i8 = team_contents(&mut app, first).iter().map(|s| s.count).sum();
     assert_eq!(inside, 20);
+}
+
+#[test]
+fn one_punch_stores_every_resource_whatever_is_in_the_hand() {
+    let mut app = setup(true);
+    let [(first, mut one, base), _, _] = team_of_two(&mut app);
+    // The sword stays in the hand.
+    one.send(&UpdateSelectedSlotC2s { slot: 0 });
+    for (slot, kind, count) in [
+        (9, ItemKind::IronIngot, 64),
+        (20, ItemKind::IronIngot, 10),
+        (38, ItemKind::GoldIngot, 7),
+        (39, ItemKind::Diamond, 2),
+        (40, ItemKind::Emerald, 1),
+        (41, base.wool().0, 16),
+    ] {
+        give(&mut app, first, slot, kind, count);
+    }
+    reach_for(&mut app, first, &mut one, base.team_chest, true);
+    let inventory = app.world().get::<Inventory>(first).unwrap();
+    for kind in super::STORED {
+        assert_eq!(items::balance(inventory, kind), 0, "{kind:?}");
+    }
+    assert_eq!(items::balance(inventory, base.wool().0), 16);
+    let stored: Vec<_> = team_contents(&mut app, first)
+        .iter()
+        .filter(|stack| !stack.is_empty())
+        .map(|stack| (stack.item, stack.count))
+        .collect();
+    let wanted = [
+        (ItemKind::GoldIngot, 7),
+        (ItemKind::Diamond, 2),
+        (ItemKind::Emerald, 1),
+        (ItemKind::IronIngot, 64),
+        (ItemKind::IronIngot, 10),
+    ];
+    assert_eq!(stored, wanted);
 }

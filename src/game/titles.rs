@@ -1,6 +1,8 @@
 //! The big words in the middle of the screen, and the short ones above the
 //! hotbar, for what happens in a match.
 
+use std::collections::HashMap;
+
 use valence::prelude::*;
 use valence::protocol::packets::play::{SubtitleS2c, TitleFadeS2c, TitleS2c};
 use valence::protocol::WritePacket;
@@ -224,49 +226,93 @@ fn respawn_countdown(
     }
 }
 
-fn currency_name(item: ItemKind) -> Option<&'static str> {
-    Some(match item {
-        ItemKind::IronIngot => "§fIron",
-        ItemKind::GoldIngot => "§6Gold",
-        ItemKind::Diamond => "§bDiamond",
-        ItemKind::Emerald => "§2Emerald",
-        _ => return None,
-    })
+/// The resources, as the line above the hotbar names them.
+const RESOURCES: [(ItemKind, &str, &str); 4] = [
+    (ItemKind::IronIngot, "§f", "Iron"),
+    (ItemKind::GoldIngot, "§6", "Gold"),
+    (ItemKind::Diamond, "§b", "Diamond"),
+    (ItemKind::Emerald, "§2", "Emerald"),
+];
+/// How long the line stays, and pickups within that time count together.
+const GATHERED_TICKS: i64 = 30;
+
+/// What a player picked up lately, by `RESOURCES`.
+#[derive(Component, Default)]
+struct Gathered {
+    counts: [u32; 4],
+    until: i64,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Doings<'w, 's> {
-    picked: EventReader<'w, 's, ItemPickedUp>,
-    hurt: EventReader<'w, 's, PlayerHurt>,
+impl Gathered {
+    fn line(&self) -> String {
+        let kinds = RESOURCES.iter().zip(self.counts);
+        let parts = kinds.filter(|(_, count)| *count > 0);
+        let parts: Vec<_> = parts
+            .map(|((_, color, name), count)| format!("{color}+{count} {name}"))
+            .collect();
+        parts.join("  ")
+    }
 }
 
-fn bars(
-    mut events: Doings,
+/// Says what was picked up, all together.
+fn pickups(
+    mut commands: Commands,
+    server: Res<Server>,
+    mut picked: EventReader<ItemPickedUp>,
+    mut players: Query<&mut Gathered>,
+    mut bars: EventWriter<ShowActionBar>,
+) {
+    let tick = server.current_tick();
+    let mut now: HashMap<Entity, [u32; 4]> = HashMap::new();
+    for event in picked.read() {
+        if let Some(kind) = RESOURCES.iter().position(|(item, ..)| *item == event.item) {
+            now.entry(event.player).or_default()[kind] += event.count.max(0) as u32;
+        }
+    }
+    for (player, more) in now {
+        let mut fresh = Gathered::default();
+        let known = players.get_mut(player);
+        let is_new = known.is_err();
+        let mut known = known.ok();
+        let gathered = known.as_deref_mut().unwrap_or(&mut fresh);
+        if tick >= gathered.until {
+            gathered.counts = [0; 4];
+        }
+        gathered.until = tick + GATHERED_TICKS;
+        for (count, more) in gathered.counts.iter_mut().zip(more) {
+            *count += more;
+        }
+        bars.send(ShowActionBar {
+            player,
+            priority: Priority::Pickup,
+            text: gathered.line(),
+            ticks: GATHERED_TICKS,
+        });
+        if is_new {
+            commands.entity(player).insert(fresh);
+        }
+    }
+}
+
+/// Tells an archer how much health the target has left.
+fn hits(
+    mut hurt: EventReader<PlayerHurt>,
     players: Query<(&Player, &Username)>,
     mut bars: EventWriter<ShowActionBar>,
 ) {
-    let mut say = |player, priority, text| {
-        bars.send(ShowActionBar {
-            player,
-            priority,
-            text,
-            ticks: 30,
-        });
-    };
-    for event in events.picked.read() {
-        if let Some(name) = currency_name(event.item) {
-            let text = format!("§a+{} {name}", event.count);
-            say(event.player, Priority::Pickup, text);
-        }
-    }
-    for event in events.hurt.read() {
+    for event in hurt.read() {
         let shot = event.cause == Cause::Projectile && !event.lethal;
         let Some(attacker) = event.attacker.filter(|a| shot && *a != event.victim) else {
             continue;
         };
         if let Ok((victim, name)) = players.get(event.victim) {
             let text = format!("§7{} is on §c{:.1} HP", name.0, victim.health);
-            say(attacker, Priority::Target, text);
+            bars.send(ShowActionBar {
+                player: attacker,
+                priority: Priority::Target,
+                text,
+                ticks: 30,
+            });
         }
     }
 }
@@ -320,7 +366,14 @@ pub(super) fn plugin(app: &mut App) {
     app.add_event::<ShowTitle>()
         .add_systems(
             Update,
-            (match_titles, fight_titles, respawn_countdown, bars, tracker)
+            (
+                match_titles,
+                fight_titles,
+                respawn_countdown,
+                pickups,
+                hits,
+                tracker,
+            )
                 .in_set(super::LookSet::Build),
         )
         .add_systems(Update, send.in_set(super::LookSet::Show));

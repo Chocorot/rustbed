@@ -160,7 +160,15 @@ fn lid(
     }
 }
 
-/// Right clicks open chests; punching one with resources puts them in.
+/// What a punch puts into a chest.
+const STORED: [ItemKind; 4] = [
+    ItemKind::IronIngot,
+    ItemKind::GoldIngot,
+    ItemKind::Diamond,
+    ItemKind::Emerald,
+];
+
+/// Right clicks open chests; punching one puts all resources in.
 #[allow(clippy::too_many_arguments)] // What opening a chest touches.
 fn use_chests(
     mut commands: Commands,
@@ -198,7 +206,10 @@ fn use_chests(
         let held = entry.inventory.slot(slot).clone();
         if !in_reach(&gameplay, eye, pos, 0.0)
             || (!punch && sneaking && !held.is_empty())
-            || (punch && (held.is_empty() || !items::is_currency(held.item)))
+            || (punch
+                && STORED
+                    .iter()
+                    .all(|&item| items::balance(&entry.inventory, item) == 0))
         {
             continue;
         }
@@ -213,13 +224,25 @@ fn use_chests(
             |(_, chest, _)| chest.slots.clone(),
         );
         if punch {
-            let left = deposit(&mut slots, &held);
-            if left == held.count {
-                continue;
+            let mut stored = false;
+            for slot in items::storage() {
+                let stack = entry.inventory.slot(slot).clone();
+                if stack.is_empty() || !STORED.contains(&stack.item) {
+                    continue;
+                }
+                let left = deposit(&mut slots, &stack);
+                if left < stack.count {
+                    stored = true;
+                    let rest = if left == 0 {
+                        ItemStack::EMPTY
+                    } else {
+                        stack.with_count(left)
+                    };
+                    entry.inventory.set_slot(slot, rest);
+                }
             }
-            entry.inventory.set_slot(slot, held.with_count(left));
-            if left == 0 {
-                entry.inventory.set_slot(slot, ItemStack::EMPTY);
+            if !stored {
+                continue;
             }
             items::resend(&mut entry.inventory, false);
         }

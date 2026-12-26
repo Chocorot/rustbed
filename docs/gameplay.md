@@ -147,7 +147,8 @@ Right-click the chests at a base.
 - The **ender chest** holds your own items, whichever ender chest you open. Its
   contents are lost when you are eliminated or give up your place, and wait for
   you while you can still rejoin.
-- Hit a chest while holding iron, gold, diamonds or emeralds to put them in.
+- Punch a chest to put in all your iron, gold, diamonds and emeralds at once,
+  whatever you hold. What has no room stays with you.
 
 ## Utility items
 
@@ -194,8 +195,9 @@ Right-click the chests at a base.
 - **Titles** for the countdown, the start, your death and the seconds to
   respawn, a lost bed, an eliminated team, final kills, traps, beds gone, sudden
   death and the result.
-- **Above the hotbar.** Resources picked up, the health of whoever your arrow
-  hit, and, with a compass in hand, how far the nearest enemy is.
+- **Above the hotbar.** What you pick up, added up while you gather it; the
+  health of whoever your arrow hit; and, with a compass in hand, how far the
+  nearest enemy is.
 - **Floating text** over generators (tier and countdown, with a turning block),
   beds, keepers and lobby guides (with the players of each mode), and three lobby
   boards: most wins, most final kills and highest level, next to your own numbers.
@@ -332,11 +334,13 @@ Arena structures are permanent, and so are the water and lava of a map. Nothing
 can be built where a team spawns, at generators or at keepers. It is always day,
 and it never rains.
 
-Players can mine
-placed blocks and destroy either half of an enemy bed. Blocks take as long as in
-Minecraft: the right tool, Efficiency and Haste are faster; water and being in
-the air are slower. Falling more than three blocks hurts, unless water, a ladder,
-a vine or a cobweb stops you. Falling into the void is lethal.
+Players can mine placed blocks and destroy either half of an enemy bed. A mined
+block drops as an item; one that an explosion destroys is gone. Blocks take as
+long as in Minecraft: the right tool, Efficiency and Haste are faster; water and
+being in the air are slower.
+
+Falling more than three blocks hurts, unless water, a ladder, a vine or a cobweb
+stops you. Falling into the void is lethal.
 
 ## Results
 
