@@ -32,7 +32,7 @@ const SIGHT: f64 = 6.0;
 #[derive(Clone, Copy)]
 pub enum Kind {
     Queue(Mode),
-    Shop { team: usize, upgrades: bool },
+    Shop { upgrades: bool },
 }
 
 #[derive(Component, Clone, Copy)]
@@ -74,10 +74,10 @@ fn spawn(
     numbers.0 += 1;
     // Sunny, Noor and Ari on new releases; Steve or Alex on old ones.
     let (skin, lines) = match kind {
-        Kind::Shop {
-            upgrades: false, ..
-        } => (16, vec!["§e§lITEM SHOP".into(), "§7RIGHT CLICK".into()]),
-        Kind::Shop { upgrades: true, .. } => {
+        Kind::Shop { upgrades: false } => {
+            (16, vec!["§e§lITEM SHOP".into(), "§7RIGHT CLICK".into()])
+        }
+        Kind::Shop { upgrades: true } => {
             (5, vec!["§b§lTEAM UPGRADES".into(), "§7RIGHT CLICK".into()])
         }
         Kind::Queue(mode) => (10 + 2 * mode.index() as u32 % 8, guide_lines(mode, 0)),
@@ -170,10 +170,7 @@ fn keepers(
         for base in &game.map.bases {
             for (upgrades, yaw) in [(false, base.shop_yaw), (true, base.upgrades_yaw)] {
                 let pos = base.keeper(upgrades);
-                let kind = Kind::Shop {
-                    team: base.index,
-                    upgrades,
-                };
+                let kind = Kind::Shop { upgrades };
                 spawn(&mut commands, &mut numbers, event.id, pos, yaw, kind);
             }
         }
@@ -181,11 +178,11 @@ fn keepers(
 }
 
 /// A right click on a guide or keeper.
-#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // A system asks for all that it uses.
 fn interact(
     mut events: EventReader<InteractEntityEvent>,
     npcs: Query<(&Npc, &Position, &EntityLayerId, &EntityId), Without<Despawned>>,
-    players: Query<(&Player, &Position, &EntityLayerId), Without<Despawned>>,
+    players: Query<(&Position, &EntityLayerId), (With<Player>, Without<Despawned>)>,
     mut viewers: Query<(&mut Client, &VisibleChunkLayer), Without<Despawned>>,
     mut choose: EventWriter<ChooseMap>,
     mut shop: EventWriter<OpenShop>,
@@ -197,7 +194,7 @@ fn interact(
         let Ok((npc, position, layer, id)) = npcs.get(event.entity) else {
             continue;
         };
-        let Ok((player, from, world)) = players.get(event.client) else {
+        let Ok((from, world)) = players.get(event.client) else {
             continue;
         };
         if world.0 != layer.0 || from.0.distance_squared(position.0) > 16.0 {
@@ -219,13 +216,12 @@ fn interact(
                     mode,
                 });
             }
-            Kind::Shop { team, upgrades } => {
-                if player.team == Some(team) {
-                    shop.send(OpenShop {
-                        player: event.client,
-                        upgrades,
-                    });
-                }
+            // Every keeper serves every team.
+            Kind::Shop { upgrades } => {
+                shop.send(OpenShop {
+                    player: event.client,
+                    upgrades,
+                });
             }
         }
     }

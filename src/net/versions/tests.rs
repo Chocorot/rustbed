@@ -3178,7 +3178,7 @@ fn serverbound(server: &mut Server, peer: &mut Peer, player: Entity, joined: &[i
     ensure!(
         answers
             .iter()
-            .any(|line| line == "say Use /shop at your base's item shop."),
+            .any(|line| line == "say Use /shop at an item shop."),
         "the command got no answer: {answers:?}"
     );
     if protocol < V1_13 {

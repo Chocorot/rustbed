@@ -35,8 +35,9 @@ All of these are settings in `gameplay.toml`, as are all prices below.
 
 ## Item shop
 
-Right-click the Item Shop keeper at your base, or use `/shop` near it.
-`/buy <item>` buys without the menu, also near the keeper. Prices show green if
+Right-click any Item Shop keeper, at your base or another team's, or use `/shop`
+near one.
+`/buy <item>` buys without the menu, also near a keeper. Prices show green if
 you can afford them, red with what you still need otherwise.
 
 | Click | Does |
@@ -105,7 +106,8 @@ bridge eggs behave.
 
 ## Team upgrades
 
-Right-click the Team Upgrades keeper. They are bought with diamonds, count for
+Right-click any Team Upgrades keeper. Upgrades are always for your own team,
+also from another team's keeper. They are bought with diamonds, count for
 the whole team and last for the match.
 
 | Upgrade | Cost, Solo and Doubles | Cost, teams | `/buy` |

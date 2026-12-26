@@ -54,23 +54,48 @@ fn a_guide_queues_and_counts_its_players() {
 }
 
 #[test]
-fn a_keeper_serves_their_own_team() {
+fn a_keeper_serves_every_team() {
     let mut app = setup(true);
-    let [(first, mut client, _), _other] = solo(&mut app);
+    let [(first, mut client, _), (_, _, enemy)] = solo(&mut app);
     let team = player(&app, first).team.unwrap();
-    let keeper = |app: &mut App, own: bool| {
-        find(
-            app,
-            |kind| matches!(kind, Kind::Shop { team: t, upgrades: false } if (t == team) == own),
-        )
-    };
-    for (own, opens) in [(false, false), (true, true)] {
-        let (_, id, position, _) = keeper(&mut app, own);
+    let shop = |kind| matches!(kind, Kind::Shop { upgrades: false });
+    for own in [false, true] {
+        let base = if own { team } else { enemy.index };
+        let position = arena::feet(round(&app, Mode::Solo).base(base).keeper(false));
+        let mut npcs = app.world_mut().query::<(&Npc, &EntityId, &Position)>();
+        let (_, id, _) = npcs
+            .iter(app.world())
+            .find(|(npc, _, at)| shop(npc.kind) && at.0.distance_squared(position) < 1.0)
+            .expect("a keeper at the base");
+        let id = id.get();
         move_player(&mut app, first, position);
         click_on(&mut client, id);
         tick(&mut app, 3);
-        assert_eq!(app.world().get::<OpenInventory>(first).is_some(), opens);
+        assert!(app.world().get::<OpenInventory>(first).is_some());
+        give(&mut app, first, 9, ItemKind::IronIngot, 4);
+        command(&mut client, "buy wool");
+        tick(&mut app, 2);
+        let wool = round(&app, Mode::Solo).base(team).wool().0;
+        let inventory = app.world().get::<Inventory>(first).unwrap();
+        let bought = crate::game::items::balance(inventory, wool);
+        assert_eq!(bought, if own { 32 } else { 16 }, "of the own color");
+        app.world_mut().entity_mut(first).remove::<OpenInventory>();
+        tick(&mut app, 2);
     }
+}
+
+#[test]
+fn upgrades_bought_at_an_enemy_base_are_for_the_own_team() {
+    let mut app = setup(true);
+    let [(first, mut client, _), (_, _, enemy)] = solo(&mut app);
+    let team = player(&app, first).team.unwrap();
+    move_player(&mut app, first, arena::feet(enemy.keeper(true)));
+    give(&mut app, first, 9, ItemKind::Diamond, 8);
+    command(&mut client, "buy sharpness");
+    tick(&mut app, 2);
+    let game = round(&app, Mode::Solo);
+    assert!(game.teams[team].upgrades.sharpness);
+    assert!(!game.teams[enemy.index].upgrades.sharpness);
 }
 
 #[test]

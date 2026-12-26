@@ -513,7 +513,7 @@ fn shopping(
     for event in refused.read() {
         let text = match &event.refusal {
             Refusal::Unknown => "§cUnknown item. Use /shop to see available items.".to_owned(),
-            Refusal::TooFar => "§cMove closer to the shopkeeper at your base.".to_owned(),
+            Refusal::TooFar => "§cMove closer to a shopkeeper.".to_owned(),
             Refusal::CannotAfford(cost) => format!("§cYou need {cost}."),
             Refusal::AlreadyOwned => "§cYour team already has that upgrade.".to_owned(),
             Refusal::NoRoom => "§cMake room in your inventory first.".to_owned(),

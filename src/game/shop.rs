@@ -705,11 +705,14 @@ pub struct OpenShop {
     pub upgrades: bool,
 }
 
-/// The seat of a player who stands at a keeper of their own base.
+/// The seat of a player who stands at a keeper of any base. What they buy is
+/// for themselves and their own team.
 pub fn at_shop(player: &Player, position: DVec3, game: &Match, upgrades: bool) -> Option<Seat> {
-    player.alive().filter(|seat| {
-        let keeper = game.base(seat.team).keeper(upgrades);
-        game.playing() && position.distance_squared(arena::feet(keeper)) <= 16.0
+    player.alive().filter(|_| {
+        let near = |base: &crate::map::Base| {
+            position.distance_squared(arena::feet(base.keeper(upgrades))) <= 16.0
+        };
+        game.playing() && game.map.bases.iter().any(near)
     })
 }
 
@@ -854,7 +857,7 @@ fn open_menu(
             game.and_then(|game| at_shop(&entry.player, entry.position.0, game, request.upgrades));
         let Some(seat) = seat else {
             if !request.upgrades {
-                let text = "Use /shop at your base's item shop.";
+                let text = "Use /shop at an item shop.";
                 replies.send(Reply::to_player(request.player, text));
             }
             continue;
