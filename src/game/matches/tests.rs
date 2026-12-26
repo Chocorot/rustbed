@@ -25,7 +25,8 @@ fn two_clients_buy_bridge_break_a_bed_and_finish_a_round() {
     );
 
     move_player(&mut app, first, arena::feet(team.forge));
-    tick(&mut app, 80);
+    // Four seconds, and the moment the last one lies there.
+    tick(&mut app, 92);
     assert_eq!(
         app.world().get::<Inventory>(first).unwrap().slot(37).count,
         4

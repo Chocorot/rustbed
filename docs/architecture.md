@@ -158,9 +158,10 @@ Two things learned the hard way:
 
 ## Items and movement
 
-- `drops::spawn(commands, id, position, stack, until)`: with `until` the item
-  falls; without it, it is a generator's, stays and is split among teammates.
-  `drops::toss` also takes a speed. A moving item is sent its speed and its
+- `drops::spawn(commands, id, position, stack, ready)`: the item can be picked up
+  from the tick `ready`. `drops::toss` also takes a speed. `drops::generate` is
+  for what a generator made (`Drop::site`): it does not disappear, and teammates
+  who stand there each get the full amount. A moving item is sent its speed and its
   position only now and then, as clients simulate it.
 - Speeds in the game are in blocks per tick; `Velocity` and
   `Client::set_velocity` want blocks per second (times 20).

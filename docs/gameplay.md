@@ -177,8 +177,10 @@ Right-click the chests at a base.
   stops at walls. Anyone can pick it up after two seconds. Equal stacks that
   lie together join into one. It disappears after five minutes, or in the void.
   A dropped shield returns to you.
-- Teammates who stand together at a generator each get what one of them picks
-  up from it.
+- **Generators.** Items pop out, fall, and lie there for half a second before
+  anyone can take them. Every base makes them, also without players or after its
+  team is out. Teammates who stand together at a generator each get the full
+  amount, not a part of it.
 
 ## What you see
 

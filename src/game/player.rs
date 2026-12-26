@@ -320,13 +320,7 @@ fn spoils(
                 if spare > 0 {
                     let until = server.current_tick() + gameplay.rounds.pickup_delay_ticks;
                     let stack = ItemStack::new(item, spare, None);
-                    drops::spawn(
-                        &mut commands,
-                        death.id,
-                        at + DVec3::Y * 0.5,
-                        stack,
-                        Some(until),
-                    );
+                    drops::spawn(&mut commands, death.id, at + DVec3::Y * 0.5, stack, until);
                 }
             }
         }

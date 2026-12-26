@@ -100,10 +100,11 @@ fn toss(app: &mut App, position: DVec3, velocity: DVec3, stack: ItemStack) {
 fn loose(app: &mut App) -> Vec<(drops::Loose, i8)> {
     let mut query = app
         .world_mut()
-        .query_filtered::<(&drops::Loose, &valence::entity::item::Stack), Without<Despawned>>();
+        .query_filtered::<(&drops::Drop, &drops::Loose, &valence::entity::item::Stack), Without<Despawned>>();
     query
         .iter(app.world())
-        .map(|(loose, stack)| (*loose, stack.0.count))
+        .filter(|(drop, _, _)| drop.site.is_none())
+        .map(|(_, loose, stack)| (*loose, stack.0.count))
         .collect()
 }
 
@@ -166,15 +167,20 @@ fn teammates_at_a_generator_each_get_what_one_picks_up() {
     move_player(&mut app, first, at);
     move_player(&mut app, mate, at);
     let id = match_of(&app, Mode::FourVsFour);
+    let ready = app.world().resource::<Server>().current_tick() + 10;
     let world = app.world_mut();
     let iron = ItemStack::new(ItemKind::IronIngot, 5, None);
-    drops::spawn(&mut world.commands(), id, at, iron, None);
+    let site = BlockPos::new(0, 65, 9);
+    drops::generate(&mut world.commands(), id, site, at, iron, ready);
     world.flush();
-    tick(&mut app, 2);
     let count = |app: &App, entity| {
         let inventory = app.world().get::<Inventory>(entity).unwrap();
         crate::game::items::balance(inventory, ItemKind::IronIngot)
     };
+    // It lies there for a moment first.
+    tick(&mut app, 8);
+    assert_eq!((count(&app, first), count(&app, mate)), (0, 0));
+    tick(&mut app, 4);
     assert_eq!((count(&app, first), count(&app, mate)), (5, 5));
 }
 

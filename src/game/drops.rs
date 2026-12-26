@@ -27,8 +27,11 @@ use crate::config::Gameplay;
 #[derive(Component)]
 pub struct Drop {
     pub id: MatchId,
-    /// When a thrown item can be picked up. Generated ones have no delay.
-    pub thrown_until: Option<i64>,
+    /// The tick from which it can be picked up.
+    pub ready: i64,
+    /// The generator that made it. Teammates share what it made, and it does
+    /// not disappear.
+    pub site: Option<BlockPos>,
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,8 +43,7 @@ const SEND_EVERY: i64 = 10;
 const LOOK_EVERY: i64 = 10;
 const SIZE: f64 = 0.25;
 
-/// The motion of an item that was thrown or dropped. Generated ones have none
-/// and stay where they appear.
+/// The motion of an item.
 #[derive(Component, Clone, Copy)]
 pub struct Loose {
     /// Where the item is. `Position` is what the clients were last told.
@@ -61,22 +63,23 @@ fn bundle(id: MatchId, position: DVec3, stack: ItemStack) -> ItemEntityBundle {
     }
 }
 
-/// Puts an item into the world of a match. With `thrown_until` it was dropped
-/// by someone and falls; without, it is a generator's and stays.
-pub fn spawn(
+/// Drops an item into the world of a match.
+pub fn spawn(commands: &mut Commands, id: MatchId, position: DVec3, stack: ItemStack, ready: i64) {
+    toss(commands, id, position, DVec3::ZERO, stack, ready);
+}
+
+/// Drops what a generator made.
+pub fn generate(
     commands: &mut Commands,
     id: MatchId,
+    site: BlockPos,
     position: DVec3,
     stack: ItemStack,
-    thrown_until: Option<i64>,
+    ready: i64,
 ) {
-    match thrown_until {
-        Some(until) => toss(commands, id, position, DVec3::ZERO, stack, until),
-        None => {
-            let drop = Drop { id, thrown_until };
-            commands.spawn((bundle(id, position, stack), drop));
-        }
-    }
+    let site = Some(site);
+    let drop = Drop { id, ready, site };
+    release(commands, drop, position, DVec3::ZERO, stack);
 }
 
 /// Puts a moving item into the world, with a speed in blocks per tick.
@@ -86,17 +89,31 @@ pub fn toss(
     position: DVec3,
     velocity: DVec3,
     stack: ItemStack,
-    until: i64,
+    ready: i64,
 ) {
-    let mut bundle = bundle(id, position, stack);
+    let site = None;
+    release(
+        commands,
+        Drop { id, ready, site },
+        position,
+        velocity,
+        stack,
+    );
+}
+
+fn release(
+    commands: &mut Commands,
+    drop: Drop,
+    position: DVec3,
+    velocity: DVec3,
+    stack: ItemStack,
+) {
+    let mut bundle = bundle(drop.id, position, stack);
     bundle.entity_no_gravity = entity::NoGravity(false);
     bundle.velocity = Velocity((velocity * 20.0).as_vec3());
     commands.spawn((
         bundle,
-        Drop {
-            id,
-            thrown_until: Some(until),
-        },
+        drop,
         Loose {
             position,
             velocity,
@@ -232,16 +249,22 @@ fn merge(
     mut drops: Query<Mergeable, Without<Despawned>>,
 ) {
     let radius = gameplay.rounds.merge_radius;
-    if server.current_tick() % LOOK_EVERY != 0 || radius <= 0.0 {
+    let tick = server.current_tick();
+    if tick % LOOK_EVERY != 0 || radius <= 0.0 {
         return;
     }
-    let mut piles: HashMap<(MatchId, BlockPos, ItemKind), Vec<Entity>> = HashMap::new();
+    type Pile = (MatchId, BlockPos, ItemKind, Option<BlockPos>);
+    let mut piles: HashMap<Pile, Vec<Entity>> = HashMap::new();
     let mut joins = Vec::new();
     for (entity, drop, loose, stack, _) in &drops {
-        if !loose.resting {
+        // A new item would make a generator's pile wait again.
+        let waits = drop.site.is_some() && tick < drop.ready;
+        if !loose.resting || waits {
             continue;
         }
-        let key = (drop.id, physics::cell(loose.position), stack.0.item);
+        // What was thrown at a generator is not shared as if it had made it.
+        let place = physics::cell(loose.position);
+        let key = (drop.id, place, stack.0.item, drop.site);
         piles.entry(key).or_default().push(entity);
     }
     for pile in piles.into_values().filter(|pile| pile.len() > 1) {
@@ -258,7 +281,7 @@ fn merge(
             let same = a.3 .0.nbt == b.3 .0.nbt;
             if near && same && total <= i32::from(a.3 .0.item.max_stack()) {
                 a.3 .0.count = total as i8;
-                a.1.thrown_until = a.1.thrown_until.max(b.1.thrown_until);
+                a.1.ready = a.1.ready.max(b.1.ready);
                 b.3 .0.count = 0;
                 commands.entity(from).insert(Despawned);
             } else {
@@ -390,13 +413,13 @@ fn pick_up(
     let tick = server.current_tick();
     let lifetime = gameplay.rounds.item_lifetime_ticks;
     for (entity, id, drop, position, loose, mut stack) in &mut drops {
-        if drop.thrown_until.is_some_and(|end| tick >= end + lifetime) {
+        if drop.site.is_none() && tick >= drop.ready.saturating_add(lifetime) {
             commands.entity(entity).insert(Despawned);
             continue;
         }
         if stack.0.count <= 0
             || !matches.get(drop.id).is_ok_and(Match::playing)
-            || drop.thrown_until.is_some_and(|end| tick < end)
+            || tick < drop.ready
         {
             continue;
         }
@@ -431,8 +454,7 @@ fn pick_up(
         }
         // What a generator made is for all who wait at it.
         let radius = gameplay.rounds.split_radius;
-        let Some((taker, amount)) = taker.filter(|_| drop.thrown_until.is_none() && radius > 0.0)
-        else {
+        let Some((taker, amount)) = taker.filter(|_| drop.site.is_some() && radius > 0.0) else {
             continue;
         };
         for player in sharers(&clients, taker, at, radius) {

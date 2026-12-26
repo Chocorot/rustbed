@@ -83,7 +83,7 @@ impl Departures<'_, '_> {
                         count -= amount;
                         let stack = ItemStack::new(item, amount as i8, None);
                         let at = leaver.position;
-                        drops::spawn(&mut self.commands, seat.id, at, stack, Some(until));
+                        drops::spawn(&mut self.commands, seat.id, at, stack, until);
                     }
                 }
             }

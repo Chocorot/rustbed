@@ -72,3 +72,51 @@ fn a_better_forge_is_faster_and_the_emerald_forge_makes_emeralds() {
     tick(&mut app, rates.forge_emerald_ticks);
     assert!(lying(&mut app, ItemKind::Emerald, at) >= 1);
 }
+
+#[test]
+fn a_base_without_players_makes_resources_too() {
+    let mut app = setup(true);
+    let [(_, _, one), (_, _, two)] = solo(&mut app);
+    let game = round(&app, Mode::Solo);
+    let empty = game
+        .map
+        .bases
+        .iter()
+        .find(|base| base.index != one.index && base.index != two.index);
+    let empty = empty.unwrap().clone();
+    assert!(game.teams[empty.index].eliminated);
+    tick(&mut app, 100);
+    let at = arena::feet(empty.forge);
+    let made = lying(&mut app, ItemKind::IronIngot, at);
+    assert!(made >= 5, "{made}");
+    assert!(lying(&mut app, ItemKind::GoldIngot, at) >= 1);
+}
+
+#[test]
+fn a_new_item_falls_and_waits_before_it_can_be_taken() {
+    let mut app = setup(true);
+    let [(first, _client, base), _] = solo(&mut app);
+    record::<signals::ItemPickedUp>(&mut app);
+    let at = arena::feet(base.forge);
+    move_player(&mut app, first, at);
+    // Take what lies there, then watch the next ones.
+    tick(&mut app, 30);
+    let mut seen = 0;
+    for _ in 0..60 {
+        app.update();
+        let now = app.world().resource::<Server>().current_tick();
+        let world = app.world_mut();
+        let mut drops = world.query_filtered::<(&drops::Drop, &drops::Loose), Without<Despawned>>();
+        for (drop, loose) in drops
+            .iter(world)
+            .filter(|(drop, _)| drop.site == Some(base.forge))
+        {
+            seen += 1;
+            assert!(loose.position.distance(at) < 1.0);
+            // One that is ready was taken in the tick before.
+            assert!(drop.ready >= now, "{} at {now}", drop.ready);
+        }
+    }
+    assert!(seen > 10, "{seen}");
+    assert!(recorded::<signals::ItemPickedUp>(&app).len() >= 2);
+}

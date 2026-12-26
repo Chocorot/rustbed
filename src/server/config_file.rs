@@ -272,6 +272,11 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
             rates.forge_emerald_ticks,
             1.0,
         ),
+        (
+            "generators.pickup_delay_ticks",
+            rates.pickup_delay_ticks,
+            0.0,
+        ),
         ("rounds.respawn_ticks", rounds.respawn_ticks, 0.0),
         ("rounds.results_ticks", rounds.results_ticks, 0.0),
         ("rounds.pickup_delay_ticks", rounds.pickup_delay_ticks, 0.0),

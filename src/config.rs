@@ -311,6 +311,8 @@ pub struct Generators {
     pub forge_speed: i64,
     /// Emeralds at a base with the Emerald or Molten Forge.
     pub forge_emerald_ticks: i64,
+    /// How long a new item lies there before anyone can take it.
+    pub pickup_delay_ticks: i64,
 }
 
 impl Default for Generators {
@@ -335,6 +337,7 @@ impl Default for Generators {
             team_emerald_three_ticks: 560,
             forge_speed: 2,
             forge_emerald_ticks: 1_200,
+            pickup_delay_ticks: 10,
         }
     }
 }
@@ -719,6 +722,8 @@ team_emerald_three_ticks = 560
 forge_speed = 2
 # Emeralds at a base with the Emerald or Molten Forge.
 forge_emerald_ticks = 1200
+# How long a new item lies there before anyone can take it.
+pickup_delay_ticks = 10
 
 [rounds]
 respawn_ticks = 100

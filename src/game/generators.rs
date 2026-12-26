@@ -11,8 +11,8 @@ use super::GameSet;
 use crate::arena;
 use crate::config::{Gameplay, TimelineStep};
 
-/// How far a generated item may have moved and still belong to its pile.
-const PILE: f64 = 0.75;
+/// How high above its place a new item appears, to fall there.
+const HEIGHT: f64 = 0.7;
 
 /// One thing that one place makes, for those who show it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -132,10 +132,8 @@ fn wanted(game: &Match, sites: &Sites, gameplay: &Gameplay) -> Vec<(Site, Rate)>
         wanted.push((site, rate));
     };
     for base in &game.map.bases {
+        // Also without players: anyone may come and take it.
         let team = &game.teams[base.index];
-        if team.eliminated {
-            continue;
-        }
         for item in [ItemKind::IronIngot, ItemKind::GoldIngot, ItemKind::Emerald] {
             for pos in base.forges() {
                 if let Some(rate) = forge_rate(gameplay, item, team.upgrades.forge, size) {
@@ -158,7 +156,7 @@ fn spot(site: &Site) -> DVec3 {
         (Some(_), ItemKind::Emerald) => -0.25,
         _ => 0.0,
     };
-    arena::feet(site.pos) + DVec3::new(beside, 0.2, 0.0)
+    arena::feet(site.pos) + DVec3::new(beside, HEIGHT, 0.0)
 }
 
 fn raise_tiers(
@@ -179,13 +177,13 @@ fn raise_tiers(
     }
 }
 
-/// Adds to the pile at each site that is due.
+/// Drops an item at each site that is due, unless too many lie there.
 fn run(
     mut commands: Commands,
     server: Res<Server>,
     gameplay: Res<Gameplay>,
     mut matches: Query<(Entity, &Match, Option<&mut Sites>), Without<Despawned>>,
-    drops: Query<(Entity, &Drop, &Position, &item::Stack), Without<Despawned>>,
+    drops: Query<(&Drop, &item::Stack), Without<Despawned>>,
 ) {
     let tick = server.current_tick();
     for (id, game, sites) in &mut matches {
@@ -208,38 +206,19 @@ fn run(
             site.next = site.next.min(tick + rate.interval);
             if tick >= site.next {
                 site.next = tick + rate.interval;
-                produce(&mut commands, id, &site, rate.limit, &drops);
+                let ready = tick + gameplay.generators.pickup_delay_ticks;
+                let own = drops.iter().filter(|(drop, stack)| {
+                    drop.id == id && drop.site == Some(site.pos) && stack.0.item == site.item
+                });
+                let lying: i32 = own.map(|(_, stack)| i32::from(stack.0.count)).sum();
+                if lying < i32::from(rate.limit) {
+                    let stack = ItemStack::new(site.item, 1, None);
+                    drops::generate(&mut commands, id, site.pos, spot(&site), stack, ready);
+                }
             }
             list.push(site);
         }
         sites.list = list;
-    }
-}
-
-fn produce(
-    commands: &mut Commands,
-    id: Entity,
-    site: &Site,
-    limit: i8,
-    drops: &Query<(Entity, &Drop, &Position, &item::Stack), Without<Despawned>>,
-) {
-    let position = spot(site);
-    let mut piles = drops.iter().filter(|(_, drop, point, stack)| {
-        drop.id == id
-            && drop.thrown_until.is_none()
-            && point.0.distance_squared(position) <= PILE * PILE
-            && stack.0.item == site.item
-    });
-    let Some((entity, _, _, stack)) = piles.next() else {
-        let stack = ItemStack::new(site.item, 1, None);
-        drops::spawn(commands, id, position, stack, None);
-        return;
-    };
-    let lying: i32 = piles.map(|(.., stack)| i32::from(stack.0.count)).sum();
-    if lying + i32::from(stack.0.count) < i32::from(limit) {
-        let next = stack.0.count + 1;
-        let stack = ItemStack::new(site.item, next, None);
-        commands.entity(entity).insert(item::Stack(stack));
     }
 }
 

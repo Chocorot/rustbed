@@ -258,7 +258,7 @@ fn totals(app: &mut App, players: &[Entity]) -> BTreeMap<String, i32> {
     let mut drops = world.query::<(&drops::Drop, &valence::entity::item::Stack)>();
     for (drop, stack) in drops.iter(world) {
         // `thrown` leaves out resources.
-        if drop.thrown_until.is_some() && super::STORED.contains(&stack.0.item) {
+        if drop.site.is_none() && super::STORED.contains(&stack.0.item) {
             add(&stack.0);
         }
     }

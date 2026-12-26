@@ -74,12 +74,11 @@ fn iron(app: &App, entity: Entity) -> u16 {
 fn lying_iron(app: &mut App) -> u16 {
     let mut query = app
         .world_mut()
-        .query_filtered::<&valence::entity::item::Stack, (With<drops::Loose>, Without<Despawned>)>(
-        );
+        .query_filtered::<(&drops::Drop, &valence::entity::item::Stack), Without<Despawned>>();
     let stacks = query.iter(app.world());
     stacks
-        .filter(|stack| stack.0.item == ItemKind::IronIngot)
-        .map(|stack| stack.0.count as u16)
+        .filter(|(drop, stack)| drop.site.is_none() && stack.0.item == ItemKind::IronIngot)
+        .map(|(_, stack)| stack.0.count as u16)
         .sum()
 }
 
@@ -142,7 +141,7 @@ fn an_impossible_position_is_refused() {
     let far = DVec3::new(8.5, 65.0, 9.5);
     let world = app.world_mut();
     let stack = ItemStack::new(ItemKind::Obsidian, 1, None);
-    drops::spawn(&mut world.commands(), id, far, stack, Some(0));
+    drops::spawn(&mut world.commands(), id, far, stack, 0);
     world.flush();
     app.update();
     for (position, yaw) in [

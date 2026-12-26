@@ -107,7 +107,7 @@ with the file, the line and what is wrong.
 - Each section has comments in the file. Times are in ticks (20 a second),
   speeds in blocks per second.
 - `[combat]` health, damage, reach, knockback; `[generators]` how often
-  resources appear and the most that pile up; `[rounds]` respawn and result
+  resources appear, the most that pile up and how long a new item waits; `[rounds]` respawn and result
   times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` the second
   of a match at which generators improve, beds go, dragons come and it ends.
 - `[healing]` how fast health comes back; `[projectiles]` thrown items, arrows,

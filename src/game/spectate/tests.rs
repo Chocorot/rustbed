@@ -47,7 +47,7 @@ fn a_spectator_is_hidden_and_touches_nothing() {
     move_player(&mut app, second, at + DVec3::Z * 2.5);
     let world = app.world_mut();
     let stack = ItemStack::new(ItemKind::Obsidian, 1, None);
-    drops::spawn(&mut world.commands(), id, at, stack, Some(0));
+    drops::spawn(&mut world.commands(), id, at, stack, 0);
     world.flush();
     let target = app.world().get::<EntityId>(second).unwrap().get();
     attack(&mut client, target);

@@ -121,8 +121,9 @@ fn all_resources_of_a_leaver_are_dropped() {
     }
     disconnect(&mut app, second);
     let world = app.world_mut();
-    let mut drops = world.query_filtered::<&valence::entity::item::Stack, With<drops::Loose>>();
-    let lying: i32 = drops.iter(world).map(|s| i32::from(s.0.count)).sum();
+    let mut drops = world.query::<(&drops::Drop, &valence::entity::item::Stack)>();
+    let dropped = drops.iter(world).filter(|(drop, _)| drop.site.is_none());
+    let lying: i32 = dropped.map(|(_, stack)| i32::from(stack.0.count)).sum();
     assert_eq!(lying, 150);
 }
 
