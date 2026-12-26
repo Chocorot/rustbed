@@ -5,7 +5,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | Path | Holds |
 | --- | --- |
 | `src/main.rs` | The command line |
-| `src/server/` | Hosting: data folder, config files, console, admin commands, saving, logs, stop |
+| `src/server/` | Hosting: data folder, config files, console, admin commands, saving, logs, stop, restart |
 | `src/config.rs` | `Settings`, `Gameplay` and their commented default files |
 | `src/map.rs` | `Map`, `Base`, `Region`, `Blocks`: a map as plain data |
 | `src/arena.rs` | `Mode`, `TeamColor`, the plain maps and lobby for tests |

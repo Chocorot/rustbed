@@ -3,7 +3,7 @@
 
 use std::io::{self, BufRead};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use valence::prelude::{bevy_ecs, Resource};
 
@@ -13,14 +13,14 @@ pub enum Input {
     Stop,
 }
 
-#[derive(Resource)]
-pub struct Console(Mutex<Receiver<Input>>);
+#[derive(Resource, Clone)]
+pub struct Console(Arc<Mutex<Receiver<Input>>>);
 
 impl Console {
     /// A console and the way to put lines into it.
     pub fn channel() -> (Sender<Input>, Self) {
         let (sender, lines) = mpsc::channel();
-        (sender, Self(Mutex::new(lines)))
+        (sender, Self(Arc::new(Mutex::new(lines))))
     }
 
     /// Reads standard input and watches for signals.

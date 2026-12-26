@@ -1,4 +1,4 @@
-//! A clean stop: nobody else comes in, modules save, everyone is told why they
+//! A clean stop, which is also how a restart begins: nobody else comes in, modules save, everyone is told why they
 //! are sent away, and the server waits until the messages are out.
 
 use std::time::{Duration, Instant};
@@ -6,15 +6,16 @@ use std::time::{Duration, Instant};
 use valence::client::DisconnectClient;
 use valence::prelude::*;
 
-use super::gate::{self, Gate};
+use super::gate::{self, Closing, Gate};
 use crate::game::signals::Stopping;
 
 /// The longest wait for connections to close.
 const DRAIN: Duration = Duration::from_secs(3);
 
-/// Ask for the server to stop.
+/// Ask for the server to stop, and perhaps to start again. A stop that is asked
+/// for during a restart ends the server.
 #[derive(Event, Clone, Copy, Debug)]
-pub struct StopRequest;
+pub struct StopRequest(pub Closing);
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shutdown {
@@ -41,21 +42,25 @@ pub(super) fn advance(
     mut stopping: EventWriter<Stopping>,
     mut exit: EventWriter<AppExit>,
 ) {
-    let asked = requests.read().count() > 0;
+    let mut asked = false;
+    for request in requests.read() {
+        gate.close(request.0);
+        asked = true;
+    }
+    let farewell = gate.farewell().unwrap_or(gate::STOPPING);
     match *shutdown {
         Shutdown::Running if asked => {
-            tracing::info!("Stopping.");
-            gate.close();
+            tracing::info!("{farewell}");
             stopping.send(Stopping);
             *shutdown = Shutdown::Saving;
         }
         Shutdown::Running => {}
         Shutdown::Saving => {
-            send_away(&mut commands, &clients);
+            send_away(&mut commands, &clients, farewell);
             *shutdown = Shutdown::Draining(Instant::now() + DRAIN);
         }
         Shutdown::Draining(deadline) => {
-            send_away(&mut commands, &clients);
+            send_away(&mut commands, &clients, farewell);
             if (clients.is_empty() && gate.online() == 0) || Instant::now() >= deadline {
                 exit.send(AppExit::Success);
             }
@@ -63,11 +68,15 @@ pub(super) fn advance(
     }
 }
 
-fn send_away(commands: &mut Commands, clients: &Query<Entity, (With<Client>, Without<Despawned>)>) {
+fn send_away(
+    commands: &mut Commands,
+    clients: &Query<Entity, (With<Client>, Without<Despawned>)>,
+    farewell: &str,
+) {
     for client in clients {
         commands.add(DisconnectClient {
             client,
-            reason: gate::STOPPING.into_text(),
+            reason: farewell.to_owned().into_text(),
         });
     }
 }

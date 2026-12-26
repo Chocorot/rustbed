@@ -12,11 +12,14 @@ use valence::prelude::*;
 use super::admin::{Host, HostPlugin};
 use super::console::Console;
 use super::folder::SETTINGS_NAME;
-use super::{config_file, logging, window, DataDir, Gate, Saver};
+use super::gate::Closing;
+use super::{config_file, logging, restart, window, DataDir, Gate, Saver};
 use crate::{game, maps, net};
 
 /// Runs a server with its data in `folder`, or next to the program.
 pub fn run(folder: Option<PathBuf>) -> ExitCode {
+    // Asked now, because an update may take the file away while this runs.
+    let program = env::current_exe();
     let ready = DataDir::resolve(folder)
         .map_err(|error| format!("Cannot find the data folder: {error}."))
         .and_then(|dir| {
@@ -27,7 +30,7 @@ pub fn run(folder: Option<PathBuf>) -> ExitCode {
                 .map_err(|error| format!("Cannot write the log: {error}."))?;
             Ok((dir, made, lock))
         });
-    let (dir, made, _lock) = match ready {
+    let (dir, made, lock) = match ready {
         Ok(ready) => ready,
         Err(message) => {
             eprintln!("{message}");
@@ -40,7 +43,21 @@ pub fn run(folder: Option<PathBuf>) -> ExitCode {
         tracing::info!("Created {}", made.join(", "));
     }
     match host(dir) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok((Closing::Stop, _)) => ExitCode::SUCCESS,
+        Ok((Closing::Restart, console)) => {
+            // The next server needs the folder.
+            drop(lock);
+            let error = match program {
+                Ok(program) => match restart::restart(&program, &console) {
+                    Ok(code) => return code,
+                    Err(error) => error,
+                },
+                Err(error) => error,
+            };
+            tracing::error!("Could not start again: {error}. Start Rustbed yourself.");
+            window::hold();
+            ExitCode::FAILURE
+        }
         Err(message) => {
             tracing::error!("{message}");
             window::hold();
@@ -49,7 +66,9 @@ pub fn run(folder: Option<PathBuf>) -> ExitCode {
     }
 }
 
-fn host(dir: DataDir) -> Result<(), String> {
+/// Runs the game until it closes, and says whether to start again. The console
+/// goes on reading, so it is handed back.
+fn host(dir: DataDir) -> Result<(Closing, Console), String> {
     let config = config_file::read(&dir).map_err(|errors| {
         let errors = errors.join("\n");
         format!(
@@ -97,8 +116,8 @@ fn host(dir: DataDir) -> Result<(), String> {
         .insert_resource(config.gameplay)
         .insert_resource(dir)
         .insert_resource(saver.clone())
-        .insert_resource(gate)
-        .insert_resource(console)
+        .insert_resource(gate.clone())
+        .insert_resource(console.clone())
         .insert_resource(state)
         .add_plugins(
             DefaultPlugins
@@ -114,7 +133,7 @@ fn host(dir: DataDir) -> Result<(), String> {
     saver.flush();
     tracing::info!("Stopped.");
     match exit {
-        AppExit::Success => Ok(()),
+        AppExit::Success => Ok((gate.closing().unwrap_or(Closing::Stop), console)),
         AppExit::Error(code) => Err(format!("The game ended with error {code}.")),
     }
 }

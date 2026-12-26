@@ -10,6 +10,7 @@ use valence::protocol::packets::play::{DisconnectS2c, GameMessageS2c};
 use super::admin::{Host, HostPlugin};
 use super::args::{self, Invocation};
 use super::console::{Console, Input};
+use super::gate::{self, Closing};
 use super::{config_file, DataDir, Gate, Saver};
 use crate::config::{Currency, GAMEPLAY_FILE};
 use crate::game::signals::{MatchStarted, Stopping};
@@ -344,4 +345,25 @@ fn a_stop_saves_first_and_then_sends_everyone_away() {
     let reason = told(&mut client);
     assert!(reason.contains(&"The server is stopping.".to_owned()));
     assert!(!recorded::<AppExit>(&app).is_empty());
+}
+
+#[test]
+fn a_restart_says_so_and_a_stop_during_it_wins() {
+    let scratch = Scratch::new("restart");
+    let (mut app, typed, gate) = host(&scratch);
+    record::<Stopping>(&mut app);
+    record::<AppExit>(&mut app);
+    let (_, mut boss) = connect(&mut app, "Boss");
+    run(&mut app, &typed, "op Boss");
+    told(&mut boss);
+    command(&mut boss, "restart");
+    tick(&mut app, 4);
+    let reason = told(&mut boss);
+    assert!(reason.contains(&gate::RESTARTING.to_owned()), "{reason:?}");
+    assert_eq!(recorded::<Stopping>(&app).len(), 1);
+    assert!(!recorded::<AppExit>(&app).is_empty());
+    assert_eq!(gate.closing(), Some(Closing::Restart));
+    typed.send(Input::Stop).unwrap();
+    app.update();
+    assert_eq!(gate.closing(), Some(Closing::Stop));
 }

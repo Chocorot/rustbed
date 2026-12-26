@@ -1,6 +1,6 @@
 //! Hosting: what turns the game into a program that a host downloads and runs.
 //! The data folder, the config files, the console, admin commands, saving,
-//! logs and a clean stop. See `docs/hosting.md`.
+//! logs, a clean stop and a restart. See `docs/hosting.md`.
 
 pub mod admin;
 pub mod args;
@@ -9,6 +9,7 @@ pub mod console;
 pub mod folder;
 pub mod gate;
 mod logging;
+mod restart;
 pub mod save;
 mod start;
 pub mod stop;

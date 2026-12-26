@@ -2,7 +2,7 @@
 //! by a command holds for the next login and the next server list ping.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use valence::prelude::{bevy_ecs, Resource, Uuid};
 use crate::config::Settings;
 
 pub const STOPPING: &str = "The server is stopping.";
+pub const RESTARTING: &str = "The server is restarting. Join again in a moment.";
 const FULL: &str = "Rustbed is full.";
 const DUPLICATE: &str = "This account is already connected.";
 
@@ -51,8 +52,16 @@ struct Inner {
     skins: AtomicBool,
     bans: RwLock<Vec<Ban>>,
     online: Mutex<HashSet<Uuid>>,
-    closing: AtomicBool,
+    /// Why the server closes: `Closing` as a number, or 0 while it runs.
+    closing: AtomicU8,
     offline: bool,
+}
+
+/// Why a server closes. A stop wins over a restart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Closing {
+    Restart = 1,
+    Stop = 2,
 }
 
 /// A player's place on the server. It is given back when dropped.
@@ -75,7 +84,7 @@ impl Gate {
             skins: AtomicBool::new(settings.skins),
             bans: RwLock::default(),
             online: Mutex::default(),
-            closing: AtomicBool::new(false),
+            closing: AtomicU8::new(0),
             offline,
         }))
     }
@@ -107,18 +116,30 @@ impl Gate {
     }
 
     /// Lets nobody else in.
-    pub fn close(&self) {
-        self.0.closing.store(true, Ordering::SeqCst);
+    pub fn close(&self, why: Closing) {
+        self.0.closing.fetch_max(why as u8, Ordering::SeqCst);
     }
 
-    fn closing(&self) -> bool {
-        self.0.closing.load(Ordering::SeqCst)
+    pub fn closing(&self) -> Option<Closing> {
+        match self.0.closing.load(Ordering::SeqCst) {
+            0 => None,
+            1 => Some(Closing::Restart),
+            _ => Some(Closing::Stop),
+        }
+    }
+
+    /// What those who are sent away while the server closes are told.
+    pub fn farewell(&self) -> Option<&'static str> {
+        self.closing().map(|why| match why {
+            Closing::Restart => RESTARTING,
+            Closing::Stop => STOPPING,
+        })
     }
 
     /// Why nobody can come in now, before it is known who asks.
     pub fn refusal(&self) -> Option<&'static str> {
-        if self.closing() {
-            Some(STOPPING)
+        if let Some(farewell) = self.farewell() {
+            Some(farewell)
         } else if self.online() >= self.max_players() {
             Some(FULL)
         } else {
@@ -133,8 +154,8 @@ impl Gate {
             return Err(ban.message());
         }
         let mut online = self.0.online.lock().unwrap();
-        if self.closing() {
-            return Err(STOPPING.to_owned());
+        if let Some(farewell) = self.farewell() {
+            return Err(farewell.to_owned());
         }
         if online.contains(&uuid) {
             return Err(DUPLICATE.to_owned());
@@ -211,7 +232,10 @@ mod tests {
             reason: String::new(),
         });
         assert!(gate.admit(two, "two").is_err());
-        gate.close();
+        gate.close(Closing::Restart);
+        assert_eq!(gate.refusal(), Some(RESTARTING));
+        gate.close(Closing::Stop);
+        gate.close(Closing::Restart);
         assert_eq!(gate.refusal(), Some(STOPPING));
     }
 }

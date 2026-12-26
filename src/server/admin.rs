@@ -11,7 +11,7 @@ use valence::prelude::*;
 use super::config_file;
 use super::console::{Console, Input};
 use super::folder::DataDir;
-use super::gate::{Ban, Gate};
+use super::gate::{Ban, Closing, Gate};
 use super::save::{self, Saver};
 use super::stop::{self, Shutdown, StopRequest};
 use crate::arena::Mode;
@@ -113,6 +113,7 @@ fn register(app: &mut App) {
         admin("start", "/start [mode or match]", Args::Choices(modes)),
         admin("reload", "/reload", Args::Nothing),
         admin("stop", "/stop", Args::Nothing),
+        admin("restart", "/restart", Args::Nothing),
         admin("op", "/op <player>", Args::Word("player")),
         admin("deop", "/deop <player>", Args::Word("player")),
     ] {
@@ -135,7 +136,7 @@ fn read_console(
                 });
             }
             Input::Stop => {
-                stops.send(StopRequest);
+                stops.send(StopRequest(Closing::Stop));
             }
         }
     }
@@ -468,7 +469,7 @@ fn general(
     for command in invoked.read() {
         if matches!(
             command.name,
-            "kick" | "ban" | "unban" | "op" | "deop" | "reload" | "stop"
+            "kick" | "ban" | "unban" | "op" | "deop" | "reload" | "stop" | "restart"
         ) {
             let name = command.sender.player().and_then(|p| online.get(p).ok());
             let by = name.map_or("Console", |name| &name.0);
@@ -480,7 +481,11 @@ fn general(
         match command.name {
             "stop" => {
                 replies.send(Reply::new(command.sender, "Stopping the server."));
-                stops.send(StopRequest);
+                stops.send(StopRequest(Closing::Stop));
+            }
+            "restart" => {
+                replies.send(Reply::new(command.sender, "Restarting the server."));
+                stops.send(StopRequest(Closing::Restart));
             }
             "help" => {
                 for usage in registry.usages(command.sender) {
