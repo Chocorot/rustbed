@@ -432,11 +432,16 @@ impl Entities {
             .insert(p.entity_id.0, Entity::new(kind, p.position, p.yaw, p.pitch));
         // Lightning was not an entity of its own until 1.16.
         if kind == EntityKind::LIGHTNING && protocol < V1_16 {
-            return table.write(encoder, Out::SpawnGlobal, |out| {
+            table.write(encoder, Out::SpawnGlobal, |out| {
                 p.entity_id.encode(&mut *out)?;
                 1u8.encode(&mut *out)?;
                 position(table, p.position, out)
-            });
+            })?;
+            return super::fx::thunder(table, p.position, encoder);
+        }
+        // From 1.17 on the client makes the thunder itself.
+        if kind == EntityKind::LIGHTNING && protocol < V1_17 {
+            super::fx::thunder(table, p.position, encoder)?;
         }
         let living = [
             EntityKind::VILLAGER,

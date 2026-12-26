@@ -155,6 +155,8 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `kick <player> [reason]` | Disconnect a player |
 | `ban <player> [reason]` | Disconnect and keep out. Works for players who are away |
 | `unban <player>` | Lift a ban |
+| `smite <player>` | Lightning: five hearts, whatever the armor (`smite_damage` in `gameplay.toml`) |
+| `kill <player>` | The player dies at once, and respawns if their bed stands |
 | `banlist` | List the bans |
 | `start` | Start every waiting match now (in chat: your own). One player is enough |
 | `start <mode or number>` | Start a mode (`bedwars_eight_one`) or one match (`12`) |
@@ -168,6 +170,8 @@ Type them in the server's window. Admins can type them in chat with `/`.
   `config.toml`. Ops can make others ops. Names in `config.toml` can only be
   removed there.
 - `stop`, Ctrl-C, a system shutdown and closing the window all stop cleanly.
+- `smite` and `kill` work on players who are alive in a running match. The death
+  is nobody's kill.
 - `restart` starts the program file that is there now, so replace the file first
   and `restart` finishes an update. On Windows, rename the old file; it cannot be
   overwritten while it runs. A `stop` or Ctrl-C during a restart stops for good.

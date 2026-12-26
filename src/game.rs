@@ -27,6 +27,7 @@ pub mod mining;
 pub mod mobs;
 pub mod motion;
 pub mod npc;
+pub mod operator;
 pub mod physics;
 pub mod player;
 pub mod projectiles;
@@ -146,7 +147,13 @@ impl Plugin for GamePlugin {
                 chests::plugin,
                 events::plugin,
             ))
-            .add_plugins((traps::plugin, utility::plugin, tower::plugin, mobs::plugin))
+            .add_plugins((
+                traps::plugin,
+                utility::plugin,
+                tower::plugin,
+                mobs::plugin,
+                operator::plugin,
+            ))
             .add_plugins((
                 motion::plugin,
                 explosions::plugin,

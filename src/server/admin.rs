@@ -469,7 +469,18 @@ fn general(
     for command in invoked.read() {
         if matches!(
             command.name,
-            "kick" | "ban" | "unban" | "op" | "deop" | "reload" | "stop" | "restart"
+            "kick"
+                | "ban"
+                | "unban"
+                | "op"
+                | "deop"
+                | "reload"
+                | "stop"
+                | "restart"
+                | "start"
+                | "smite"
+                | "kill"
+                | "items"
         ) {
             let name = command.sender.player().and_then(|p| online.get(p).ok());
             let by = name.map_or("Console", |name| &name.0);

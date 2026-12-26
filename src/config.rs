@@ -117,6 +117,7 @@ pub struct Combat {
     pub strength_per_level: f32,
     pub rewind_ticks: i64,
     pub explosion_fall_multiplier: f32,
+    pub smite_damage: f32,
     pub afk_ticks: i64,
 }
 
@@ -152,6 +153,7 @@ impl Default for Combat {
             strength_per_level: 1.3,
             rewind_ticks: 6,
             explosion_fall_multiplier: 0.5,
+            smite_damage: 10.0,
             afk_ticks: 1200,
         }
     }
@@ -614,6 +616,8 @@ strength_per_level = 1.3
 rewind_ticks = 6
 # Fall damage after being thrown by an explosion, as a part. A guess.
 explosion_fall_multiplier = 0.5
+# Damage of the lightning of /smite, in half hearts. Armor does not help.
+smite_damage = 10.0
 # A player who does nothing for this long is reported as away from keys.
 afk_ticks = 1200
 

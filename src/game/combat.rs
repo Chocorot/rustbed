@@ -34,6 +34,8 @@ pub enum Cause {
     Mob,
     Explosion,
     Fire,
+    /// Of an op. It is nobody's kill, and nothing protects from it.
+    Operator,
 }
 
 /// The one way to damage a player.
@@ -417,18 +419,23 @@ fn damage(
         let Some(game) = matches.get(seat.id).ok().filter(|game| game.playing()) else {
             continue;
         };
-        if hurt.cause != Cause::Void && tick < victim.player.protected_until {
+        let certain = matches!(hurt.cause, Cause::Void | Cause::Operator);
+        if !certain && tick < victim.player.protected_until {
             continue;
         }
         let taken = if hurt.cause == Cause::Void {
             Some((std::mem::take(&mut victim.player.health), true))
+        } else if certain {
+            let amount = hurt.amount.min(victim.player.health);
+            victim.player.health -= amount;
+            Some((amount, true))
         } else {
             take(&mut victim, hurt.amount, gameplay.combat.hurt_ticks, tick)
         };
         let Some((mut amount, fresh)) = taken else {
             continue;
         };
-        if hurt.cause != Cause::Void {
+        if !certain {
             let team = &game.teams[seat.team].upgrades;
             let mut defence = defence(&victim.inventory, team.protection);
             let held = victim.held.slot();

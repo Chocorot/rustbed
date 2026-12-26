@@ -32,6 +32,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, the tables of products and upgrades |
 | `traps` | Queued traps going off |
 | `chests` | Team and ender chests, and the guard over clicks in them |
+| `operator` | What ops do to players: lightning and sudden death |
 | `utility`, `tower`, `mobs` | Food and drink, water, sponge, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
@@ -116,7 +117,8 @@ they are placed at once.
 
 Send `combat::Hurt { victim, attacker, cause, amount, knockback }`. Never
 change `Player::health` to damage someone. Spawn protection, the hurt window,
-void credit, the health packet and death follow from it (`Cause::Void` ignores
+void credit, the health packet and death follow from it (`Cause::Void` and
+`Cause::Operator` ignore
 protection). `player::die` is the only way to die.
 
 ## Showing things

@@ -377,6 +377,11 @@ fn death_lines(cause: Cause, by: bool) -> &'static [&'static str] {
             "{v} §7was burnt up by {k}§7.",
             "{v} §7could not take {k}§7's heat.",
         ],
+        (Cause::Operator, _) => &[
+            "{v} §7was struck down.",
+            "{v} §7angered the gods.",
+            "{v} §7is no longer needed.",
+        ],
         (Cause::Fire, false) => &["{v} §7burned to a crisp.", "{v} §7played with fire."],
     }
 }

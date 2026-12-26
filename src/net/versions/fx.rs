@@ -420,6 +420,22 @@ fn explosion(table: &Table, p: ExplosionS2c, encoder: &mut PacketEncoder) -> Res
     })
 }
 
+/// The thunder of a bolt, which old clients leave to the server.
+pub(super) fn thunder(table: &Table, at: DVec3, encoder: &mut PacketEncoder) -> Result<()> {
+    let thunder = PlaySoundS2c {
+        id: SoundId::Direct {
+            id: ident!("entity.lightning_bolt.thunder").into(),
+            range: None,
+        },
+        category: SoundCategory::Weather,
+        position: (at * 8.0).as_ivec3(),
+        volume: 4.0,
+        pitch: 0.9,
+        seed: 0,
+    };
+    sound(table, thunder, encoder)
+}
+
 /// Sounds renamed in 1.13, as parts of their names.
 const OLD_SOUNDS: [(&str, &str); 8] = [
     ("block.wool.", "block.cloth."),

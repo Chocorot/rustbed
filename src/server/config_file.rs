@@ -164,6 +164,7 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
     let combat = &gameplay.combat;
     for (name, value, low, high) in [
         ("health", combat.health, 1.0, 1024.0),
+        ("smite_damage", combat.smite_damage, 0.0, 1024.0),
         ("fist_damage", combat.fist_damage, 0.0, 1000.0),
         (
             "wooden_sword_damage",

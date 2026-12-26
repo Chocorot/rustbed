@@ -708,7 +708,11 @@ fn creatures(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<()>
         )?;
         if name == "bolt" && protocol < V1_16 {
             expected.push(format!("bolt {id} [1.0, 65.0, 2.0]"));
+            expected.push("thunder".into());
             continue;
+        }
+        if name == "bolt" && protocol < V1_17 {
+            expected.push("thunder".into());
         }
         // Objects kept their own numbers until 1.14, mobs only until 1.13.
         let mob = name == "dragon";
@@ -722,7 +726,13 @@ fn creatures(server: &mut Server, peer: &mut Peer, player: Entity) -> Result<()>
     let said = peer.flush(server, player)?;
     let said: Vec<_> = said
         .into_iter()
-        .map(|line| line.replace("villager", "kind").replace("item", "kind"))
+        .map(|line| {
+            if line.contains(".thunder ") && line.contains(" 8 520 16 4 ") {
+                "thunder".to_owned()
+            } else {
+                line.replace("villager", "kind").replace("item", "kind")
+            }
+        })
         .collect();
     check(&said, &expected).context("spawning")?;
     server.send(

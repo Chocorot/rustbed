@@ -195,6 +195,9 @@ pub fn die(
     let seat = entry.player.seat().expect("a dying player is in a match");
     let respawns = game.teams[seat.team].bed;
     let window = gameplay.combat.kill_credit_ticks;
+    if cause == Cause::Operator {
+        entry.player.attackers.clear();
+    }
     let recent: Vec<_> = entry
         .player
         .attackers
