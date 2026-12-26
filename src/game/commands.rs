@@ -196,7 +196,7 @@ impl CommandRegistry {
 }
 
 /// Minecraft names differ by more than their case.
-fn is_admin(settings: &Settings, name: Option<&Username>) -> bool {
+pub fn is_admin(settings: &Settings, name: Option<&Username>) -> bool {
     name.is_some_and(|name| {
         let mut admins = settings.admins.iter();
         admins.any(|admin| admin.eq_ignore_ascii_case(&name.0))

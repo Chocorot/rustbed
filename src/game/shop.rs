@@ -20,6 +20,8 @@ use super::{combat, GameSet};
 use crate::arena::{self, TeamColor};
 use crate::config::{Currency, Gameplay, Price};
 
+mod free;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Category {
     #[default]
@@ -31,6 +33,8 @@ pub enum Category {
     Ranged,
     Potions,
     Utility,
+    /// Only in the menu of free items.
+    Resources,
 }
 
 /// The categories in the order of the top row, with their names and icons.
@@ -463,11 +467,15 @@ pub fn offer(
         None => "gray",
     };
     lore.extend(lines.iter().map(|line| items::json(line, "gray")));
-    items::label(&mut stack, items::json(name, color), lore);
+    describe(&mut stack, name, color, lore);
+    stack
+}
+
+fn describe(stack: &mut ItemStack, name: &str, color: &str, lore: Vec<String>) {
+    items::label(stack, items::json(name, color), lore);
     // Menu icons show no numbers of their own.
     let nbt = stack.nbt.get_or_insert_with(Compound::new);
     nbt.insert("HideFlags", 2 | 4 | 32i32);
-    stack
 }
 
 /// A plain menu item with a name.
@@ -493,18 +501,10 @@ fn page(category: Category, quick: &[Option<String>]) -> Vec<Option<&'static Pro
     page
 }
 
-/// The whole item shop as one player sees it.
-fn item_menu(
-    category: Category,
-    gameplay: &Gameplay,
-    team_size: usize,
-    inventory: &Inventory,
-    gear: &Gear,
-    color: TeamColor,
-    quick: &[Option<String>],
-) -> Vec<ItemStack> {
+/// An empty shop window with its row of categories.
+fn tabs(categories: &[(Category, &str, ItemKind)], category: Category) -> Vec<ItemStack> {
     let mut slots = vec![ItemStack::EMPTY; 54];
-    for (column, &(shown, name, icon)) in CATEGORIES.iter().enumerate() {
+    for (column, &(shown, name, icon)) in categories.iter().enumerate() {
         let selected = shown == category;
         slots[column] = button(icon, name, if selected { "green" } else { "white" });
         let pane = if selected {
@@ -515,6 +515,20 @@ fn item_menu(
         slots[9 + column] = button(pane, name, "gray");
     }
     slots[17] = button(ItemKind::GrayStainedGlassPane, "Categories", "gray");
+    slots
+}
+
+/// The whole item shop as one player sees it.
+fn item_menu(
+    category: Category,
+    gameplay: &Gameplay,
+    team_size: usize,
+    inventory: &Inventory,
+    gear: &Gear,
+    color: TeamColor,
+    quick: &[Option<String>],
+) -> Vec<ItemStack> {
+    let mut slots = tabs(&CATEGORIES, category);
     let hint = if category == Category::QuickBuy {
         "Shift click: remove from Quick Buy."
     } else {
@@ -671,6 +685,8 @@ pub struct Menu {
 pub enum Page {
     Items(Category),
     Upgrades,
+    /// Every item, for ops, who pay nothing.
+    Free(Category),
     /// The teams that a player tracker can point at.
     Tracker,
 }
@@ -746,6 +762,16 @@ fn commands(
     }
 }
 
+/// The keys that choose something: either button, or a number, which names a
+/// hotbar slot. The offhand key does nothing.
+fn chosen_slot(event: &ClickSlotEvent) -> Option<Option<u16>> {
+    match (event.mode, event.button) {
+        (ClickMode::Click | ClickMode::ShiftClick, 0 | 1) => Some(None),
+        (ClickMode::Hotbar, key @ 0..=8) => Some(Some(items::TOOL_SLOT + key as u16)),
+        _ => None,
+    }
+}
+
 /// Reads what a player chose in their menu.
 fn choices(
     mut commands: Commands,
@@ -769,11 +795,8 @@ fn choices(
         if event.window_id == 0 || menu.player != event.client {
             continue;
         }
-        // Buying keys: either button, or a number. The offhand key does nothing.
-        let hotbar = match (event.mode, event.button) {
-            (ClickMode::Click, 0 | 1) | (ClickMode::ShiftClick, 0 | 1) => None,
-            (ClickMode::Hotbar, key @ 0..=8) => Some(items::TOOL_SLOT + key as u16),
-            _ => continue,
+        let Some(hotbar) = chosen_slot(event) else {
+            continue;
         };
         let mut request = |product: &str| {
             buys.send(BuyRequest {
@@ -790,6 +813,7 @@ fn choices(
                 continue;
             }
             Page::Items(category) => category,
+            Page::Free(_) => continue, // Given by `free`.
             Page::Tracker => {
                 commands.entity(event.client).insert(Tracking(slot.into()));
                 commands.entity(event.client).remove::<OpenInventory>();
@@ -914,6 +938,10 @@ fn refresh(
                 game.base(seat.team).color,
                 profile.map_or(&[][..], |p| &p.quick_buy),
             ),
+            Page::Free(category) => {
+                let gear = gear.copied().unwrap_or_default();
+                free::menu(category, &gear, game.base(seat.team).color)
+            }
             Page::Tracker => utility::tracker_menu(game, seat.team),
             Page::Upgrades => {
                 let upgrades = &game.teams[seat.team].upgrades;
@@ -940,6 +968,15 @@ fn close_menus(
             .map_or(true, |open| open.entity != entity)
         {
             commands.entity(entity).insert(Despawned);
+        }
+    }
+}
+
+/// Changes only the slots that differ, so only those are sent.
+fn replace(inventory: &mut Inventory, after: &Inventory) {
+    for slot in 0..after.slot_count() {
+        if after.slot(slot) != inventory.slot(slot) {
+            inventory.set_slot(slot, after.slot(slot).clone());
         }
     }
 }
@@ -987,11 +1024,7 @@ fn buy(
         );
         match result {
             Ok((after, owned)) => {
-                for slot in 0..after.slot_count() {
-                    if after.slot(slot) != entry.inventory.slot(slot) {
-                        entry.inventory.set_slot(slot, after.slot(slot).clone());
-                    }
-                }
+                replace(&mut entry.inventory, &after);
                 *gear = owned;
                 bought.send(Purchased {
                     player,
@@ -1005,12 +1038,14 @@ fn buy(
 }
 
 pub(super) fn plugin(app: &mut App) {
+    free::plugin(app);
     let names = PRODUCTS.iter().map(|product| product.id);
     let names = names
         .chain(UPGRADES.iter().map(|upgrade| upgrade.id))
         .collect();
     app.add_event::<BuyRequest>()
         .add_event::<OpenShop>()
+        .add_command(CommandSpec::simple("items", "/items", Permission::Admin))
         .add_command(CommandSpec::simple("shop", "/shop", Permission::Everyone))
         .add_command(CommandSpec {
             name: "buy",

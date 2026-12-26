@@ -337,15 +337,24 @@ fn shopping(
 }
 
 /// Clicks in menus and coming back to the lobby. Buying has its own sounds.
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn menus(
     mut clicks: EventReader<ClickSlotEvent>,
     mut buys: EventReader<BuyRequest>,
+    mut bought: EventReader<Purchased>,
+    mut refused: EventReader<PurchaseRefused>,
     open: Query<&OpenInventory>,
     inventories: Query<&Inventory>,
     mut arrived: Query<(Entity, &Player, &mut Ears)>,
     mut listeners: Listeners,
 ) {
-    let buyers: Vec<_> = buys.read().map(|request| request.player).collect();
+    // Free items come without a request.
+    let buyers: Vec<_> = buys
+        .read()
+        .map(|request| request.player)
+        .chain(bought.read().map(|event| event.player))
+        .chain(refused.read().map(|event| event.player))
+        .collect();
     for click in clicks.read().filter(|c| !buyers.contains(&c.client)) {
         let menu = open
             .get(click.client)

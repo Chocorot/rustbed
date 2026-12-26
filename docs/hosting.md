@@ -170,6 +170,9 @@ Type them in the server's window. Admins can type them in chat with `/`.
   `config.toml`. Ops can make others ops. Names in `config.toml` can only be
   removed there.
 - `stop`, Ctrl-C, a system shutdown and closing the window all stop cleanly.
+- `/items` (in chat only) opens a menu with every Bed Wars item and the four
+  resources, free, while you are alive in a match. That match then counts for
+  nobody's statistics.
 - `smite` and `kill` work on players who are alive in a running match. The death
   is nobody's kill.
 - `restart` starts the program file that is there now, so replace the file first

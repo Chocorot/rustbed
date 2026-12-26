@@ -29,7 +29,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `physics` | Line of sight, ray casts, box collision, player box |
 | `motion` | `Trail`: where a player was, their speed, AFK |
 | `items` | Inventory arithmetic, item tags, and `Gear`: what a player keeps and wears (`outfit`) |
-| `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, the tables of products and upgrades |
+| `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, the tables of products and upgrades; `shop::free` is the ops' `/items` |
 | `traps` | Queued traps going off |
 | `chests` | Team and ender chests, and the guard over clicks in them |
 | `operator` | What ops do to players: lightning and sudden death |
@@ -117,9 +117,8 @@ they are placed at once.
 
 Send `combat::Hurt { victim, attacker, cause, amount, knockback }`. Never
 change `Player::health` to damage someone. Spawn protection, the hurt window,
-void credit, the health packet and death follow from it (`Cause::Void` and
-`Cause::Operator` ignore
-protection). `player::die` is the only way to die.
+void credit, the health packet and death follow from it. `Cause::Void` and
+`Cause::Operator` ignore protection. `player::die` is the only way to die.
 
 ## Showing things
 
