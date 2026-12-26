@@ -58,6 +58,10 @@ pub(super) fn stack(table: &Table, item: &ItemStack, out: &mut Vec<u8>) -> Resul
 /// Before 1.13 the damage value picks the color of wool and the like, and on
 /// 1.8 also what a potion does.
 fn damage(table: &Table, item: &ItemStack, numbered: i16) -> i16 {
+    // Beds have colors since 1.12. Before, one with a color has no picture.
+    if table.protocol < V1_12 && item.item.to_str().ends_with("_bed") {
+        return 0;
+    }
     let splash = matches!(
         item.item,
         ItemKind::SplashPotion | ItemKind::LingeringPotion
@@ -607,5 +611,17 @@ mod tests {
         let splash = ItemStack::new(ItemKind::SplashPotion, 1, Some(nbt));
         assert_eq!(damage(&OLDEST, &drink, 0), 8226);
         assert_eq!(damage(&OLDEST, &splash, 0), 16418);
+    }
+
+    #[test]
+    fn beds_have_a_color_only_since_1_12() {
+        let bed = ItemStack::new(ItemKind::RedBed, 1, None);
+        for (protocol, color) in [(V1_8, 0), (V1_9, 0), (V1_11, 0), (V1_12, 14), (V1_12_2, 14)] {
+            let table = Table::find(protocol).unwrap_or(&OLDEST);
+            let mut out = Vec::new();
+            stack(table, &bed, &mut out).unwrap();
+            // The number 355, one of them, then the color.
+            assert_eq!(out, [1, 99, 1, 0, color, 0], "{protocol}");
+        }
     }
 }
