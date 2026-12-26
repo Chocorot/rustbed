@@ -15,7 +15,7 @@ pub struct Digger {
 }
 
 impl Digger {
-    #[cfg(test)]
+    /// Someone who stands on the ground, without upgrades.
     pub fn with(item: ItemKind) -> Self {
         Self {
             item,
