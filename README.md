@@ -11,7 +11,8 @@ with 1.8-style combat, many arenas, and Hypixel-style commands.
 - **Every Java release from 1.8 to 26.4.1** joins the same server and matches.
 - **Five modes:** Solo, Doubles, 3s, 4s and 4v4, on 23 included maps.
 - **Your own maps:** normal Minecraft worlds with a few signs in them.
-- **Your own rules:** damage, knockback, prices and timings are in a text file.
+- **Your own rules:** damage, knockback and timings, and a shop with your own items,
+  prices, upgrades and traps, all in text files.
 
 | Guide | Read it to |
 | --- | --- |

@@ -2,51 +2,71 @@
 //! has and nothing else, unlike the creative mode. A match in which something
 //! was taken counts for nobody.
 
+use std::sync::LazyLock;
+
 use super::*;
 use crate::config::Settings;
 use crate::game::commands::is_admin;
 
-/// The usual categories, with the resources in place of Quick Buy.
-const TABS: [(Category, &str, ItemKind); 8] = {
-    let mut tabs = CATEGORIES;
-    tabs[0] = (Category::Resources, "Resources", ItemKind::Emerald);
-    tabs
+/// In place of Quick Buy.
+const FIRST: (Tab, &str, ItemKind) = (Tab::Resources, "Resources", ItemKind::Emerald);
+
+/// The resources, 64 of each.
+static RESOURCES: LazyLock<Vec<Product>> = LazyLock::new(|| {
+    let resource = |(id, name, item): (&str, &str, ItemKind)| Product {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        text: String::new(),
+        category: 0,
+        goods: Goods::Items(item, 64),
+        enchantments: Vec::new(),
+        own_name: false,
+        costs: vec![Cost {
+            price: NOTHING,
+            team: None,
+        }],
+    };
+    [
+        ("iron", "Iron", ItemKind::IronIngot),
+        ("gold", "Gold", ItemKind::GoldIngot),
+        ("diamond", "Diamond", ItemKind::Diamond),
+        ("emerald", "Emerald", ItemKind::Emerald),
+    ]
+    .map(resource)
+    .into()
+});
+
+const NOTHING: Price = Price {
+    currency: Currency::Iron,
+    amount: 0,
 };
 
-const RESOURCES: [Product; 4] = [
-    resource("iron", "Iron", ItemKind::IronIngot),
-    resource("gold", "Gold", ItemKind::GoldIngot),
-    resource("diamond", "Diamond", ItemKind::Diamond),
-    resource("emerald", "Emerald", ItemKind::Emerald),
-];
-
-const fn resource(id: &'static str, name: &'static str, item: ItemKind) -> Product {
-    product(id, name, Category::Resources, Items(item, 64))
-}
-
-/// What each category offers, one for each of `ITEM_SLOTS`.
-fn products(category: Category) -> impl Iterator<Item = &'static Product> {
-    RESOURCES
-        .iter()
-        .chain(&PRODUCTS)
-        .filter(move |product| product.category == category)
+/// What each page offers, one for each of `ITEM_SLOTS`.
+fn products(shop: &Shop, tab: Tab) -> Vec<&Product> {
+    match tab {
+        Tab::Resources => RESOURCES.iter().collect(),
+        _ => {
+            let page = page(shop, tab, &[]).into_iter().flatten();
+            page.map(|index| &shop.items[index]).collect()
+        }
+    }
 }
 
 /// The menu as one player sees it.
-pub(super) fn menu(category: Category, gear: &Gear, color: TeamColor) -> Vec<ItemStack> {
-    let mut slots = tabs(&TABS, category);
-    for (product, &slot) in products(category).zip(&ITEM_SLOTS) {
-        let mut lines = wrap(about(product.id));
+pub(super) fn menu(shop: &Shop, tab: Tab, gear: &Gear, color: TeamColor) -> Vec<ItemStack> {
+    let mut slots = tabs(&top_row(shop, FIRST), tab);
+    for (product, &slot) in products(shop, tab).into_iter().zip(&ITEM_SLOTS) {
+        let mut lines = wrap(&product.text);
         if !lines.is_empty() {
             lines.push(String::new());
         }
-        lines.push(if price_name(product, gear).is_some() {
+        lines.push(if next_cost(product, gear).is_some() {
             "§eClick to take!".into()
         } else {
             "§aUNLOCKED".into()
         });
         let mut icon = stack(product, gear, color);
-        describe(&mut icon, product.name, "green", &lines);
+        describe(&mut icon, &product.name, "green", &lines);
         slots[usize::from(slot)] = icon;
     }
     slots
@@ -81,7 +101,7 @@ fn open_items(
         };
         let mut inventory = Inventory::with_title(InventoryKind::Generic9x6, "Free Items");
         inventory.readonly = true;
-        let page = Page::Free(Category::Resources);
+        let page = Page::Free(Tab::Resources);
         let menu = Menu { player, page };
         let window = commands.spawn((inventory, menu, MatchScoped(seat.id))).id();
         open(&mut commands, player, &mut entry, window);
@@ -116,7 +136,7 @@ fn take(
         let Ok(mut menu) = menus.get_mut(open.entity) else {
             continue;
         };
-        let Page::Free(category) = menu.page else {
+        let Page::Free(tab) = menu.page else {
             continue;
         };
         let Ok(slot) = u16::try_from(event.slot_id) else {
@@ -134,32 +154,28 @@ fn take(
         let Ok(mut game) = matches.get_mut(seat.id) else {
             continue;
         };
-        if let Some(&(chosen, ..)) = TABS.get(usize::from(slot)) {
-            menu.page = Page::Free(chosen);
+        let shop = game.shop.clone();
+        if let Some((chosen, ..)) = top_row(&shop, FIRST).get(usize::from(slot)) {
+            menu.page = Page::Free(*chosen);
             continue;
         }
         let Some(hotbar) = chosen_slot(event) else {
             continue;
         };
         let index = ITEM_SLOTS.iter().position(|&shown| shown == slot);
-        let Some(product) = index.and_then(|index| products(category).nth(index)) else {
+        let offered = products(&shop, tab);
+        let Some(product) = index.and_then(|index| offered.get(index)) else {
             continue;
         };
-        let nothing = Price {
-            currency: Currency::Iron,
-            amount: 0,
-            team_amount: None,
-        };
         let color = game.base(seat.team).color;
-        let price = |_: &str| Some(nothing);
-        match purchase(product, price, &entry.inventory, *gear, color, hotbar) {
+        match purchase(product, |_| NOTHING, &entry.inventory, *gear, color, hotbar) {
             Ok((after, owned)) => {
                 replace(&mut entry.inventory, &after);
                 *gear = owned;
                 bought.send(Purchased {
                     player,
-                    product: product.id,
-                    name: product.name,
+                    product: product.id.clone(),
+                    name: product.name.clone(),
                 });
                 if !game.unranked {
                     game.unranked = true;

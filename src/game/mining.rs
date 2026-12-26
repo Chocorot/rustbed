@@ -82,6 +82,30 @@ fn block(state: BlockState) -> (f64, Tool, bool) {
         (2.0, Tool::Axe, false)
     } else if name == "ladder" {
         (0.4, Tool::Axe, false)
+    } else if name == "bookshelf" {
+        (1.5, Tool::Axe, false)
+    } else if name == "netherrack" {
+        (0.4, Tool::Pickaxe, true)
+    } else if name == "quartz_block" {
+        (0.8, Tool::Pickaxe, true)
+    } else if name == "glowstone" || name == "sea_lantern" {
+        (0.3, Tool::Other, false)
+    } else if name == "clay" {
+        (0.6, Tool::Shovel, false)
+    } else if name == "gold_block" || name == "lapis_block" {
+        (3.0, Tool::Pickaxe, true)
+    } else if ["coal", "iron", "diamond", "emerald", "redstone"]
+        .iter()
+        .any(|of| name.strip_suffix("_block") == Some(of))
+    {
+        (5.0, Tool::Pickaxe, true)
+    } else if ["bricks", "nether_bricks", "mossy_cobblestone"].contains(&name) {
+        (2.0, Tool::Pickaxe, true)
+    } else if ["granite", "diorite", "andesite", "prismarine"]
+        .iter()
+        .any(|of| name.ends_with(of))
+    {
+        (1.5, Tool::Pickaxe, true)
     } else if has("terracotta") {
         (1.25, Tool::Pickaxe, true)
     } else if name == "end_stone" {
@@ -96,16 +120,27 @@ fn block(state: BlockState) -> (f64, Tool, bool) {
         (0.0, Tool::Other, false)
     } else if has("sandstone") {
         (0.8, Tool::Pickaxe, true)
-    } else if name == "cobblestone" || name == "iron_block" {
+    } else if name == "cobblestone" {
         (2.0, Tool::Pickaxe, true)
     } else if name == "stone" || has("_bricks") {
         (1.5, Tool::Pickaxe, true)
-    } else if name == "dirt" || name == "sand" {
+    } else if name == "dirt" || name == "coarse_dirt" || name == "sand" {
         (0.5, Tool::Shovel, false)
     } else if name == "grass_block" || name == "gravel" {
         (0.6, Tool::Shovel, false)
     } else {
         (1.0, Tool::Other, false)
+    }
+}
+
+/// The tool that is faster on a block, if it is one of the three that clients
+/// since 1.17 have to be told about.
+pub fn fitting(kind: BlockKind) -> Option<&'static str> {
+    match block(kind.to_state()).1 {
+        Tool::Pickaxe => Some("pickaxe"),
+        Tool::Axe => Some("axe"),
+        Tool::Shovel => Some("shovel"),
+        _ => None,
     }
 }
 

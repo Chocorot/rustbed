@@ -17,7 +17,7 @@ use super::timer::Timer;
 use super::upgrades::Upgrades;
 use super::{Development, GameSet, Layers};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Settings, TimelineStep};
+use crate::config::{Gameplay, Settings, Shop, TimelineStep};
 use crate::map::{Base, Map};
 
 pub type MatchId = Entity;
@@ -71,6 +71,8 @@ pub struct Away {
 pub struct Match {
     pub mode: Mode,
     pub map: Arc<Map>,
+    /// What its keepers sell, whatever the file says by now.
+    pub shop: Arc<Shop>,
     pub phase: Phase,
     /// The players in the match, in the order in which they joined.
     pub roster: Vec<Entity>,
@@ -92,9 +94,10 @@ pub struct Match {
 }
 
 impl Match {
-    pub fn new(mode: Mode, map: Arc<Map>) -> Self {
+    pub fn new(mode: Mode, map: Arc<Map>, shop: Arc<Shop>) -> Self {
         Self {
             mode,
+            shop,
             teams: map.bases.iter().map(|_| Team::default()).collect(),
             map,
             phase: Phase::Waiting,
@@ -184,7 +187,8 @@ pub fn create(world: &mut World, mode: Mode) -> MatchId {
         world.resource::<BiomeRegistry>(),
         world.resource::<Server>(),
     );
-    let id = world.spawn((Match::new(mode, map), layer)).id();
+    let shop = world.resource::<crate::config::Store>().0.clone();
+    let id = world.spawn((Match::new(mode, map, shop), layer)).id();
     world.send_event(MatchCreated { id, mode });
     id
 }

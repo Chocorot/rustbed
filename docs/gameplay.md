@@ -30,7 +30,8 @@ Neon District. All have a central island and diamond side islands.
   four: 56, 40 and 28). At most 2 lie at a site.
 - The timeline raises the tiers. Every site counts for itself.
 
-All of these are settings in `gameplay.toml`, as are all prices below.
+All of these are settings in `gameplay.toml`. What the shops sell, and for how much,
+is in [`shop.toml`](customize.md#shoptoml); below is the included shop.
 
 ## Item shop
 
@@ -52,7 +53,7 @@ replaces the worse one, and blocks fill stacks you already have.
 Where two prices are given, they are for Solo and Doubles, then for 3s, 4s and
 4v4.
 
-| Item | Cost | Name in `gameplay.toml` |
+| Item | Cost | `id` in `shop.toml` |
 | --- | --- | --- |
 | 16 team wool | 4 iron | `wool` |
 | 16 hardened clay | 12 iron | `clay` |
@@ -109,7 +110,7 @@ Right-click any Team Upgrades keeper. Upgrades are always for your own team,
 also from another team's keeper. They are bought with diamonds, count for
 the whole team and last for the match.
 
-| Upgrade | Cost, Solo and Doubles | Cost, teams | Name in `gameplay.toml` |
+| Upgrade | Cost, Solo and Doubles | Cost, teams | `id` in `shop.toml` |
 | --- | --- | --- | --- |
 | Sharpened Swords (swords and axes) | 4 | 8 | `sharpness` |
 | Protection I, II, III, IV | 2, 4, 8, 16 | 5, 10, 20, 30 | `protection` |

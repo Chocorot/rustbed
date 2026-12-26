@@ -1,17 +1,15 @@
-use super::Trap;
+use crate::config::Shop;
 
 #[test]
 fn every_trap_has_its_own_name_for_buying() {
-    let all = [
-        Trap::Trespass,
-        Trap::CounterOffensive,
-        Trap::Alarm,
-        Trap::MinerFatigue,
-    ];
-    for trap in all {
-        let sold = crate::game::upgrades::UPGRADES
+    let shop = Shop::default();
+    assert_eq!(shop.traps.len(), 4);
+    for trap in &shop.traps {
+        let sold = shop
+            .traps
             .iter()
-            .filter(|upgrade| upgrade.id == trap.id() && upgrade.name == trap.name());
-        assert_eq!(sold.count(), 1, "{}", trap.id());
+            .filter(|other| other.id == trap.id || other.name == trap.name);
+        assert_eq!(sold.count(), 1, "{}", trap.id);
+        assert!(crate::game::upgrades::sold(&shop, &trap.id));
     }
 }

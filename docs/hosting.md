@@ -55,7 +55,8 @@ from a source you trust.
 | Path | Holds |
 | --- | --- |
 | `config.toml` | Server settings |
-| `gameplay.toml` | Match rules: damage, knockback, prices, timings |
+| `gameplay.toml` | Match rules: damage, knockback, timings |
+| `shop.toml` | What is sold and for how much, upgrades, traps. See [Making it yours](customize.md#shoptoml) |
 | `maps/` | The included maps and your own. See [Maps](maps.md) |
 | `data/players/` | Player profiles |
 | `data/matches/` | Records of matches |
@@ -111,10 +112,12 @@ with the file, the line and what is wrong.
 - `[combat]` health, damage, reach, knockback; `[generators]` how often
   resources appear, the most that pile up and how long a new item waits, for
   maps that do not say it in their own [`map.toml`](maps.md#maptoml);
-  `[rounds]` respawn and result times; `[prices]` and `[upgrades]` the shop; `[[timeline.events]]` the second
-  of a match at which generators improve, beds go, dragons come and it ends.
+  `[rounds]` respawn and result times; `[[timeline.events]]` the second of a
+  match at which generators improve, beds go, dragons come and it ends.
 - `[healing]` how fast health comes back; `[projectiles]` thrown items, arrows,
   fireballs, TNT and explosions; `[speeds]` flying and attack speed.
+- **Older versions** had `[prices]` and `[upgrades]` here. Prices that you changed
+  move to `shop.toml` at the first start; delete these sections after it.
 
 ## Player data
 

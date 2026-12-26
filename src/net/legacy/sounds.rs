@@ -74,10 +74,20 @@ pub(in crate::net) fn old_name(modern: &str) -> Option<&'static str> {
 }
 
 pub(super) fn placing(block: BlockState) -> &'static str {
-    match block {
-        BlockState::OAK_PLANKS => "dig.wood",
-        BlockState::TERRACOTTA | BlockState::OBSIDIAN => "dig.stone",
-        _ => "dig.cloth",
+    let name = block.to_kind().to_str();
+    let has = |part: &str| name.ends_with(part);
+    if has("_wool") {
+        "dig.cloth"
+    } else if has("_planks") || has("_log") || name == "bookshelf" {
+        "dig.wood"
+    } else if name == "ladder" {
+        "dig.ladder"
+    } else if name == "sponge" {
+        "dig.grass"
+    } else if ["dirt", "coarse_dirt", "clay"].contains(&name) {
+        "dig.gravel"
+    } else {
+        "dig.stone"
     }
 }
 

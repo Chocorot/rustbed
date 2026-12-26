@@ -12,7 +12,7 @@ use super::args::{self, Invocation};
 use super::console::{Console, Input};
 use super::gate::{self, Closing};
 use super::{config_file, DataDir, Gate, Saver};
-use crate::config::{Currency, GAMEPLAY_FILE};
+use crate::config::{Currency, Shop, Store, SHOP_FILE};
 use crate::game::signals::{MatchStarted, Stopping};
 use crate::game::support::*;
 
@@ -63,13 +63,14 @@ fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     let scratch = Scratch::new("first");
     let dir = scratch.dir();
     let made = dir.prepare().unwrap();
-    assert_eq!(made.len(), 6, "{made:?}");
+    assert_eq!(made.len(), 7, "{made:?}");
     for folder in [dir.maps(), dir.players(), dir.matches(), dir.logs()] {
         assert!(folder.is_dir());
     }
     let config = config_file::read(&dir).unwrap();
     assert_eq!(config.settings, Settings::default());
     assert_eq!(config.gameplay, Gameplay::default());
+    assert_eq!(config.shop, Shop::default());
     assert!(config.warnings.is_empty(), "{:?}", config.warnings);
 
     let lock = dir.lock().unwrap();
@@ -138,15 +139,11 @@ fn mistakes_name_the_file_and_the_line() {
             "line 2: combat.hurt_ticks",
         ),
         ("gameplay.toml", "[generators]\niron_ticks = 0", "line 2"),
+        ("shop.toml", "\ntrap_prices = [\"200 iron\"]", "line 2"),
         (
-            "gameplay.toml",
-            "[prices]\nwool = { currency = \"iron\", amount = 200 }",
-            "line 2",
-        ),
-        (
-            "gameplay.toml",
-            "[prices]\n\nwool = { currency = \"iron\", amount = -1 }",
-            "line 3: prices.wool.amount",
+            "shop.toml",
+            "[[category]]\nid = \"a\"\nname = \"A\"\nicon = \"nothing\"",
+            "line 4: category.0.icon",
         ),
         (
             "gameplay.toml",
@@ -162,15 +159,31 @@ fn mistakes_name_the_file_and_the_line() {
 }
 
 #[test]
-fn a_misspelled_price_is_only_a_warning() {
+fn prices_of_an_older_version_move_to_the_shop() {
     let scratch = Scratch::new("warning");
     let dir = scratch.dir();
-    dir.prepare().unwrap();
-    let text = "[prices]\nwol = { currency = \"iron\", amount = 1 }";
+    let text = "[prices]\nwool = { currency = \"gold\", amount = 1 }";
     fs::write(dir.file("gameplay.toml"), format!("\u{feff}{text}")).unwrap();
-    let warnings = config_file::read(&dir).unwrap().warnings;
-    assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].starts_with("gameplay.toml line 2: prices.wol"));
+    let made = dir.prepare().unwrap();
+    assert!(
+        made.contains(&"shop.toml (with 1 changed prices from gameplay.toml)".to_owned()),
+        "{made:?}"
+    );
+    let config = config_file::read(&dir).unwrap();
+    let price = config.shop.items[0].costs[0].price;
+    assert_eq!((price.currency, price.amount), (Currency::Gold, 1));
+    // What is left there does nothing, which is only a warning.
+    assert_eq!(config.warnings.len(), 1);
+    assert!(config.warnings[0].starts_with("gameplay.toml line 1: prices"));
+
+    // With a mistake there, the shop waits for its correction.
+    let scratch = Scratch::new("broken");
+    let dir = scratch.dir();
+    fs::write(dir.file("gameplay.toml"), "[prices]\nwool = 3").unwrap();
+    dir.prepare().unwrap();
+    assert!(!dir.file("shop.toml").exists());
+    let errors = config_file::read(&dir).unwrap_err();
+    assert!(errors[0].starts_with("gameplay.toml line 2"), "{errors:?}");
 }
 
 /// A game with the hosting commands, as a real server has them.
@@ -290,15 +303,12 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     tick(&mut app, 1);
     let config = scratch.path().join("config.toml");
     fs::write(&config, "motd = \"New\"\nmax_players = 4").unwrap();
-    let prices = GAMEPLAY_FILE.replace(
-        "wool = { currency = \"iron\", amount = 4 }",
-        "wool = { currency = \"gold\", amount = 2 }",
-    );
-    fs::write(scratch.path().join("gameplay.toml"), prices).unwrap();
+    let prices = SHOP_FILE.replacen("price = \"4 iron\"", "price = \"2 gold\"", 1);
+    fs::write(scratch.path().join("shop.toml"), prices).unwrap();
     run(&mut app, &typed, "reload");
     assert_eq!((gate.motd().as_str(), gate.max_players()), ("New", 4));
-    let gameplay = app.world().resource::<Gameplay>();
-    assert_eq!(gameplay.price("wool").unwrap().currency, Currency::Gold);
+    let shop = &app.world().resource::<Store>().0;
+    assert_eq!(shop.items[0].costs[0].price.currency, Currency::Gold);
 
     fs::write(&config, "motd = \"Newer\"\nmax_players = 0").unwrap();
     run(&mut app, &typed, "reload");

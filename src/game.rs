@@ -108,6 +108,7 @@ impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::config::Settings>()
             .init_resource::<crate::config::Gameplay>()
+            .init_resource::<crate::config::Store>()
             .insert_resource(Development(self.development))
             // The plain one, until `maps::HostedMaps` brings the real one.
             .insert_resource(crate::arena::lobby())

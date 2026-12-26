@@ -194,9 +194,9 @@ pub struct MatchEnded {
 pub struct Purchased {
     pub player: Entity,
     /// The `id` of the product.
-    pub product: &'static str,
+    pub product: String,
     /// The name that players see.
-    pub name: &'static str,
+    pub name: String,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -204,8 +204,8 @@ pub struct UpgradeBought {
     pub id: MatchId,
     pub team: usize,
     pub player: Entity,
-    pub upgrade: &'static str,
-    pub name: &'static str,
+    pub upgrade: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -263,7 +263,8 @@ pub struct TrapTriggered {
     pub id: MatchId,
     /// The team whose trap it was.
     pub team: usize,
-    pub trap: &'static str,
+    /// The name that players see.
+    pub trap: String,
     pub intruder: Entity,
 }
 

@@ -9,10 +9,9 @@ use super::matches::Match;
 use super::player::{Player, PlayerQuery};
 use super::shop::{self, BuyRequest};
 use super::signals::{PurchaseRefused, Refusal, UpgradeBought};
-use super::traps::Trap;
 use super::{items, GameSet};
 use crate::arena;
-use crate::config::{Gameplay, Price};
+use crate::config::{Cost, Level, Perk, Shop, Trap, Upgrade, QUEUE};
 
 /// How often the effects of upgrades are given again.
 const PULSE: i64 = 20;
@@ -31,257 +30,152 @@ pub struct Upgrades {
     pub heal_pool: bool,
     /// Sudden death sends two dragons for this team.
     pub dragon_buff: bool,
-    /// Traps in the order in which they go off.
-    pub traps: [Option<Trap>; 3],
+    /// Traps in the order in which they go off, by their place in the shop.
+    pub traps: [Option<usize>; QUEUE],
 }
 
-pub enum Offer {
-    Upgrade {
-        /// What each level gives.
-        tiers: &'static [&'static str],
-        level: fn(&Upgrades) -> u8,
-        raise: fn(&mut Upgrades),
-    },
-    Trap(Trap),
-}
-
-pub struct Upgrade {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub icon: ItemKind,
-    /// Its place in the menu.
-    slot: u16,
-    text: &'static str,
-    offer: Offer,
-}
-
-const fn upgrade(
-    id: &'static str,
-    name: &'static str,
-    icon: ItemKind,
-    slot: u16,
-    text: &'static str,
-    offer: Offer,
-) -> Upgrade {
-    Upgrade {
-        id,
-        name,
-        icon,
-        slot,
-        text,
-        offer,
+impl Upgrades {
+    fn level(&self, perk: Perk) -> usize {
+        usize::from(match perk {
+            Perk::Sharpness => self.sharpness.into(),
+            Perk::Protection => self.protection,
+            Perk::Haste => self.haste,
+            Perk::Forge => self.forge,
+            Perk::HealPool => self.heal_pool.into(),
+            Perk::DragonBuff => self.dragon_buff.into(),
+        })
     }
-}
 
-const fn levels(
-    tiers: &'static [&'static str],
-    level: fn(&Upgrades) -> u8,
-    raise: fn(&mut Upgrades),
-) -> Offer {
-    Offer::Upgrade {
-        tiers,
-        level,
-        raise,
-    }
-}
-
-pub const UPGRADES: [Upgrade; 10] = [
-    upgrade(
-        "sharpness",
-        "Sharpened Swords",
-        ItemKind::IronSword,
-        10,
-        "Your team's swords and axes hit harder, for the rest of the match.",
-        levels(
-            &["Sharpness I"],
-            |u| u.sharpness.into(),
-            |u| u.sharpness = true,
-        ),
-    ),
-    upgrade(
-        "protection",
-        "Reinforced Armor",
-        ItemKind::IronChestplate,
-        11,
-        "Everyone in your team gets better armor, for the rest of the match.",
-        levels(
-            &[
-                "Protection I",
-                "Protection II",
-                "Protection III",
-                "Protection IV",
-            ],
-            |u| u.protection,
-            |u| u.protection += 1,
-        ),
-    ),
-    upgrade(
-        "haste",
-        "Maniac Miner",
-        ItemKind::GoldenPickaxe,
-        12,
-        "Everyone in your team digs faster.",
-        levels(&["Haste I", "Haste II"], |u| u.haste, |u| u.haste += 1),
-    ),
-    upgrade(
-        "forge",
-        "Forge",
-        ItemKind::Furnace,
-        13,
-        "More resources at your base.",
-        levels(
-            &[
-                "Iron Forge, half as fast again",
-                "Golden Forge, twice as fast",
-                "Emerald Forge, also emeralds",
-                "Molten Forge, three times as fast",
-            ],
-            |u| u.forge,
-            |u| u.forge += 1,
-        ),
-    ),
-    upgrade(
-        "heal_pool",
-        "Heal Pool",
-        ItemKind::Beacon,
-        14,
-        "Your team heals while it is near its bed.",
-        levels(
-            &["Heal Pool"],
-            |u| u.heal_pool.into(),
-            |u| u.heal_pool = true,
-        ),
-    ),
-    upgrade(
-        "dragon_buff",
-        "Dragon Buff",
-        ItemKind::DragonEgg,
-        15,
-        "Your team has two dragons in sudden death, not one.",
-        levels(
-            &["Dragon Buff"],
-            |u| u.dragon_buff.into(),
-            |u| u.dragon_buff = true,
-        ),
-    ),
-    upgrade(
-        "its_a_trap",
-        "It's a Trap!",
-        ItemKind::TripwireHook,
-        28,
-        "Blinds and slows the next enemy at your base for 8 seconds.",
-        Offer::Trap(Trap::Trespass),
-    ),
-    upgrade(
-        "counter_offensive",
-        "Counter-Offensive Trap",
-        ItemKind::Feather,
-        29,
-        "Speed and high jumps for 15 seconds, for your team near its base.",
-        Offer::Trap(Trap::CounterOffensive),
-    ),
-    upgrade(
-        "alarm_trap",
-        "Alarm Trap",
-        ItemKind::RedstoneTorch,
-        30,
-        "Shows an invisible enemy at your base, and warns your team.",
-        Offer::Trap(Trap::Alarm),
-    ),
-    upgrade(
-        "miner_fatigue",
-        "Miner Fatigue Trap",
-        ItemKind::IronPickaxe,
-        31,
-        "The next enemy at your base digs slowly for 10 seconds.",
-        Offer::Trap(Trap::MinerFatigue),
-    ),
-];
-
-/// Where the queued traps are shown.
-const QUEUE_SLOTS: [u16; 3] = [39, 40, 41];
-
-/// The price name of a level of an upgrade, the first being 1.
-fn tier_price(upgrade: &Upgrade, tiers: usize, level: usize) -> String {
-    if tiers == 1 {
-        upgrade.id.to_owned()
-    } else {
-        format!("{}_{level}", upgrade.id)
-    }
-}
-
-/// The price name of what a team would buy, or `None` if it has all of it.
-fn price_name(upgrade: &Upgrade, upgrades: &Upgrades) -> Option<String> {
-    match upgrade.offer {
-        Offer::Upgrade { tiers, level, .. } => {
-            let next = usize::from(level(upgrades)) + 1;
-            (next <= tiers.len()).then(|| tier_price(upgrade, tiers.len(), next))
-        }
-        Offer::Trap(_) => {
-            let queued = upgrades.traps.iter().flatten().count();
-            (queued < upgrades.traps.len()).then(|| format!("trap_{}", queued + 1))
+    fn raise(&mut self, perk: Perk) {
+        match perk {
+            Perk::Sharpness => self.sharpness = true,
+            Perk::Protection => self.protection += 1,
+            Perk::Haste => self.haste += 1,
+            Perk::Forge => self.forge += 1,
+            Perk::HealPool => self.heal_pool = true,
+            Perk::DragonBuff => self.dragon_buff = true,
         }
     }
 }
 
-fn apply(upgrade: &Upgrade, upgrades: &mut Upgrades) {
-    match upgrade.offer {
-        Offer::Upgrade { raise, .. } => raise(upgrades),
-        Offer::Trap(trap) => {
-            if let Some(free) = upgrades.traps.iter_mut().find(|slot| slot.is_none()) {
-                *free = Some(trap);
+/// Where the first upgrade, trap and queued trap are shown.
+const UPGRADE_SLOTS: usize = 10;
+const TRAP_SLOTS: usize = 28;
+const QUEUE_SLOTS: usize = 39;
+
+/// Something of the upgrades keeper.
+#[derive(Clone, Copy)]
+enum Offer<'a> {
+    Upgrade(&'a Upgrade),
+    Trap(usize, &'a Trap),
+}
+
+impl<'a> Offer<'a> {
+    fn find(shop: &'a Shop, id: &str) -> Option<Self> {
+        let upgrade = shop.upgrades.iter().find(|upgrade| upgrade.id == id);
+        upgrade.map(Self::Upgrade).or_else(|| {
+            let mut traps = shop.traps.iter().enumerate();
+            let trap = traps.find(|(_, trap)| trap.id == id);
+            trap.map(|(index, trap)| Self::Trap(index, trap))
+        })
+    }
+
+    fn name(self) -> &'a str {
+        match self {
+            Self::Upgrade(upgrade) => &upgrade.name,
+            Self::Trap(_, trap) => &trap.name,
+        }
+    }
+
+    /// The cost of what a team would buy, or `None` if it has all of it.
+    fn cost(self, shop: &Shop, owned: &Upgrades) -> Option<Cost> {
+        match self {
+            Self::Upgrade(upgrade) => {
+                let next = upgrade.levels.get(owned.level(upgrade.does));
+                next.map(|level| level.cost)
+            }
+            Self::Trap(..) => {
+                let queued = owned.traps.iter().flatten().count();
+                shop.trap_costs.get(queued).copied()
+            }
+        }
+    }
+
+    fn apply(self, owned: &mut Upgrades) {
+        match self {
+            Self::Upgrade(upgrade) => owned.raise(upgrade.does),
+            Self::Trap(index, _) => {
+                if let Some(free) = owned.traps.iter_mut().find(|slot| slot.is_none()) {
+                    *free = Some(index);
+                }
             }
         }
     }
 }
 
-/// The upgrade at a slot of the menu.
-pub fn chosen(slot: u16) -> Option<&'static str> {
-    let upgrade = UPGRADES.iter().find(|upgrade| upgrade.slot == slot);
-    upgrade.map(|upgrade| upgrade.id)
+/// Whether the upgrades keeper has something with this `id`.
+pub fn sold(shop: &Shop, id: &str) -> bool {
+    Offer::find(shop, id).is_some()
+}
+
+/// What is at a slot of the menu.
+pub fn chosen(shop: &Shop, slot: u16) -> Option<&str> {
+    let slot = usize::from(slot);
+    let trap = slot.checked_sub(TRAP_SLOTS).map(|i| shop.traps.get(i));
+    match trap {
+        Some(trap) => trap.map(|trap| trap.id.as_str()),
+        None => {
+            let upgrade = shop.upgrades.get(slot.checked_sub(UPGRADE_SLOTS)?);
+            upgrade.map(|upgrade| upgrade.id.as_str())
+        }
+    }
 }
 
 /// The menu as a member of a team sees it.
 pub fn menu(
     upgrades: &Upgrades,
-    gameplay: &Gameplay,
+    shop: &Shop,
     team_size: usize,
     inventory: &Inventory,
 ) -> Vec<ItemStack> {
     let mut slots = vec![ItemStack::EMPTY; 45];
-    for upgrade in &UPGRADES {
-        let price: Option<Price> =
-            price_name(upgrade, upgrades).and_then(|name| gameplay.cost(&name, team_size));
-        let price = price.map(|price| (price, shop::missing(inventory, price)));
-        let more = match upgrade.offer {
-            Offer::Upgrade { tiers, level, .. } if tiers.len() > 1 => {
-                let level = usize::from(level(upgrades));
-                let line = |(tier, text): (usize, &&str)| {
-                    let name = tier_price(upgrade, tiers.len(), tier);
-                    let cost = gameplay.cost(&name, team_size).map(shop::cost);
-                    let color = if tier <= level { 'a' } else { '7' };
-                    format!("§{color}Tier {tier}: {text}, {}", cost.unwrap_or_default())
-                };
-                let mut lines: Vec<_> = (1..).zip(tiers).map(line).collect();
-                lines.push(String::new());
-                lines
-            }
-            _ => Vec::new(),
-        };
-        let icon = ItemStack::new(upgrade.icon, 1, None);
-        let mut shown = shop::offer(icon, upgrade.name, price, upgrade.text, &more);
-        if price.is_none() && matches!(upgrade.offer, Offer::Trap(_)) {
-            let icon = ItemStack::new(upgrade.icon, 1, None);
-            shown = icon;
-            let full = ["§cYour trap queue is full!".to_owned()];
-            shop::describe(&mut shown, upgrade.name, "red", &full);
+    let price = |offer: Offer| {
+        let price = offer.cost(shop, upgrades).map(|cost| cost.at(team_size));
+        price.map(|price| (price, shop::missing(inventory, price)))
+    };
+    for (slot, upgrade) in (UPGRADE_SLOTS..).zip(&shop.upgrades) {
+        let mut more = Vec::new();
+        if upgrade.levels.len() > 1 {
+            let owned = upgrades.level(upgrade.does);
+            let line = |(tier, level): (usize, &Level)| {
+                let cost = shop::cost(level.cost.at(team_size));
+                let color = if tier <= owned { 'a' } else { '7' };
+                format!("§{color}Tier {tier}: {}, {cost}", level.text)
+            };
+            more.extend((1..).zip(&upgrade.levels).map(line));
+            more.push(String::new());
         }
-        slots[usize::from(upgrade.slot)] = shown;
+        let icon = ItemStack::new(upgrade.icon, 1, None);
+        let price = price(Offer::Upgrade(upgrade));
+        slots[slot] = shop::offer(icon, &upgrade.name, price, &upgrade.text, &more);
     }
-    for (number, (trap, slot)) in (1..).zip(upgrades.traps.iter().zip(QUEUE_SLOTS)) {
-        slots[usize::from(slot)] = match trap {
+    for (index, trap) in shop.traps.iter().enumerate() {
+        let mut shown = ItemStack::new(trap.icon, 1, None);
+        let price = price(Offer::Trap(index, trap));
+        if price.is_some() {
+            shown = shop::offer(shown, &trap.name, price, &trap.text, &[]);
+        } else {
+            let full = ["§cYour trap queue is full!".to_owned()];
+            shop::describe(&mut shown, &trap.name, "red", &full);
+        }
+        slots[TRAP_SLOTS + index] = shown;
+    }
+    let queue = upgrades.traps.iter().take(shop.trap_costs.len());
+    for (index, trap) in queue.enumerate() {
+        let number = index + 1;
+        slots[QUEUE_SLOTS + index] = match trap.and_then(|trap| shop.traps.get(trap)) {
             Some(trap) => {
-                let name = format!("Trap #{number}: {}", trap.name());
+                let name = format!("Trap #{number}: {}", trap.name);
                 shop::button(ItemKind::TripwireHook, &name, "green")
             }
             None => {
@@ -300,7 +194,6 @@ pub fn menu(
 }
 
 fn buy(
-    gameplay: Res<Gameplay>,
     mut matches: Query<&mut Match, Without<Despawned>>,
     mut requests: EventReader<BuyRequest>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
@@ -308,9 +201,6 @@ fn buy(
     mut refused: EventWriter<PurchaseRefused>,
 ) {
     for request in requests.read() {
-        let Some(upgrade) = UPGRADES.iter().find(|u| u.id == request.product) else {
-            continue; // Sold by `shop`.
-        };
         let player = request.player;
         let Ok(mut entry) = clients.get_mut(player) else {
             continue;
@@ -319,18 +209,20 @@ fn buy(
             refused.send(PurchaseRefused { player, refusal });
         };
         let id = entry.player.match_id;
-        let game = id.and_then(|id| matches.get_mut(id).ok());
-        let seat = game.and_then(|game| {
-            shop::at_shop(&entry.player, entry.position.0, &game, true).map(|seat| (game, seat))
-        });
-        let Some((mut game, seat)) = seat else {
+        let Some(mut game) = id.and_then(|id| matches.get_mut(id).ok()) else {
+            continue; // Refused by `shop`.
+        };
+        let shop = game.shop.clone();
+        let Some(offer) = Offer::find(&shop, &request.product) else {
+            continue; // Sold by `shop`.
+        };
+        let Some(seat) = shop::at_shop(&entry.player, entry.position.0, &game, true) else {
             refuse(Refusal::TooFar);
             continue;
         };
         let team_size = game.mode.team_size();
         let owned = &mut game.teams[seat.team].upgrades;
-        let price = price_name(upgrade, owned).and_then(|name| gameplay.cost(&name, team_size));
-        let Some(price) = price else {
+        let Some(price) = offer.cost(&shop, owned).map(|cost| cost.at(team_size)) else {
             refuse(Refusal::AlreadyOwned);
             continue;
         };
@@ -339,15 +231,15 @@ fn buy(
             refuse(shop::unaffordable(price, short));
             continue;
         }
-        apply(upgrade, owned);
+        offer.apply(owned);
         let currency = items::currency(price.currency);
         items::spend(&mut entry.inventory, currency, price.amount);
         bought.send(UpgradeBought {
             id: seat.id,
             team: seat.team,
             player,
-            upgrade: upgrade.id,
-            name: upgrade.name,
+            upgrade: request.product.clone(),
+            name: offer.name().to_owned(),
         });
     }
 }

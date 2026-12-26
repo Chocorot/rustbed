@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
+mod shop;
+pub use shop::*;
+
 /// What the F3 screen calls the server.
 pub const SERVER_NAME: &str = "Rustbed";
 
@@ -93,9 +96,12 @@ pub struct Gameplay {
     pub projectiles: Projectiles,
     pub generators: Generators,
     pub rounds: Rounds,
-    pub prices: Prices,
-    pub upgrades: UpgradeCosts,
     pub timeline: Timeline,
+    /// Prices from before `shop.toml`, so that an old file can still be read.
+    #[serde(skip_serializing)]
+    pub prices: BTreeMap<String, OldPrice>,
+    #[serde(skip_serializing)]
+    pub upgrades: BTreeMap<String, OldPrice>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -420,156 +426,6 @@ impl Default for Rounds {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Currency {
-    Iron,
-    Gold,
-    Diamond,
-    Emerald,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Price {
-    pub currency: Currency,
-    pub amount: i8,
-    /// The amount in modes with teams of three or four, where it differs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub team_amount: Option<i8>,
-}
-
-const fn price(currency: Currency, amount: i8) -> Price {
-    Price {
-        currency,
-        amount,
-        team_amount: None,
-    }
-}
-
-/// A price that is higher or lower for teams of three or four.
-const fn by_team(currency: Currency, amount: i8, team: i8) -> Price {
-    Price {
-        currency,
-        amount,
-        team_amount: Some(team),
-    }
-}
-
-/// The price of each product of the item shop, by its `id`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Prices(pub BTreeMap<String, Price>);
-
-/// The cost of each team upgrade, by its `id`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct UpgradeCosts(pub BTreeMap<String, Price>);
-
-fn priced(list: &[(&str, Price)]) -> BTreeMap<String, Price> {
-    list.iter()
-        .map(|&(id, price)| (id.to_owned(), price))
-        .collect()
-}
-
-impl Default for Prices {
-    fn default() -> Self {
-        use Currency::{Emerald, Gold, Iron};
-        Self(priced(&[
-            ("wool", price(Iron, 4)),
-            ("clay", price(Iron, 12)),
-            ("glass", price(Iron, 12)),
-            ("end_stone", price(Iron, 24)),
-            ("ladder", price(Iron, 4)),
-            ("wood", price(Gold, 4)),
-            ("obsidian", price(Emerald, 4)),
-            ("stone_sword", price(Iron, 10)),
-            ("iron_sword", price(Gold, 7)),
-            ("diamond_sword", by_team(Emerald, 3, 4)),
-            ("stick", price(Gold, 5)),
-            ("chain_armor", price(Iron, 40)),
-            ("iron_armor", price(Gold, 12)),
-            ("diamond_armor", price(Emerald, 6)),
-            ("shears", price(Iron, 20)),
-            ("pickaxe", price(Iron, 10)),
-            ("iron_pickaxe", price(Iron, 10)),
-            ("golden_pickaxe", price(Gold, 3)),
-            ("diamond_pickaxe", price(Gold, 6)),
-            ("axe", price(Iron, 10)),
-            ("stone_axe", price(Iron, 10)),
-            ("iron_axe", price(Gold, 3)),
-            ("diamond_axe", price(Gold, 6)),
-            ("arrows", price(Gold, 2)),
-            ("bow", price(Gold, 12)),
-            ("power_bow", price(Gold, 20)),
-            ("punch_bow", price(Emerald, 6)),
-            ("speed", price(Emerald, 1)),
-            ("jump", price(Emerald, 1)),
-            ("invisibility", price(Emerald, 2)),
-            ("golden_apple", price(Gold, 3)),
-            ("bedbug", price(Iron, 30)),
-            ("dream_defender", price(Iron, 120)),
-            ("fireball", price(Iron, 40)),
-            ("tnt", by_team(Gold, 4, 8)),
-            ("ender_pearl", price(Emerald, 4)),
-            ("water_bucket", price(Gold, 3)),
-            ("bridge_egg", by_team(Emerald, 2, 1)),
-            ("magic_milk", price(Gold, 4)),
-            ("sponge", price(Gold, 3)),
-            ("popup_tower", price(Iron, 24)),
-            ("compass", price(Emerald, 2)),
-        ]))
-    }
-}
-
-impl Default for UpgradeCosts {
-    fn default() -> Self {
-        let diamonds = |amount, team| by_team(Currency::Diamond, amount, team);
-        let trap = |amount| price(Currency::Diamond, amount);
-        Self(priced(&[
-            ("sharpness", diamonds(4, 8)),
-            ("protection_1", diamonds(2, 5)),
-            ("protection_2", diamonds(4, 10)),
-            ("protection_3", diamonds(8, 20)),
-            ("protection_4", diamonds(16, 30)),
-            ("haste_1", diamonds(2, 4)),
-            ("haste_2", diamonds(4, 6)),
-            ("forge_1", diamonds(2, 4)),
-            ("forge_2", diamonds(4, 8)),
-            ("forge_3", diamonds(6, 12)),
-            ("forge_4", diamonds(8, 16)),
-            ("heal_pool", diamonds(1, 3)),
-            ("dragon_buff", price(Currency::Diamond, 5)),
-            // By how many traps the team has queued, with this one.
-            ("trap_1", trap(1)),
-            ("trap_2", trap(2)),
-            ("trap_3", trap(4)),
-        ]))
-    }
-}
-
-impl Gameplay {
-    /// The price of a product or upgrade. A file that lists only some keeps
-    /// the default for the rest.
-    pub fn price(&self, id: &str) -> Option<Price> {
-        let listed = self.prices.0.get(id).or_else(|| self.upgrades.0.get(id));
-        listed.copied().or_else(|| {
-            let prices = Prices::default().0;
-            let upgrades = UpgradeCosts::default().0;
-            prices.get(id).or_else(|| upgrades.get(id)).copied()
-        })
-    }
-
-    /// What something costs in a mode with teams of this size.
-    pub fn cost(&self, id: &str, team_size: usize) -> Option<Price> {
-        let mut price = self.price(id)?;
-        if team_size >= 3 {
-            price.amount = price.team_amount.unwrap_or(price.amount);
-        }
-        Some(price)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum TimelineStep {
     DiamondTwo,
     DiamondThree,
@@ -787,71 +643,6 @@ split_radius = 2.0
 # Equal dropped items this close together become one stack.
 merge_radius = 0.75
 
-# Item shop. Currencies: iron, gold, diamond, emerald. team_amount is the
-# amount with teams of three or four.
-[prices]
-wool = { currency = "iron", amount = 4 }
-clay = { currency = "iron", amount = 12 }
-glass = { currency = "iron", amount = 12 }
-end_stone = { currency = "iron", amount = 24 }
-ladder = { currency = "iron", amount = 4 }
-wood = { currency = "gold", amount = 4 }
-obsidian = { currency = "emerald", amount = 4 }
-stone_sword = { currency = "iron", amount = 10 }
-iron_sword = { currency = "gold", amount = 7 }
-diamond_sword = { currency = "emerald", amount = 3, team_amount = 4 }
-stick = { currency = "gold", amount = 5 }
-chain_armor = { currency = "iron", amount = 40 }
-iron_armor = { currency = "gold", amount = 12 }
-diamond_armor = { currency = "emerald", amount = 6 }
-shears = { currency = "iron", amount = 20 }
-pickaxe = { currency = "iron", amount = 10 }
-iron_pickaxe = { currency = "iron", amount = 10 }
-golden_pickaxe = { currency = "gold", amount = 3 }
-diamond_pickaxe = { currency = "gold", amount = 6 }
-axe = { currency = "iron", amount = 10 }
-stone_axe = { currency = "iron", amount = 10 }
-iron_axe = { currency = "gold", amount = 3 }
-diamond_axe = { currency = "gold", amount = 6 }
-arrows = { currency = "gold", amount = 2 }
-bow = { currency = "gold", amount = 12 }
-power_bow = { currency = "gold", amount = 20 }
-punch_bow = { currency = "emerald", amount = 6 }
-speed = { currency = "emerald", amount = 1 }
-jump = { currency = "emerald", amount = 1 }
-invisibility = { currency = "emerald", amount = 2 }
-golden_apple = { currency = "gold", amount = 3 }
-bedbug = { currency = "iron", amount = 30 }
-dream_defender = { currency = "iron", amount = 120 }
-fireball = { currency = "iron", amount = 40 }
-tnt = { currency = "gold", amount = 4, team_amount = 8 }
-ender_pearl = { currency = "emerald", amount = 4 }
-water_bucket = { currency = "gold", amount = 3 }
-bridge_egg = { currency = "emerald", amount = 2, team_amount = 1 }
-magic_milk = { currency = "gold", amount = 4 }
-sponge = { currency = "gold", amount = 3 }
-popup_tower = { currency = "iron", amount = 24 }
-compass = { currency = "emerald", amount = 2 }
-
-# Team upgrades. A trap costs more the more the team has queued.
-[upgrades]
-sharpness = { currency = "diamond", amount = 4, team_amount = 8 }
-protection_1 = { currency = "diamond", amount = 2, team_amount = 5 }
-protection_2 = { currency = "diamond", amount = 4, team_amount = 10 }
-protection_3 = { currency = "diamond", amount = 8, team_amount = 20 }
-protection_4 = { currency = "diamond", amount = 16, team_amount = 30 }
-haste_1 = { currency = "diamond", amount = 2, team_amount = 4 }
-haste_2 = { currency = "diamond", amount = 4, team_amount = 6 }
-forge_1 = { currency = "diamond", amount = 2, team_amount = 4 }
-forge_2 = { currency = "diamond", amount = 4, team_amount = 8 }
-forge_3 = { currency = "diamond", amount = 6, team_amount = 12 }
-forge_4 = { currency = "diamond", amount = 8, team_amount = 16 }
-heal_pool = { currency = "diamond", amount = 1, team_amount = 3 }
-dragon_buff = { currency = "diamond", amount = 5 }
-trap_1 = { currency = "diamond", amount = 1 }
-trap_2 = { currency = "diamond", amount = 2 }
-trap_3 = { currency = "diamond", amount = 4 }
-
 # What happens in a match and when, in seconds after its start. Listing any
 # replaces the whole list. A match without "time_up" can go on for ever.
 [[timeline.events]]
@@ -902,12 +693,12 @@ mod tests {
 
     #[test]
     fn a_partial_file_keeps_the_other_defaults() {
-        let text =
-            "[combat]\nknockback = 8.0\n[prices]\nwool = { currency = \"gold\", amount = 1 }";
+        let text = "[combat]\nknockback = 8.0";
         let gameplay: Gameplay = toml::from_str(text).unwrap();
         assert_eq!(gameplay.combat.knockback, 8.0);
         assert_eq!(gameplay.combat.sprint_knockback, 10.0);
-        assert_eq!(gameplay.price("wool").unwrap().currency, Currency::Gold);
-        assert_eq!(gameplay.price("clay").unwrap().amount, 12);
+        // An older file still has its prices, which `shop.toml` took over.
+        let old = "[prices]\nwool = { currency = \"gold\", amount = 1 }";
+        assert_eq!(toml::from_str::<Gameplay>(old).unwrap().prices.len(), 1);
     }
 }

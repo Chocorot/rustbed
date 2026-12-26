@@ -30,6 +30,7 @@ use crate::game::GameSet;
 pub use draft::Draft;
 pub use library::Report;
 pub use lobby::Lobby;
+pub use places::valid_id;
 
 /// The folder that the maps are in.
 #[derive(Resource, Clone)]

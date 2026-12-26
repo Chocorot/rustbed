@@ -1,4 +1,4 @@
-//! Reads `config.toml` and `gameplay.toml` and checks them, so that a mistake
+//! Reads the files of a host, such as `config.toml`, and checks them, so that a mistake
 //! is named with its file and line and never reaches the game.
 
 use std::fs;
@@ -7,9 +7,9 @@ use std::io;
 use serde::de::DeserializeOwned;
 use toml_edit::{ImDocument, Item};
 
-use super::folder::{DataDir, GAMEPLAY_NAME, SETTINGS_NAME};
+use super::folder::{DataDir, GAMEPLAY_NAME, SETTINGS_NAME, SHOP_NAME};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Prices, Settings, UpgradeCosts};
+use crate::config::{Gameplay, Settings, Shop, ShopFile};
 
 const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
 
@@ -17,42 +17,71 @@ const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
 pub struct Config {
     pub settings: Settings,
     pub gameplay: Gameplay,
+    pub shop: Shop,
     /// Mistakes that the server can live with.
     pub warnings: Vec<String>,
 }
 
-/// Both files, or every mistake that keeps them from being used.
+/// What came of reading the files so far.
+#[derive(Default)]
+struct Reading {
+    errors: Vec<String>,
+    warnings: Vec<String>,
+}
+
+impl Reading {
+    /// Reads and checks one file. `None` if it is not even readable.
+    fn file<T: DeserializeOwned, U>(
+        &mut self,
+        dir: &DataDir,
+        name: &'static str,
+        check: impl FnOnce(&mut File, T) -> U,
+    ) -> Option<U> {
+        match File::read(dir, name) {
+            Ok((mut file, value)) => {
+                let checked = check(&mut file, value);
+                self.errors.append(&mut file.errors);
+                self.warnings.append(&mut file.warnings);
+                Some(checked)
+            }
+            Err(error) => {
+                self.errors.push(error);
+                None
+            }
+        }
+    }
+}
+
+/// All files, or every mistake that keeps them from being used.
 pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
-    let settings = File::read(dir, SETTINGS_NAME).map(|(mut file, settings)| {
-        check_settings(&mut file, &settings);
-        (file, settings)
+    let mut reading = Reading::default();
+    let settings = reading.file(dir, SETTINGS_NAME, |file, settings: Settings| {
+        check_settings(file, &settings);
+        settings
     });
-    let gameplay = File::read(dir, GAMEPLAY_NAME).map(|(mut file, gameplay)| {
-        check_gameplay(&mut file, &gameplay);
-        (file, gameplay)
+    let gameplay = reading.file(dir, GAMEPLAY_NAME, |file, gameplay: Gameplay| {
+        check_gameplay(file, &gameplay);
+        gameplay
     });
-    match (settings, gameplay) {
-        (Ok((one, settings)), Ok((two, gameplay)))
-            if one.errors.is_empty() && two.errors.is_empty() =>
-        {
-            Ok(Config {
-                settings,
-                gameplay,
-                warnings: [one.warnings, two.warnings].concat(),
-            })
+    let shop = reading.file(dir, SHOP_NAME, |file, raw: ShopFile| {
+        let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+        let shop = Shop::build(raw, &mut errors, &mut warnings);
+        for (key, message) in errors {
+            file.error(&key, message);
         }
-        (settings, gameplay) => {
-            let mut errors = Vec::new();
-            match settings {
-                Ok((file, _)) => errors.extend(file.errors),
-                Err(error) => errors.push(error),
-            }
-            match gameplay {
-                Ok((file, _)) => errors.extend(file.errors),
-                Err(error) => errors.push(error),
-            }
-            Err(errors)
+        for (key, message) in warnings {
+            file.warn(&key, &message);
         }
+        shop
+    });
+    match (settings, gameplay, shop) {
+        (Some(settings), Some(gameplay), Some(shop)) if reading.errors.is_empty() => Ok(Config {
+            settings,
+            gameplay,
+            shop,
+            warnings: reading.warnings,
+        }),
+        _ => Err(reading.errors),
     }
 }
 
@@ -247,9 +276,15 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
         let key = format!("generators.{name}");
         file.range(&key, value as f64, low as f64, high as f64);
     }
-    check_prices(file, "prices", &gameplay.prices.0, &Prices::default().0);
-    let upgrades = UpgradeCosts::default().0;
-    check_prices(file, "upgrades", &gameplay.upgrades.0, &upgrades);
+    for (table, left) in [
+        ("prices", &gameplay.prices),
+        ("upgrades", &gameplay.upgrades),
+    ] {
+        if !left.is_empty() {
+            let message = "is no longer read: prices are in shop.toml now. Delete this section.";
+            file.warn(table, message);
+        }
+    }
     for (index, entry) in gameplay.timeline.events.iter().enumerate() {
         let key = format!("timeline.events.{index}.at_seconds");
         file.range(&key, entry.at_seconds as f64, 1.0, MAX_TICKS / 20.0);
@@ -476,25 +511,5 @@ fn check_feel(file: &mut File, gameplay: &Gameplay) {
         ("rounds.merge_radius", rounds.merge_radius, 0.0, 4.0),
     ] {
         file.range(key, value, low, high);
-    }
-}
-
-fn check_prices(
-    file: &mut File,
-    table: &str,
-    listed: &std::collections::BTreeMap<String, crate::config::Price>,
-    known: &std::collections::BTreeMap<String, crate::config::Price>,
-) {
-    for (id, price) in listed {
-        let key = format!("{table}.{id}");
-        if known.contains_key(id) {
-            let amount = format!("{key}.amount");
-            file.range(&amount, price.amount.into(), 1.0, 127.0);
-            if let Some(team) = price.team_amount {
-                file.range(&format!("{key}.team_amount"), team.into(), 1.0, 127.0);
-            }
-        } else {
-            file.warn(&key, "is not sold, so it does nothing. Check the spelling.");
-        }
     }
 }

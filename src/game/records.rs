@@ -279,14 +279,14 @@ fn count(
             tally.resources += u32::from(event.count.max(0) as u8);
         }
     }
-    let bought = events.bought.read().map(|e| (e.player, e.product));
-    let upgraded = events.upgraded.read().map(|e| (e.player, e.upgrade));
+    let bought = events.bought.read().map(|e| (e.player, &e.product));
+    let upgraded = events.upgraded.read().map(|e| (e.player, &e.upgrade));
     for (player, product) in bought.chain(upgraded) {
         let Some(id) = players.get(player).ok().and_then(|p| p.match_id) else {
             continue;
         };
         if let Ok((_, mut log)) = logs.get_mut(id) {
-            *log.purchases.entry(product.to_owned()).or_default() += 1;
+            *log.purchases.entry(product.clone()).or_default() += 1;
         }
     }
 }

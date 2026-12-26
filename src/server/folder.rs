@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use valence::prelude::{bevy_ecs, Resource};
 
 use super::save;
-use crate::config::{GAMEPLAY_FILE, SETTINGS_FILE};
+use crate::config::{carry_over, GAMEPLAY_FILE, SETTINGS_FILE, SHOP_FILE};
 
 pub const SETTINGS_NAME: &str = "config.toml";
 pub const GAMEPLAY_NAME: &str = "gameplay.toml";
+pub const SHOP_NAME: &str = "shop.toml";
 
 /// The data folder. Always an absolute path.
 #[derive(Resource, Clone, Debug)]
@@ -80,6 +81,11 @@ impl DataDir {
                 made.push(format!("{}/", name.display()));
             }
         }
+        if let Some((text, note)) = self.first_shop() {
+            save::write_atomic(&self.file(SHOP_NAME), text.as_bytes())
+                .map_err(|error| self.refusal(&error))?;
+            made.push(format!("{SHOP_NAME}{note}"));
+        }
         for (name, text) in [
             (SETTINGS_NAME, SETTINGS_FILE),
             (GAMEPLAY_NAME, GAMEPLAY_FILE),
@@ -91,6 +97,28 @@ impl DataDir {
             }
         }
         Ok(made)
+    }
+
+    /// The shop for a folder without one, with the prices of an older version. A
+    /// `gameplay.toml` with a mistake has to be corrected first, so that no
+    /// price is lost.
+    fn first_shop(&self) -> Option<(String, String)> {
+        if self.file(SHOP_NAME).exists() {
+            return None;
+        }
+        let gameplay = match fs::read_to_string(self.file(GAMEPLAY_NAME)) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(_) => return None,
+        };
+        let gameplay = gameplay.strip_prefix('\u{feff}').unwrap_or(&gameplay);
+        match carry_over(gameplay)? {
+            (_, 0) => Some((SHOP_FILE.to_owned(), String::new())),
+            (text, prices) => {
+                let note = format!(" (with {prices} changed prices from {GAMEPLAY_NAME})");
+                Some((text, note))
+            }
+        }
     }
 
     /// Keeps a second server out of the folder, where it would overwrite what

@@ -6,7 +6,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | --- | --- |
 | `src/main.rs` | The command line |
 | `src/server/` | Hosting: data folder, config files, console, admin commands, saving, logs, stop, restart |
-| `src/config.rs` | `Settings`, `Gameplay` and their commented default files |
+| `src/config.rs`, `src/config/` | `Settings`, `Gameplay`, `Shop` and their commented default files |
 | `src/map.rs` | `Map`, `Base`, `Region`, `Blocks`: a map as plain data |
 | `src/arena.rs` | `Mode`, `TeamColor`, the plain maps and lobby for tests |
 | `src/template.rs` | `Template`: a text of the host, with `&` colors and `{values}`, checked once |
@@ -32,7 +32,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `sky` | The clock of every client stands still at noon |
 | `motion` | `Trail`: where a player was, their speed, AFK |
 | `items` | Inventory arithmetic, item tags, and `Gear`: what a player keeps and wears (`outfit`) |
-| `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`, the tables of products and upgrades; `shop::free` is the ops' `/items` |
+| `shop`, `upgrades` | Menus, `BuyRequest`, `OpenShop`; `shop::free` is the ops' `/items` |
 | `traps` | Queued traps going off |
 | `chests` | Team and ender chests, and the guard over clicks in them |
 | `operator` | What ops do to players: lightning and sudden death |
@@ -107,7 +107,12 @@ they are placed at once.
 
 ## Items, menus and chests
 
-- A new product is one line in `shop::PRODUCTS` and its price in `config.rs`.
+- What is sold is data: `config::Shop`, read from `src/config/shop.toml` unless the
+  host has a file of their own. `Store` holds the shop for new matches; a match
+  keeps the one it began with in `Match::shop`, so places in its lists stay true.
+- A new kind of goods is a `Goods` and a name in `config::shop::special`. A block
+  that can be sold is in `items::placed_block`: every release must have it, and
+  `mining` must know its hardness, or clients dig faster than the server allows.
 - Every player has a menu entity of their own (`shop::Menu`), filled each tick.
 - Gear is not handed out at spawn by a call: `items` repairs the inventory of
   every living player each tick. Bound items carry the `rustbed:"bound"` tag.

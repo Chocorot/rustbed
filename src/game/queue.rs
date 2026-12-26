@@ -13,7 +13,7 @@ use super::player::{self, Life, PlayerQuery};
 use super::signals::{MatchCreated, PlayerJoinedMatch};
 use super::{GameSet, Layers};
 use crate::arena::Mode;
-use crate::config::Settings;
+use crate::config::{Settings, Store};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct QueueSystems;
@@ -56,6 +56,7 @@ struct Worlds<'w> {
     settings: Res<'w, Settings>,
     layers: Res<'w, Layers>,
     parties: Res<'w, Parties>,
+    store: Res<'w, Store>,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
@@ -211,7 +212,7 @@ fn handle(
                     continue;
                 };
                 let id = commands.spawn_empty().id();
-                let game = Match::new(request.mode, map);
+                let game = Match::new(request.mode, map, worlds.store.0.clone());
                 fresh.push((id, game));
                 created.send(MatchCreated {
                     id,

@@ -1,0 +1,481 @@
+# What the shopkeepers sell. The `reload` command reads this again; matches that
+# are on keep the shop they started with. docs/customize.md lists all that can
+# be sold.
+#
+# Prices are "4 iron", "4 gold", "4 diamonds" or "4 emeralds". `team_price` is
+# the price for teams of three or four, where it differs.
+
+# The Quick Buy page of a player who has not made their own: three rows of
+# seven items, by `id`. "" leaves a place empty.
+quick_buy = [
+    "wool", "stone_sword", "chain_armor", "pickaxe", "bow", "speed", "tnt",
+    "wood", "iron_sword", "iron_armor", "shears", "arrows", "golden_apple", "fireball",
+    "end_stone", "diamond_sword", "diamond_armor", "axe", "ender_pearl", "water_bucket", "popup_tower",
+]
+
+# A trap costs more the more the team has queued: the first, second and third.
+trap_prices = ["1 diamond", "2 diamonds", "4 diamonds"]
+
+# The row at the top of the item shop, after Quick Buy. Up to seven.
+
+[[category]]
+id = "blocks"
+name = "Blocks"
+icon = "terracotta"
+
+[[category]]
+id = "melee"
+name = "Melee"
+icon = "golden_sword"
+
+[[category]]
+id = "armour"
+name = "Armour"
+icon = "chainmail_boots"
+
+[[category]]
+id = "tools"
+name = "Tools"
+icon = "stone_pickaxe"
+
+[[category]]
+id = "ranged"
+name = "Ranged"
+icon = "bow"
+
+[[category]]
+id = "potions"
+name = "Potions"
+icon = "brewing_stand"
+
+[[category]]
+id = "utility"
+name = "Utility"
+icon = "tnt"
+
+# The items, in the order in which they are shown. Up to 21 in a category.
+#   id           its name in statistics and Quick Buy pages: do not reuse one
+#   gives        what the player gets; tools have a price for each tier
+#   amount       how many, 1 if left out
+#   own_name     the item is called `name` in the inventory too
+#   enchantments such as { knockback = 1 }
+
+[[item]]
+id = "wool"
+category = "blocks"
+name = "Wool"
+text = "The quickest way across the void, in your team's color."
+gives = "wool"
+amount = 16
+price = "4 iron"
+
+[[item]]
+id = "clay"
+category = "blocks"
+name = "Hardened Clay"
+text = "Harder than wool. A plain cover for your bed."
+gives = "terracotta"
+amount = 16
+price = "12 iron"
+
+[[item]]
+id = "glass"
+category = "blocks"
+name = "Blast-Proof Glass"
+text = "Explosions cannot break it."
+gives = "glass"
+amount = 4
+price = "12 iron"
+
+[[item]]
+id = "end_stone"
+category = "blocks"
+name = "End Stone"
+text = "A solid cover for your bed."
+gives = "end_stone"
+amount = 12
+price = "24 iron"
+
+[[item]]
+id = "ladder"
+category = "blocks"
+name = "Ladder"
+text = "For getting up walls, and for catching a fall."
+gives = "ladder"
+amount = 8
+price = "4 iron"
+
+[[item]]
+id = "wood"
+category = "blocks"
+name = "Oak Planks"
+text = "A solid cover against pickaxes."
+gives = "oak_planks"
+amount = 16
+price = "4 gold"
+
+[[item]]
+id = "obsidian"
+category = "blocks"
+name = "Obsidian"
+text = "The hardest cover there is."
+gives = "obsidian"
+amount = 4
+price = "4 emeralds"
+
+[[item]]
+id = "stone_sword"
+category = "melee"
+name = "Stone Sword"
+text = "Takes the place of a worse sword. Lost at death."
+gives = "stone_sword"
+price = "10 iron"
+
+[[item]]
+id = "iron_sword"
+category = "melee"
+name = "Iron Sword"
+text = "Takes the place of a worse sword. Lost at death."
+gives = "iron_sword"
+price = "7 gold"
+
+[[item]]
+id = "diamond_sword"
+category = "melee"
+name = "Diamond Sword"
+text = "Takes the place of a worse sword. Lost at death."
+gives = "diamond_sword"
+price = "3 emeralds"
+team_price = "4 emeralds"
+
+[[item]]
+id = "stick"
+category = "melee"
+name = "Knockback Stick"
+text = "Knocks others off their bridge."
+gives = "stick"
+enchantments = { knockback = 1 }
+own_name = true
+price = "5 gold"
+
+[[item]]
+id = "chain_armor"
+category = "armour"
+name = "Chainmail Armor"
+text = "Chainmail leggings and boots, which you keep after death."
+gives = "chain_armor"
+price = "40 iron"
+
+[[item]]
+id = "iron_armor"
+category = "armour"
+name = "Iron Armor"
+text = "Iron leggings and boots, which you keep after death."
+gives = "iron_armor"
+price = "12 gold"
+
+[[item]]
+id = "diamond_armor"
+category = "armour"
+name = "Diamond Armor"
+text = "Diamond leggings and boots, which you keep after death."
+gives = "diamond_armor"
+price = "6 emeralds"
+
+[[item]]
+id = "shears"
+category = "tools"
+name = "Shears"
+text = "Cuts wool quickly. You keep it after death."
+gives = "shears"
+price = "20 iron"
+
+[[item]]
+id = "pickaxe"
+category = "tools"
+name = "Pickaxe"
+text = "Can be improved. It loses one tier at each death, but not the first."
+gives = "pickaxe"
+price = ["10 iron", "10 iron", "3 gold", "6 gold"]
+
+[[item]]
+id = "axe"
+category = "tools"
+name = "Axe"
+text = "Can be improved. It loses one tier at each death, but not the first."
+gives = "axe"
+price = ["10 iron", "10 iron", "3 gold", "6 gold"]
+
+[[item]]
+id = "arrows"
+category = "ranged"
+name = "Arrow"
+text = "For any bow."
+gives = "arrow"
+amount = 8
+price = "2 gold"
+
+[[item]]
+id = "bow"
+category = "ranged"
+name = "Bow"
+text = "Hits from afar. Needs arrows."
+gives = "bow"
+own_name = true
+price = "12 gold"
+
+[[item]]
+id = "power_bow"
+category = "ranged"
+name = "Power Bow"
+text = "A bow that hits harder."
+gives = "bow"
+enchantments = { power = 1 }
+own_name = true
+price = "20 gold"
+
+[[item]]
+id = "punch_bow"
+category = "ranged"
+name = "Punch Bow"
+text = "A bow that hits harder and pushes."
+gives = "bow"
+enchantments = { power = 1, punch = 1 }
+own_name = true
+price = "6 emeralds"
+
+[[item]]
+id = "speed"
+category = "potions"
+name = "Speed II Potion (45 seconds)"
+text = "Run faster than everyone else."
+gives = "potion"
+potion = { effect = "speed", level = 2, seconds = 45, color = "#7CAFC6" }
+price = "1 emerald"
+
+[[item]]
+id = "jump"
+category = "potions"
+name = "Jump V Potion (45 seconds)"
+text = "Jump over walls and gaps."
+gives = "potion"
+potion = { effect = "jump_boost", level = 5, seconds = 45, color = "#22FF4C" }
+price = "1 emerald"
+
+[[item]]
+id = "invisibility"
+category = "potions"
+name = "Invisibility Potion (30 seconds)"
+text = "Nobody sees you or your armor, until you are hit."
+gives = "potion"
+potion = { effect = "invisibility", level = 1, seconds = 30, color = "#7F8392" }
+price = "2 emeralds"
+
+[[item]]
+id = "golden_apple"
+category = "utility"
+name = "Golden Apple"
+text = "Heals you, and adds some hearts for a while."
+gives = "golden_apple"
+price = "3 gold"
+
+[[item]]
+id = "bedbug"
+category = "utility"
+name = "Bed Bug"
+text = "Throw it: a silverfish appears where it lands and bothers your enemies."
+gives = "bed_bug"
+price = "30 iron"
+
+[[item]]
+id = "dream_defender"
+category = "utility"
+name = "Dream Defender"
+text = "An iron golem that guards your base."
+gives = "dream_defender"
+price = "120 iron"
+
+[[item]]
+id = "fireball"
+category = "utility"
+name = "Fireball"
+text = "Right-click to launch it. Good against bridges."
+gives = "fireball"
+price = "40 iron"
+
+[[item]]
+id = "tnt"
+category = "utility"
+name = "TNT"
+text = "Lights itself. Good against bed covers."
+gives = "tnt"
+price = "4 gold"
+team_price = "8 gold"
+
+[[item]]
+id = "ender_pearl"
+category = "utility"
+name = "Ender Pearl"
+text = "Takes you to where it lands."
+gives = "ender_pearl"
+price = "4 emeralds"
+
+[[item]]
+id = "water_bucket"
+category = "utility"
+name = "Water Bucket"
+text = "Slows attackers, and softens the blast of TNT."
+gives = "water_bucket"
+price = "3 gold"
+
+[[item]]
+id = "bridge_egg"
+category = "utility"
+name = "Bridge Egg"
+text = "Leaves a bridge of wool behind it as it flies."
+gives = "bridge_egg"
+price = "2 emeralds"
+team_price = "1 emerald"
+
+[[item]]
+id = "magic_milk"
+category = "utility"
+name = "Magic Milk"
+text = "You set off no traps for 30 seconds."
+gives = "magic_milk"
+price = "4 gold"
+
+[[item]]
+id = "sponge"
+category = "utility"
+name = "Sponge"
+text = "Soaks up water."
+gives = "sponge"
+amount = 4
+price = "3 gold"
+
+[[item]]
+id = "popup_tower"
+category = "utility"
+name = "Compact Pop-up Tower"
+text = "Place it, and a tower of wool builds itself."
+gives = "popup_tower"
+price = "24 iron"
+
+[[item]]
+id = "compass"
+category = "utility"
+name = "Player Tracker"
+text = "Right-click to pick a team. It points at their nearest player."
+gives = "player_tracker"
+price = "2 emeralds"
+
+# Team upgrades, up to seven. `does` is what it does; each level has a price.
+
+[[upgrade]]
+id = "sharpness"
+name = "Sharpened Swords"
+icon = "iron_sword"
+text = "Your team's swords and axes hit harder, for the rest of the match."
+does = "sharpness"
+levels = [
+    { text = "Sharpness I", price = "4 diamonds", team_price = "8 diamonds" },
+]
+
+[[upgrade]]
+id = "protection"
+name = "Reinforced Armor"
+icon = "iron_chestplate"
+text = "Everyone in your team gets better armor, for the rest of the match."
+does = "protection"
+levels = [
+    { text = "Protection I", price = "2 diamonds", team_price = "5 diamonds" },
+    { text = "Protection II", price = "4 diamonds", team_price = "10 diamonds" },
+    { text = "Protection III", price = "8 diamonds", team_price = "20 diamonds" },
+    { text = "Protection IV", price = "16 diamonds", team_price = "30 diamonds" },
+]
+
+[[upgrade]]
+id = "haste"
+name = "Maniac Miner"
+icon = "golden_pickaxe"
+text = "Everyone in your team digs faster."
+does = "haste"
+levels = [
+    { text = "Haste I", price = "2 diamonds", team_price = "4 diamonds" },
+    { text = "Haste II", price = "4 diamonds", team_price = "6 diamonds" },
+]
+
+[[upgrade]]
+id = "forge"
+name = "Forge"
+icon = "furnace"
+text = "More resources at your base."
+does = "forge"
+levels = [
+    { text = "Iron Forge, half as fast again", price = "2 diamonds", team_price = "4 diamonds" },
+    { text = "Golden Forge, twice as fast", price = "4 diamonds", team_price = "8 diamonds" },
+    { text = "Emerald Forge, also emeralds", price = "6 diamonds", team_price = "12 diamonds" },
+    { text = "Molten Forge, three times as fast", price = "8 diamonds", team_price = "16 diamonds" },
+]
+
+[[upgrade]]
+id = "heal_pool"
+name = "Heal Pool"
+icon = "beacon"
+text = "Your team heals while it is near its bed."
+does = "heal_pool"
+levels = [
+    { text = "Heal Pool", price = "1 diamond", team_price = "3 diamonds" },
+]
+
+[[upgrade]]
+id = "dragon_buff"
+name = "Dragon Buff"
+icon = "dragon_egg"
+text = "Your team has two dragons in sudden death, not one."
+does = "dragon_buff"
+levels = [
+    { text = "Dragon Buff", price = "5 diamonds" },
+]
+
+# Traps, up to seven. `on` says who gets the effects: the "intruder", or the
+# "team" near its base. `reveals` ends the invisibility of the intruder.
+
+[[trap]]
+id = "its_a_trap"
+name = "It's a Trap!"
+icon = "tripwire_hook"
+text = "Blinds and slows the next enemy at your base for 8 seconds."
+on = "intruder"
+effects = [
+    { effect = "blindness", level = 1, seconds = 8 },
+    { effect = "slowness", level = 1, seconds = 8 },
+]
+
+[[trap]]
+id = "counter_offensive"
+name = "Counter-Offensive Trap"
+icon = "feather"
+text = "Speed and high jumps for 15 seconds, for your team near its base."
+on = "team"
+effects = [
+    { effect = "speed", level = 2, seconds = 15 },
+    { effect = "jump_boost", level = 2, seconds = 15 },
+]
+
+[[trap]]
+id = "alarm_trap"
+name = "Alarm Trap"
+icon = "redstone_torch"
+text = "Shows an invisible enemy at your base, and warns your team."
+on = "intruder"
+reveals = true
+
+[[trap]]
+id = "miner_fatigue"
+name = "Miner Fatigue Trap"
+icon = "iron_pickaxe"
+text = "The next enemy at your base digs slowly for 10 seconds."
+on = "intruder"
+effects = [{ effect = "mining_fatigue", level = 1, seconds = 10 }]

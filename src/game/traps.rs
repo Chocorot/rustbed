@@ -18,53 +18,6 @@ const ALLY_RANGE: f64 = 20.0;
 /// Ticks before a team's next trap can go off.
 const COOLDOWN: i64 = 600;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trap {
-    Trespass,
-    CounterOffensive,
-    Alarm,
-    MinerFatigue,
-}
-
-impl Trap {
-    /// Its name in the table of upgrades.
-    #[cfg(test)]
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Trespass => "its_a_trap",
-            Self::CounterOffensive => "counter_offensive",
-            Self::Alarm => "alarm_trap",
-            Self::MinerFatigue => "miner_fatigue",
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Trespass => "It's a Trap!",
-            Self::CounterOffensive => "Counter-Offensive Trap",
-            Self::Alarm => "Alarm Trap",
-            Self::MinerFatigue => "Miner Fatigue Trap",
-        }
-    }
-
-    /// What it does to the intruder, or for the team: effects and levels, and
-    /// how long they last in seconds.
-    fn effects(self) -> (&'static [(StatusEffect, u8)], i64) {
-        match self {
-            Self::Trespass => (
-                &[(StatusEffect::Blindness, 1), (StatusEffect::Slowness, 1)],
-                8,
-            ),
-            Self::CounterOffensive => (
-                &[(StatusEffect::Speed, 2), (StatusEffect::JumpBoost, 2)],
-                15,
-            ),
-            Self::Alarm => (&[], 0),
-            Self::MinerFatigue => (&[(StatusEffect::MiningFatigue, 1)], 10),
-        }
-    }
-}
-
 /// A player who drank magic milk sets off no traps until this tick.
 #[derive(Component, Clone, Copy)]
 pub struct TrapImmunity(pub i64);
@@ -97,6 +50,10 @@ fn spring(
             let Some(trap) = game.teams[team].upgrades.traps[0] else {
                 continue;
             };
+            let shop = game.shop.clone();
+            let Some(trap) = shop.traps.get(trap) else {
+                continue;
+            };
             if tick < cooldowns.0[team] || game.teams[team].eliminated {
                 continue;
             }
@@ -118,7 +75,7 @@ fn spring(
             *queue = [queue[1], queue[2], None];
             cooldowns.0[team] = tick + COOLDOWN;
             let mut targets = vec![intruder];
-            if trap == Trap::CounterOffensive {
+            if trap.for_team {
                 let allies = players.iter().filter(|(_, player, position, _)| {
                     player
                         .alive()
@@ -127,24 +84,23 @@ fn spring(
                 });
                 targets = allies.map(|(entity, ..)| entity).collect();
             }
-            if trap == Trap::Alarm {
+            if trap.reveals {
                 reveal(effects.get_mut(intruder).ok());
             }
-            let (given, seconds) = trap.effects();
             for player in targets {
-                for &(effect, level) in given {
+                for &(effect, level, ticks) in &trap.effects {
                     apply.send(ApplyEffect {
                         player,
                         effect,
                         level,
-                        ticks: seconds * 20,
+                        ticks,
                     });
                 }
             }
             triggered.send(TrapTriggered {
                 id,
                 team,
-                trap: trap.name(),
+                trap: trap.name.clone(),
                 intruder,
             });
         }

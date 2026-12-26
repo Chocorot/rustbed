@@ -3,6 +3,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use valence::client::DisconnectClient;
 use valence::entity::attributes::{EntityAttribute, EntityAttributes};
@@ -15,7 +16,7 @@ use super::gate::{Ban, Closing, Gate};
 use super::save::{self, Saver};
 use super::stop::{self, Shutdown, StopRequest};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Settings};
+use crate::config::{Gameplay, Settings, Store};
 use crate::game::commands::{
     Args, CommandAppExt, CommandInvoked, CommandSpec, ConsoleCommand, Permission, Reply, Sender,
 };
@@ -345,6 +346,7 @@ struct Configuration<'w> {
     saver: Res<'w, Saver>,
     settings: ResMut<'w, Settings>,
     gameplay: ResMut<'w, Gameplay>,
+    store: ResMut<'w, Store>,
 }
 
 impl Configuration<'_> {
@@ -371,6 +373,7 @@ impl Configuration<'_> {
         self.gate.apply(&settings);
         *self.settings = settings;
         *self.gameplay = config.gameplay;
+        self.store.0 = Arc::new(config.shop);
         Ok(notes)
     }
 
@@ -441,7 +444,7 @@ fn configure(
                     }
                     reloaded.send(Reloaded);
                     notes.into_iter().for_each(&mut reply);
-                    reply("Reloaded config.toml and gameplay.toml.".to_owned());
+                    reply("Reloaded config.toml, gameplay.toml and shop.toml.".to_owned());
                 }
                 Err(errors) => {
                     errors

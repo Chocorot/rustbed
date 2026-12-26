@@ -69,20 +69,70 @@ pub fn glass(color: TeamColor) -> (ItemKind, BlockState) {
     }
 }
 
-/// The block that an item places.
+/// The block that an item places. These are whole blocks that every release
+/// has, and that do not fall, melt or change how players move.
 pub fn placed_block(item: ItemKind) -> Option<BlockState> {
-    match item {
-        ItemKind::Terracotta => Some(BlockState::TERRACOTTA),
-        ItemKind::OakPlanks => Some(BlockState::OAK_PLANKS),
-        ItemKind::Obsidian => Some(BlockState::OBSIDIAN),
-        ItemKind::EndStone => Some(BlockState::END_STONE),
-        ItemKind::Ladder => Some(BlockState::LADDER),
-        ItemKind::Sponge => Some(BlockState::SPONGE),
-        _ => TeamColor::ALL
-            .into_iter()
-            .flat_map(|color| [color.wool(), glass(color)])
-            .find_map(|(kind, block)| (kind == item).then_some(block)),
-    }
+    let name = item.to_str();
+    let known = match name {
+        "ladder" | "sponge" | "obsidian" | "end_stone" | "glass" | "terracotta" => true,
+        "stone" | "granite" | "polished_granite" | "diorite" | "polished_diorite" => true,
+        "andesite" | "polished_andesite" | "cobblestone" | "mossy_cobblestone" => true,
+        "stone_bricks" | "mossy_stone_bricks" | "cracked_stone_bricks" => true,
+        "chiseled_stone_bricks" | "bricks" | "nether_bricks" | "netherrack" => true,
+        "sandstone" | "chiseled_sandstone" | "red_sandstone" | "chiseled_red_sandstone" => true,
+        "quartz_block" | "prismarine" | "prismarine_bricks" | "dark_prismarine" => true,
+        "sea_lantern" | "glowstone" | "bookshelf" | "dirt" | "coarse_dirt" | "clay" => true,
+        "coal_block" | "iron_block" | "gold_block" | "diamond_block" => true,
+        "emerald_block" | "lapis_block" | "redstone_block" => true,
+        _ => {
+            let old_wood = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak"];
+            let wood = name
+                .strip_suffix("_planks")
+                .or_else(|| name.strip_suffix("_log"));
+            wood.is_some_and(|wood| old_wood.contains(&wood))
+                || name.ends_with("_wool")
+                || name.ends_with("_stained_glass")
+                || (name.ends_with("_terracotta") && !name.ends_with("_glazed_terracotta"))
+        }
+    };
+    let block = BlockKind::from_item_kind(item).filter(|_| known)?;
+    Some(block.to_state())
+}
+
+/// Whether the shop can sell an item as it is: a block, something with a use,
+/// or a plain thing to carry that every release has.
+pub fn sellable(item: ItemKind) -> bool {
+    let name = item.to_str();
+    let tool = ["_pickaxe", "_axe", "_shovel"]
+        .iter()
+        .find_map(|end| name.strip_suffix(end));
+    placed_block(item).is_some()
+        || tool.is_some_and(|of| ["wooden", "stone", "iron", "golden", "diamond"].contains(&of))
+        || (is_sword(item) && item != ItemKind::WoodenSword)
+        || matches!(
+            item,
+            ItemKind::Bow
+                | ItemKind::Arrow
+                | ItemKind::GoldenApple
+                | ItemKind::Tnt
+                | ItemKind::EnderPearl
+                | ItemKind::WaterBucket
+                | ItemKind::IronIngot
+                | ItemKind::GoldIngot
+                | ItemKind::Diamond
+                | ItemKind::Emerald
+                | ItemKind::Stick
+                | ItemKind::BlazeRod
+                | ItemKind::Bone
+                | ItemKind::Feather
+                | ItemKind::Leather
+                | ItemKind::SlimeBall
+                | ItemKind::String
+                | ItemKind::Paper
+                | ItemKind::Flint
+                | ItemKind::Coal
+                | ItemKind::Clock
+        )
 }
 
 /// Turns a block the way it was placed. A ladder hangs on the side of a block,

@@ -114,6 +114,7 @@ fn host(dir: DataDir) -> Result<(Closing, Console), String> {
         .insert_resource(maps)
         .insert_resource(settings)
         .insert_resource(config.gameplay)
+        .insert_resource(crate::config::Store(std::sync::Arc::new(config.shop)))
         .insert_resource(dir)
         .insert_resource(saver.clone())
         .insert_resource(gate.clone())

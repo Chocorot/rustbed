@@ -119,3 +119,61 @@ map of the match you are in. Comments in the file stay.
 
 The choice is kept in `config.toml` (`lobby`). A match map can be the lobby too; it
 is not played while it is. `/setlobby lobby` goes back to the included one.
+
+## shop.toml
+
+What the shopkeepers sell. It is beside `config.toml`; matches that are on keep
+the shop they started with. A list that you leave out whole, such as every
+`[[trap]]`, is as in the included file.
+
+```toml
+[[item]]
+id = "strong_bricks"
+category = "blocks"
+name = "Strong Bricks"
+text = "Harder than clay."
+gives = "bricks"
+amount = 8
+price = "6 gold"
+team_price = "8 gold"
+```
+
+| Line | Means |
+| --- | --- |
+| `id` | Its name in statistics and Quick Buy pages. Items, upgrades and traps cannot share one |
+| `category` | The `id` of a `[[category]]`. Up to seven of them, with 21 items each |
+| `name`, `text` | What the menu says. Plain letters: the menu colors them |
+| `gives` | What the player gets, see below |
+| `amount` | How many, 1 to 64. 1 if left out |
+| `price`, `team_price` | `"4 iron"`, `"4 gold"`, `"4 diamonds"` or `"4 emeralds"`, 1 to 127. The second is for teams of three or four |
+| `enchantments` | `{ knockback = 1 }`. These work: `knockback`, `sharpness`, `efficiency`, `power`, `punch` |
+| `own_name = true` | The item is called `name` in the inventory too. It then does not stack with the plain one |
+| `potion` | For `gives = "potion"`: `{ effect = "speed", level = 2, seconds = 45, color = "#7CAFC6" }` |
+
+| `gives` | Is |
+| --- | --- |
+| `wool`, `glass` | In the team's color. Glass stands every explosion |
+| `chain_armor`, `iron_armor`, `diamond_armor`, `shears` | Gear that stays after death |
+| `pickaxe`, `axe` | Tools with four tiers. `price` is a list of four |
+| `fireball`, `tnt`, `bridge_egg`, `ender_pearl`, `popup_tower` | As they are named |
+| `bed_bug`, `dream_defender`, `player_tracker`, `magic_milk`, `water_bucket`, `golden_apple` | As they are named |
+| `potion` | A drink with one effect |
+| A block, by its Minecraft name | Whole blocks that every release since 1.8 has: stone, granite, diorite, andesite and polished ones, cobblestone, bricks, planks and logs of the six old woods, sandstone, terracotta, wool and stained glass of every color, quartz, prismarine, end stone, obsidian, netherrack, glowstone, sea lantern, bookshelf, dirt, clay, blocks of ore |
+| Another item | Swords, pickaxes, axes and shovels of each material, `bow`, `arrow`, `iron_ingot`, `gold_ingot`, `diamond`, `emerald`, `stick`, `blaze_rod`, `bone`, `feather`, `leather`, `slime_ball`, `string`, `paper`, `flint`, `coal`, `clock` |
+
+- Loose tools such as `iron_pickaxe` are lost at death, unlike `pickaxe`.
+- Left out on purpose: blocks that fall, melt, slow players down or that old
+  releases do not have.
+- Effects, for potions and traps: `speed`, `slowness`, `haste`, `mining_fatigue`,
+  `strength`, `jump_boost`, `regeneration`, `resistance`, `invisibility`,
+  `blindness`, `poison`, `absorption`.
+- An item that you take out leaves an empty place on the Quick Buy pages that had it.
+
+**Upgrades.** `does` is one of `sharpness`, `protection` (4 levels), `haste` (5),
+`forge` (4), `heal_pool` and `dragon_buff`, each once. `levels` has a price for each
+level that you sell.
+
+**Traps.** `on = "intruder"` gives the effects to the enemy, `on = "team"` to the team
+near its base. `reveals = true` ends the invisibility of the intruder. `trap_prices`
+says what the first, second and third trap in the queue cost; with fewer prices
+fewer traps fit.

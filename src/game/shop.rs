@@ -1,453 +1,92 @@
-//! The item shop: its products, its menu and buying.
+//! The item shop: its menu and buying. What it sells is in `config::Shop`.
 //!
 //! Every player gets a menu entity of their own, so that prices show what that
 //! player can afford. It lives as long as the player has it open.
 
 use valence::inventory::{ClickSlotEvent, InventoryKind, OpenInventory};
-use valence::nbt::{compound, Compound, List};
+use valence::nbt::{compound, Compound};
 use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 
 use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply};
-use super::items::{self, Armor, Gear};
+use super::items::{self, Gear};
 use super::matches::{Match, MatchScoped};
 use super::player::{Player, PlayerQuery, PlayerQueryItem, Seat};
 use super::signals::{PurchaseRefused, Purchased, Refusal};
 use super::stats::Profile;
-use super::upgrades::{self, UPGRADES};
+use super::upgrades;
 use super::utility::{self, Tracking};
 use super::{combat, GameSet};
 use crate::arena::{self, TeamColor};
-use crate::config::{Currency, Gameplay, Price};
+use crate::config::{Cost, Currency, Goods, Price, Product, Shop, PAGE};
 
 mod free;
 
+/// A page of the item shop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Category {
+pub enum Tab {
     #[default]
     QuickBuy,
-    Blocks,
-    Melee,
-    Armour,
-    Tools,
-    Ranged,
-    Potions,
-    Utility,
+    /// A category, by its place in the shop.
+    Category(usize),
     /// Only in the menu of free items.
     Resources,
 }
 
-/// The categories in the order of the top row, with their names and icons.
-const CATEGORIES: [(Category, &str, ItemKind); 8] = [
-    (Category::QuickBuy, "Quick Buy", ItemKind::NetherStar),
-    (Category::Blocks, "Blocks", ItemKind::Terracotta),
-    (Category::Melee, "Melee", ItemKind::GoldenSword),
-    (Category::Armour, "Armour", ItemKind::ChainmailBoots),
-    (Category::Tools, "Tools", ItemKind::StonePickaxe),
-    (Category::Ranged, "Ranged", ItemKind::Bow),
-    (Category::Potions, "Potions", ItemKind::BrewingStand),
-    (Category::Utility, "Utility", ItemKind::Tnt),
-];
-
-/// What a product gives.
-#[derive(Clone, Copy, Debug)]
-pub enum Goods {
-    /// Plain items, which stack with any of their kind.
-    Items(ItemKind, i8),
-    /// Sixteen wool or four glass in the team's color.
-    Wool(i8),
-    Glass(i8),
-    /// An item with a name of its own, and perhaps a tag and enchantments.
-    Special {
-        item: ItemKind,
-        count: i8,
-        tag: Option<&'static str>,
-        enchantments: &'static [(&'static str, i16)],
-    },
-    /// A drink: the effect's number, its level and how long it lasts.
-    Potion {
-        tag: &'static str,
-        effect: i32,
-        level: u8,
-        seconds: i32,
-        color: i32,
-    },
-    Armor(Armor),
-    Shears,
-    /// The next tier of each.
-    Pickaxe,
-    Axe,
+/// The top row: Quick Buy, or what is there in its place, and the categories.
+fn top_row(shop: &Shop, first: (Tab, &'static str, ItemKind)) -> Vec<(Tab, String, ItemKind)> {
+    let categories = shop.categories.iter().enumerate();
+    let categories = categories.map(|(i, c)| (Tab::Category(i), c.name.clone(), c.icon));
+    let first = (first.0, first.1.to_owned(), first.2);
+    std::iter::once(first).chain(categories).collect()
 }
 
-pub struct Product {
-    /// The name for its price in `gameplay.toml`.
-    pub id: &'static str,
-    pub name: &'static str,
-    pub category: Category,
-    pub goods: Goods,
-}
-
-const fn product(
-    id: &'static str,
-    name: &'static str,
-    category: Category,
-    goods: Goods,
-) -> Product {
-    Product {
-        id,
-        name,
-        category,
-        goods,
-    }
-}
-
-const fn special(
-    item: ItemKind,
-    count: i8,
-    tag: Option<&'static str>,
-    enchantments: &'static [(&'static str, i16)],
-) -> Goods {
-    Goods::Special {
-        item,
-        count,
-        tag,
-        enchantments,
-    }
-}
-
-const fn potion(tag: &'static str, effect: i32, level: u8, seconds: i32, color: i32) -> Goods {
-    Goods::Potion {
-        tag,
-        effect,
-        level,
-        seconds,
-        color,
-    }
-}
-
-use Category as C;
-use Goods::{Items, Wool};
-
-/// Everything the item shop sells.
-pub const PRODUCTS: [Product; 36] = [
-    product("wool", "Wool", C::Blocks, Wool(16)),
-    product(
-        "clay",
-        "Hardened Clay",
-        C::Blocks,
-        Items(ItemKind::Terracotta, 16),
-    ),
-    product("glass", "Blast-Proof Glass", C::Blocks, Goods::Glass(4)),
-    product(
-        "end_stone",
-        "End Stone",
-        C::Blocks,
-        Items(ItemKind::EndStone, 12),
-    ),
-    product("ladder", "Ladder", C::Blocks, Items(ItemKind::Ladder, 8)),
-    product(
-        "wood",
-        "Oak Planks",
-        C::Blocks,
-        Items(ItemKind::OakPlanks, 16),
-    ),
-    product(
-        "obsidian",
-        "Obsidian",
-        C::Blocks,
-        Items(ItemKind::Obsidian, 4),
-    ),
-    product(
-        "stone_sword",
-        "Stone Sword",
-        C::Melee,
-        Items(ItemKind::StoneSword, 1),
-    ),
-    product(
-        "iron_sword",
-        "Iron Sword",
-        C::Melee,
-        Items(ItemKind::IronSword, 1),
-    ),
-    product(
-        "diamond_sword",
-        "Diamond Sword",
-        C::Melee,
-        Items(ItemKind::DiamondSword, 1),
-    ),
-    product(
-        "stick",
-        "Knockback Stick",
-        C::Melee,
-        special(ItemKind::Stick, 1, None, &[("knockback", 1)]),
-    ),
-    product(
-        "chain_armor",
-        "Chainmail Armor",
-        C::Armour,
-        Goods::Armor(Armor::Chain),
-    ),
-    product(
-        "iron_armor",
-        "Iron Armor",
-        C::Armour,
-        Goods::Armor(Armor::Iron),
-    ),
-    product(
-        "diamond_armor",
-        "Diamond Armor",
-        C::Armour,
-        Goods::Armor(Armor::Diamond),
-    ),
-    product("shears", "Shears", C::Tools, Goods::Shears),
-    product("pickaxe", "Pickaxe", C::Tools, Goods::Pickaxe),
-    product("axe", "Axe", C::Tools, Goods::Axe),
-    product("arrows", "Arrow", C::Ranged, Items(ItemKind::Arrow, 8)),
-    product(
-        "bow",
-        "Bow",
-        C::Ranged,
-        special(ItemKind::Bow, 1, None, &[]),
-    ),
-    product(
-        "power_bow",
-        "Power Bow",
-        C::Ranged,
-        special(ItemKind::Bow, 1, None, &[("power", 1)]),
-    ),
-    product(
-        "punch_bow",
-        "Punch Bow",
-        C::Ranged,
-        special(ItemKind::Bow, 1, None, &[("power", 1), ("punch", 1)]),
-    ),
-    product(
-        "speed",
-        "Speed II Potion (45 seconds)",
-        C::Potions,
-        potion("speed", 1, 2, 45, 0x7CAFC6),
-    ),
-    product(
-        "jump",
-        "Jump V Potion (45 seconds)",
-        C::Potions,
-        potion("jump", 8, 5, 45, 0x22FF4C),
-    ),
-    product(
-        "invisibility",
-        "Invisibility Potion (30 seconds)",
-        C::Potions,
-        potion("invisibility", 14, 1, 30, 0x7F8392),
-    ),
-    product(
-        "golden_apple",
-        "Golden Apple",
-        C::Utility,
-        Items(ItemKind::GoldenApple, 1),
-    ),
-    product(
-        "bedbug",
-        "Bed Bug",
-        C::Utility,
-        special(ItemKind::Snowball, 1, None, &[]),
-    ),
-    product(
-        "dream_defender",
-        "Dream Defender",
-        C::Utility,
-        special(ItemKind::IronGolemSpawnEgg, 1, None, &[]),
-    ),
-    product(
-        "fireball",
-        "Fireball",
-        C::Utility,
-        Items(ItemKind::FireCharge, 1),
-    ),
-    product("tnt", "TNT", C::Utility, Items(ItemKind::Tnt, 1)),
-    product(
-        "ender_pearl",
-        "Ender Pearl",
-        C::Utility,
-        Items(ItemKind::EnderPearl, 1),
-    ),
-    product(
-        "water_bucket",
-        "Water Bucket",
-        C::Utility,
-        Items(ItemKind::WaterBucket, 1),
-    ),
-    product(
-        "bridge_egg",
-        "Bridge Egg",
-        C::Utility,
-        special(ItemKind::Egg, 1, None, &[]),
-    ),
-    product(
-        "magic_milk",
-        "Magic Milk",
-        C::Utility,
-        special(ItemKind::MilkBucket, 1, None, &[]),
-    ),
-    product("sponge", "Sponge", C::Utility, Items(ItemKind::Sponge, 4)),
-    product(
-        "popup_tower",
-        "Compact Pop-up Tower",
-        C::Utility,
-        special(ItemKind::Chest, 1, Some("tower"), &[]),
-    ),
-    product(
-        "compass",
-        "Player Tracker",
-        C::Utility,
-        special(ItemKind::Compass, 1, Some("compass"), &[]),
-    ),
-];
-
-/// What the menu says about a product.
-fn about(id: &str) -> &'static str {
-    match id {
-        "wool" => "The quickest way across the void, in your team's color.",
-        "clay" => "Harder than wool. A plain cover for your bed.",
-        "glass" => "Explosions cannot break it.",
-        "end_stone" => "A solid cover for your bed.",
-        "ladder" => "For getting up walls, and for catching a fall.",
-        "wood" => "A solid cover against pickaxes.",
-        "obsidian" => "The hardest cover there is.",
-        "stone_sword" | "iron_sword" | "diamond_sword" => {
-            "Takes the place of a worse sword. Lost at death."
-        }
-        "stick" => "Knocks others off their bridge.",
-        "chain_armor" => "Chainmail leggings and boots, which you keep after death.",
-        "iron_armor" => "Iron leggings and boots, which you keep after death.",
-        "diamond_armor" => "Diamond leggings and boots, which you keep after death.",
-        "shears" => "Cuts wool quickly. You keep it after death.",
-        "pickaxe" => "Can be improved. It loses one tier at each death, but not the first.",
-        "axe" => "Can be improved. It loses one tier at each death, but not the first.",
-        "arrows" => "For any bow.",
-        "bow" => "Hits from afar. Needs arrows.",
-        "power_bow" => "A bow that hits harder.",
-        "punch_bow" => "A bow that hits harder and pushes.",
-        "speed" => "Run faster than everyone else.",
-        "jump" => "Jump over walls and gaps.",
-        "invisibility" => "Nobody sees you or your armor, until you are hit.",
-        "golden_apple" => "Heals you, and adds some hearts for a while.",
-        "bedbug" => "Throw it: a silverfish appears where it lands and bothers your enemies.",
-        "dream_defender" => "An iron golem that guards your base.",
-        "fireball" => "Right-click to launch it. Good against bridges.",
-        "tnt" => "Lights itself. Good against bed covers.",
-        "ender_pearl" => "Takes you to where it lands.",
-        "water_bucket" => "Slows attackers, and softens the blast of TNT.",
-        "bridge_egg" => "Leaves a bridge of wool behind it as it flies.",
-        "magic_milk" => "You set off no traps for 30 seconds.",
-        "sponge" => "Soaks up water.",
-        "popup_tower" => "Place it, and a tower of wool builds itself.",
-        "compass" => "Right-click to pick a team. It points at their nearest player.",
-        _ => "",
-    }
-}
-
-/// The price names of the tiers of the tools.
-const PICKAXE_PRICES: [&str; 4] = [
-    "pickaxe",
-    "iron_pickaxe",
-    "golden_pickaxe",
-    "diamond_pickaxe",
-];
-const AXE_PRICES: [&str; 4] = ["axe", "stone_axe", "iron_axe", "diamond_axe"];
-
-/// The Quick Buy page of a player who has not made one of their own.
-const DEFAULT_QUICK_BUY: [&str; 21] = [
-    "wool",
-    "stone_sword",
-    "chain_armor",
-    "pickaxe",
-    "bow",
-    "speed",
-    "tnt",
-    "wood",
-    "iron_sword",
-    "iron_armor",
-    "shears",
-    "arrows",
-    "golden_apple",
-    "fireball",
-    "end_stone",
-    "diamond_sword",
-    "diamond_armor",
-    "axe",
-    "ender_pearl",
-    "water_bucket",
-    "popup_tower",
-];
+const QUICK_BUY: (Tab, &str, ItemKind) = (Tab::QuickBuy, "Quick Buy", ItemKind::NetherStar);
 
 /// Where the products of a page are shown: three rows of seven.
-pub const ITEM_SLOTS: [u16; 21] = [
+pub const ITEM_SLOTS: [u16; PAGE] = [
     19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42, 43,
 ];
 
-pub fn find(id: &str) -> Option<&'static Product> {
-    PRODUCTS.iter().find(|product| product.id == id)
-}
-
-/// The price name of what a player would get, which for tools is the next tier.
+/// The price of what a player would get, which for tools is the next tier.
 /// `None` when they have it already.
-fn price_name(product: &Product, gear: &Gear) -> Option<&'static str> {
-    match product.goods {
-        Goods::Armor(armor) => (gear.armor < armor).then_some(product.id),
-        Goods::Shears => (!gear.shears).then_some(product.id),
-        Goods::Pickaxe => PICKAXE_PRICES.get(usize::from(gear.pickaxe)).copied(),
-        Goods::Axe => AXE_PRICES.get(usize::from(gear.axe)).copied(),
-        _ => Some(product.id),
-    }
+fn next_cost<'a>(product: &'a Product, gear: &Gear) -> Option<&'a Cost> {
+    let tier = match product.goods {
+        Goods::Armor(armor) if gear.armor >= armor => return None,
+        Goods::Shears if gear.shears => return None,
+        Goods::Pickaxe => usize::from(gear.pickaxe),
+        Goods::Axe => usize::from(gear.axe),
+        _ => 0,
+    };
+    product.costs.get(tier)
 }
 
 /// The items that a product gives, or that stand for it in the menu.
 fn stack(product: &Product, gear: &Gear, color: TeamColor) -> ItemStack {
-    let named = |mut stack: ItemStack| {
-        items::label(&mut stack, items::json(product.name, "white"), Vec::new());
-        stack
-    };
-    match product.goods {
-        Items(kind, count) => ItemStack::new(kind, count, None),
-        Wool(count) => ItemStack::new(color.wool().0, count, None),
+    let mut stack = match product.goods {
+        Goods::Items(kind, count) => ItemStack::new(kind, count, None),
+        Goods::Wool(count) => ItemStack::new(color.wool().0, count, None),
         Goods::Glass(count) => ItemStack::new(items::glass(color).0, count, None),
-        Goods::Special {
-            item,
-            count,
-            tag,
-            enchantments,
-        } => {
-            let mut stack = match tag {
-                Some(tag) => items::tagged(item, count, tag),
-                None => ItemStack::new(item, count, None),
-            };
-            for &(name, level) in enchantments {
-                items::enchant(&mut stack, name, level);
-            }
-            named(stack)
-        }
+        Goods::Tagged(kind, count, tag) => items::tagged(kind, count, tag),
         Goods::Potion {
-            tag,
+            count,
             effect,
             level,
             seconds,
             color,
-        } => {
-            let mut stack = items::tagged(ItemKind::Potion, 1, tag);
-            let mut entry = Compound::new();
-            entry.insert("Id", effect);
-            entry.insert("Amplifier", (level - 1) as i8);
-            entry.insert("Duration", seconds * 20);
-            let nbt = stack.nbt.get_or_insert_with(Compound::new);
-            nbt.insert("CustomPotionEffects", List::Compound(vec![entry]));
-            nbt.insert("CustomPotionColor", color);
-            named(stack)
-        }
+        } => utility::potion(count, (effect, level, seconds), color),
         Goods::Armor(armor) => ItemStack::new(armor.leggings_and_boots()[1], 1, None),
         Goods::Shears => items::shears(),
         Goods::Pickaxe => items::tool(&items::PICKAXES, gear.pickaxe + 1),
         Goods::Axe => items::tool(&items::AXES, gear.axe + 1),
+    };
+    for (name, level) in &product.enchantments {
+        items::enchant(&mut stack, name, *level);
     }
+    if product.own_name {
+        items::label(&mut stack, items::json(&product.name, "white"), Vec::new());
+    }
+    stack
 }
 
 /// A price in words, such as "4 Iron", in the color of its currency.
@@ -577,27 +216,31 @@ fn empty_place(lines: &[&str]) -> ItemStack {
     pane
 }
 
-/// The products of a page, one for each of `ITEM_SLOTS`.
-fn page(category: Category, quick: &[Option<String>]) -> Vec<Option<&'static Product>> {
-    let mut page: Vec<_> = if category != Category::QuickBuy {
-        let listed = PRODUCTS.iter().filter(|p| p.category == category);
-        listed.map(Some).collect()
-    } else if quick.is_empty() {
-        DEFAULT_QUICK_BUY.iter().map(|id| find(id)).collect()
-    } else {
-        let ids = quick.iter().map(Option::as_deref);
-        ids.map(|id| id.and_then(find)).collect()
+/// The products of a page, one for each of `ITEM_SLOTS`, by their place in the
+/// shop.
+fn page(shop: &Shop, tab: Tab, quick: &[Option<String>]) -> Vec<Option<usize>> {
+    let mut page: Vec<_> = match tab {
+        Tab::QuickBuy if quick.is_empty() => shop.quick_buy.clone(),
+        Tab::QuickBuy => {
+            let ids = quick.iter().map(Option::as_deref);
+            ids.map(|id| id.and_then(|id| shop.find(id))).collect()
+        }
+        Tab::Category(category) => (0..shop.items.len())
+            .filter(|&index| shop.items[index].category == category)
+            .map(Some)
+            .collect(),
+        Tab::Resources => Vec::new(),
     };
     page.resize_with(ITEM_SLOTS.len(), || None);
     page
 }
 
-/// An empty shop window with its row of categories.
-fn tabs(categories: &[(Category, &str, ItemKind)], category: Category) -> Vec<ItemStack> {
+/// An empty shop window with its top row.
+fn tabs(row: &[(Tab, String, ItemKind)], tab: Tab) -> Vec<ItemStack> {
     let mut slots = vec![ItemStack::EMPTY; 54];
-    for (column, &(shown, name, icon)) in categories.iter().enumerate() {
-        let selected = shown == category;
-        slots[column] = button(icon, name, if selected { "green" } else { "white" });
+    for (column, (shown, name, icon)) in row.iter().enumerate() {
+        let selected = *shown == tab;
+        slots[column] = button(*icon, name, if selected { "green" } else { "white" });
         let pane = if selected {
             ItemKind::LimeStainedGlassPane
         } else {
@@ -605,13 +248,15 @@ fn tabs(categories: &[(Category, &str, ItemKind)], category: Category) -> Vec<It
         };
         slots[9 + column] = button(pane, name, "gray");
     }
-    slots[17] = button(ItemKind::GrayStainedGlassPane, "Categories", "gray");
+    for slot in &mut slots[9 + row.len()..18] {
+        *slot = button(ItemKind::GrayStainedGlassPane, "Categories", "gray");
+    }
     slots
 }
 
 /// Who looks at the shop, as far as it matters for what they see.
 struct Look<'a> {
-    gameplay: &'a Gameplay,
+    shop: &'a Shop,
     team_size: usize,
     inventory: &'a Inventory,
     gear: Gear,
@@ -621,15 +266,16 @@ struct Look<'a> {
 
 impl Look<'_> {
     /// The whole item shop.
-    fn items(&self, category: Category) -> Vec<ItemStack> {
-        let mut slots = tabs(&CATEGORIES, category);
-        let own = category == Category::QuickBuy;
+    fn items(&self, tab: Tab) -> Vec<ItemStack> {
+        let mut slots = tabs(&top_row(self.shop, QUICK_BUY), tab);
+        let own = tab == Tab::QuickBuy;
         let hint = if own {
             "§bSneak Click to remove from Quick Buy!"
         } else {
             "§bSneak Click to add to Quick Buy"
         };
-        for (product, &slot) in page(category, self.quick).into_iter().zip(&ITEM_SLOTS) {
+        let page = page(self.shop, tab, self.quick);
+        for (product, &slot) in page.into_iter().zip(&ITEM_SLOTS) {
             let shown = &mut slots[usize::from(slot)];
             let Some(product) = product else {
                 if own {
@@ -641,33 +287,34 @@ impl Look<'_> {
                 }
                 continue;
             };
-            let name = price_name(product, &self.gear);
-            let price = name.and_then(|name| self.gameplay.cost(name, self.team_size));
+            let product = &self.shop.items[product];
+            let price = next_cost(product, &self.gear).map(|cost| cost.at(self.team_size));
             let price = price.map(|price| (price, missing(self.inventory, price)));
             let icon = stack(product, &self.gear, self.color);
             let more = [hint.to_owned()];
-            *shown = offer(icon, product.name, price, about(product.id), &more);
+            *shown = offer(icon, &product.name, price, &product.text, &more);
         }
         slots
     }
 
     /// The Quick Buy page, to choose where a product goes.
-    fn place(&self, product: &'static str) -> Vec<ItemStack> {
+    fn place(&self, product: usize) -> Vec<ItemStack> {
         let mut slots = vec![ItemStack::EMPTY; 54];
         slots[usize::from(BACK_SLOT)] = back_button();
-        if let Some(product) = find(product) {
+        if let Some(product) = self.shop.items.get(product) {
             let mut icon = stack(product, &self.gear, self.color);
             let lines = ["§7Adding this to Quick Buy."].map(str::to_owned);
-            describe(&mut icon, product.name, "green", &lines);
+            describe(&mut icon, &product.name, "green", &lines);
             slots[4] = icon;
         }
-        let places = page(Category::QuickBuy, self.quick);
+        let places = page(self.shop, Tab::QuickBuy, self.quick);
         for (product, &slot) in places.into_iter().zip(&ITEM_SLOTS) {
             slots[usize::from(slot)] = match product {
                 Some(product) => {
+                    let product = &self.shop.items[product];
                     let mut icon = stack(product, &self.gear, self.color);
                     let lines = ["§eClick to replace!".to_owned()];
-                    describe(&mut icon, product.name, "green", &lines);
+                    describe(&mut icon, &product.name, "green", &lines);
                     icon
                 }
                 None => empty_place(&["§eClick to set!"]),
@@ -681,16 +328,16 @@ impl Look<'_> {
 /// is changed here, so a refused purchase takes and gives nothing.
 pub fn purchase(
     product: &Product,
-    price: impl Fn(&str) -> Option<Price>,
+    price: impl Fn(&Cost) -> Price,
     inventory: &Inventory,
     mut gear: Gear,
     color: TeamColor,
     hotbar: Option<u16>,
 ) -> Result<(Inventory, Gear), Refusal> {
-    let Some(name) = price_name(product, &gear) else {
+    let Some(cost) = next_cost(product, &gear) else {
         return Err(Refusal::AlreadyOwned);
     };
-    let price = price(name).ok_or(Refusal::Unknown)?;
+    let price = price(cost);
     let short = missing(inventory, price);
     if short > 0 {
         return Err(unaffordable(price, short));
@@ -809,12 +456,12 @@ pub struct Menu {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
-    Items(Category),
-    /// Where on the Quick Buy page a product goes, by its `id`.
-    Place(&'static str),
+    Items(Tab),
+    /// Where on the Quick Buy page a product goes, by its place in the shop.
+    Place(usize),
     Upgrades,
     /// Every item, for ops, who pay nothing.
-    Free(Category),
+    Free(Tab),
     /// The teams that a player tracker can point at.
     Tracker,
 }
@@ -871,16 +518,18 @@ fn chosen_slot(event: &ClickSlotEvent) -> Option<Option<u16>> {
 }
 
 /// Reads what a player chose in their menu.
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn choices(
     mut commands: Commands,
     mut clicks: EventReader<ClickSlotEvent>,
-    open_menus: Query<&OpenInventory, (With<Player>, Without<Despawned>)>,
+    matches: Query<&Match, Without<Despawned>>,
+    open_menus: Query<(&OpenInventory, &Player), Without<Despawned>>,
     mut menus: Query<&mut Menu, Without<Despawned>>,
     mut profiles: Query<&mut Profile>,
     mut buys: EventWriter<BuyRequest>,
 ) {
     for event in clicks.read() {
-        let Ok(open) = open_menus.get(event.client) else {
+        let Ok((open, player)) = open_menus.get(event.client) else {
             continue;
         };
         let Ok(mut menu) = menus.get_mut(open.entity) else {
@@ -902,33 +551,38 @@ fn choices(
                 slot: hotbar,
             });
         };
-        let category = match menu.page {
+        if menu.page == Page::Tracker {
+            commands.entity(event.client).insert(Tracking(slot.into()));
+            commands.entity(event.client).remove::<OpenInventory>();
+            continue;
+        }
+        let Some(game) = player.match_id.and_then(|id| matches.get(id).ok()) else {
+            continue;
+        };
+        let shop = &*game.shop;
+        let tab = match menu.page {
             Page::Upgrades => {
-                if let Some(id) = upgrades::chosen(slot) {
+                if let Some(id) = upgrades::chosen(shop, slot) {
                     request(id);
                 }
                 continue;
             }
-            Page::Items(category) => category,
+            Page::Items(tab) => tab,
             Page::Place(product) => {
+                let product = shop.items.get(product).map(|p| p.id.as_str());
                 let index = ITEM_SLOTS.iter().position(|&shown| shown == slot);
                 if let (Some(index), Ok(mut profile)) = (index, profiles.get_mut(event.client)) {
-                    set_quick(&mut profile.quick_buy, index, Some(product));
+                    set_quick(shop, &mut profile.quick_buy, index, product);
                 }
                 if index.is_some() || slot == BACK_SLOT {
-                    menu.page = Page::Items(Category::QuickBuy);
+                    menu.page = Page::Items(Tab::QuickBuy);
                 }
                 continue;
             }
-            Page::Free(_) => continue, // Given by `free`.
-            Page::Tracker => {
-                commands.entity(event.client).insert(Tracking(slot.into()));
-                commands.entity(event.client).remove::<OpenInventory>();
-                continue;
-            }
+            Page::Free(_) | Page::Tracker => continue, // Given by `free`.
         };
-        if let Some(&(chosen, ..)) = CATEGORIES.get(usize::from(slot)) {
-            menu.page = Page::Items(chosen);
+        if let Some((chosen, ..)) = top_row(shop, QUICK_BUY).get(usize::from(slot)) {
+            menu.page = Page::Items(*chosen);
             continue;
         }
         let Some(index) = ITEM_SLOTS.iter().position(|&shown| shown == slot) else {
@@ -936,24 +590,27 @@ fn choices(
         };
         let profile = profiles.get(event.client).ok();
         let quick = profile.map_or(&[][..], |p| &p.quick_buy);
-        let Some(product) = page(category, quick)[index] else {
+        let Some(product) = page(shop, tab, quick)[index] else {
             continue;
         };
         if event.mode != ClickMode::ShiftClick {
-            request(product.id);
-        } else if category != Category::QuickBuy {
-            menu.page = Page::Place(product.id);
+            request(&shop.items[product].id);
+        } else if tab != Tab::QuickBuy {
+            menu.page = Page::Place(product);
         } else if let Ok(mut profile) = profiles.get_mut(event.client) {
-            set_quick(&mut profile.quick_buy, index, None);
+            set_quick(shop, &mut profile.quick_buy, index, None);
         }
     }
 }
 
 /// Puts a product at a place of the Quick Buy page, or frees the place. A
 /// product that was on the page already moves.
-fn set_quick(quick: &mut Vec<Option<String>>, index: usize, product: Option<&str>) {
+fn set_quick(shop: &Shop, quick: &mut Vec<Option<String>>, index: usize, product: Option<&str>) {
     if quick.is_empty() {
-        *quick = DEFAULT_QUICK_BUY.map(|id| Some(id.to_owned())).to_vec();
+        let ids = shop.quick_buy.iter();
+        *quick = ids
+            .map(|place| Some(shop.items[(*place)?].id.clone()))
+            .collect();
     }
     quick.resize(ITEM_SLOTS.len(), None);
     for place in quick.iter_mut() {
@@ -988,7 +645,7 @@ fn open_menu(
         let (kind, title, page) = if request.upgrades {
             (InventoryKind::Generic9x5, "Team Upgrades", Page::Upgrades)
         } else {
-            let page = Page::Items(Category::QuickBuy);
+            let page = Page::Items(Tab::QuickBuy);
             (InventoryKind::Generic9x6, "Item Shop", page)
         };
         let mut inventory = Inventory::with_title(kind, title);
@@ -1011,7 +668,6 @@ type Shopper = (
 
 /// Keeps what the open menus show up to date.
 fn refresh(
-    gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
     players: Query<Shopper, Without<Menu>>,
     mut menus: Query<(&Menu, &mut Inventory), Without<Despawned>>,
@@ -1028,7 +684,7 @@ fn refresh(
         };
         let team_size = game.mode.team_size();
         let look = Look {
-            gameplay: &gameplay,
+            shop: &game.shop,
             team_size,
             inventory,
             gear: gear.copied().unwrap_or_default(),
@@ -1036,13 +692,13 @@ fn refresh(
             quick: profile.map_or(&[][..], |p| &p.quick_buy),
         };
         let slots = match menu.page {
-            Page::Items(category) => look.items(category),
+            Page::Items(tab) => look.items(tab),
             Page::Place(product) => look.place(product),
-            Page::Free(category) => free::menu(category, &look.gear, look.color),
+            Page::Free(tab) => free::menu(look.shop, tab, &look.gear, look.color),
             Page::Tracker => utility::tracker_menu(game, seat.team),
             Page::Upgrades => {
                 let upgrades = &game.teams[seat.team].upgrades;
-                upgrades::menu(upgrades, &gameplay, team_size, inventory)
+                upgrades::menu(upgrades, &game.shop, team_size, inventory)
             }
         };
         for (slot, stack) in (0..).zip(slots) {
@@ -1079,7 +735,6 @@ fn replace(inventory: &mut Inventory, after: &Inventory) {
 }
 
 fn buy(
-    gameplay: Res<Gameplay>,
     matches: Query<&Match, Without<Despawned>>,
     mut requests: EventReader<BuyRequest>,
     mut clients: Query<(PlayerQuery, Option<&mut Gear>), Without<Despawned>>,
@@ -1088,9 +743,6 @@ fn buy(
 ) {
     for request in requests.read() {
         let id = request.product.as_str();
-        if UPGRADES.iter().any(|upgrade| upgrade.id == id) {
-            continue; // Sold by `upgrades`.
-        }
         let player = request.player;
         let Ok((mut entry, gear)) = clients.get_mut(player) else {
             continue;
@@ -1098,22 +750,28 @@ fn buy(
         let mut refuse = |refusal| {
             refused.send(PurchaseRefused { player, refusal });
         };
-        let Some(product) = find(id) else {
+        let game = entry.player.match_id.and_then(|id| matches.get(id).ok());
+        let Some(game) = game else {
+            refuse(Refusal::TooFar);
+            continue;
+        };
+        if upgrades::sold(&game.shop, id) {
+            continue; // By `upgrades`.
+        }
+        let Some(product) = game.shop.find(id) else {
             refuse(Refusal::Unknown);
             continue;
         };
-        let game = entry.player.match_id.and_then(|id| matches.get(id).ok());
-        let seat = game.and_then(|game| {
-            at_shop(&entry.player, entry.position.0, game, false).map(|seat| (game, seat))
-        });
-        let (Some((game, seat)), Some(mut gear)) = (seat, gear) else {
+        let product = &game.shop.items[product];
+        let seat = at_shop(&entry.player, entry.position.0, game, false);
+        let (Some(seat), Some(mut gear)) = (seat, gear) else {
             refuse(Refusal::TooFar);
             continue;
         };
         let size = game.mode.team_size();
         let result = purchase(
             product,
-            |name| gameplay.cost(name, size),
+            |cost| cost.at(size),
             &entry.inventory,
             *gear,
             game.base(seat.team).color,
@@ -1125,8 +783,8 @@ fn buy(
                 *gear = owned;
                 bought.send(Purchased {
                     player,
-                    product: product.id,
-                    name: product.name,
+                    product: product.id.clone(),
+                    name: product.name.clone(),
                 });
             }
             Err(refusal) => refuse(refusal),

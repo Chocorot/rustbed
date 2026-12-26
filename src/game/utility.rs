@@ -4,6 +4,7 @@
 use valence::event_loop::PacketEvent;
 use valence::interact_block::InteractBlockEvent;
 use valence::inventory::InventoryKind;
+use valence::nbt::{Compound, List, Value};
 use valence::prelude::*;
 use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 use valence::protocol::packets::play::{
@@ -16,7 +17,7 @@ use valence::protocol::WritePacket;
 use super::effects::ApplyEffect;
 use super::matches::{Match, MatchScoped};
 use super::player::{PlayerQuery, PlayerQueryItem};
-use super::shop::{self, Goods, Menu, Page};
+use super::shop::{self, Menu, Page};
 use super::signals::BlockPlaced;
 use super::traps::TrapImmunity;
 use super::{blocks, items, physics, GameSet};
@@ -60,6 +61,25 @@ fn consumable(stack: &ItemStack) -> bool {
         )
 }
 
+/// The key of what a drink does.
+const EFFECTS: &str = "CustomPotionEffects";
+
+/// A drink with one effect: which, its level and its seconds.
+pub fn potion(
+    count: i8,
+    (effect, level, seconds): (StatusEffect, u8, i32),
+    color: i32,
+) -> ItemStack {
+    let mut entry = Compound::new();
+    entry.insert("Id", i32::from(effect.to_raw()));
+    entry.insert("Amplifier", (level - 1) as i8);
+    entry.insert("Duration", seconds * 20);
+    let mut nbt = Compound::new();
+    nbt.insert(EFFECTS, List::Compound(vec![entry]));
+    nbt.insert("CustomPotionColor", color);
+    ItemStack::new(ItemKind::Potion, count, Some(nbt))
+}
+
 /// What eating or drinking something gives: effects, levels and ticks.
 fn effects_of(stack: &ItemStack) -> Vec<(StatusEffect, u8, i64)> {
     match stack.item {
@@ -68,19 +88,22 @@ fn effects_of(stack: &ItemStack) -> Vec<(StatusEffect, u8, i64)> {
             (StatusEffect::Absorption, 1, 2400),
         ],
         ItemKind::Potion => {
-            let potion = items::tag(stack).and_then(shop::find);
-            match potion.map(|product| product.goods) {
-                Some(Goods::Potion {
-                    effect,
-                    level,
-                    seconds,
-                    ..
-                }) => StatusEffect::from_raw(effect as u16)
-                    .map(|effect| (effect, level, i64::from(seconds) * 20))
-                    .into_iter()
-                    .collect(),
-                _ => Vec::new(),
-            }
+            let listed = stack.nbt.as_ref().and_then(|nbt| nbt.get(EFFECTS));
+            let Some(Value::List(List::Compound(entries))) = listed else {
+                return Vec::new();
+            };
+            let effects = entries.iter().filter_map(|entry| {
+                let (Some(Value::Int(id)), Some(Value::Byte(above)), Some(Value::Int(ticks))) = (
+                    entry.get("Id"),
+                    entry.get("Amplifier"),
+                    entry.get("Duration"),
+                ) else {
+                    return None;
+                };
+                let effect = StatusEffect::from_raw(u16::try_from(*id).ok()?)?;
+                Some((effect, u8::try_from(*above).ok()? + 1, i64::from(*ticks)))
+            });
+            effects.collect()
         }
         _ => Vec::new(),
     }

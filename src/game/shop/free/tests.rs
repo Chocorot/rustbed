@@ -1,6 +1,7 @@
-use super::{products, TABS};
+use super::{products, top_row, FIRST};
+use crate::config::Shop;
 use crate::game::items::{self, Gear};
-use crate::game::shop::{Category, ITEM_SLOTS, PRODUCTS};
+use crate::game::shop::{Tab, ITEM_SLOTS};
 use crate::game::signals::{PurchaseRefused, Purchased, Refusal};
 use crate::game::support::*;
 
@@ -29,21 +30,23 @@ fn every_item_can_be_taken_for_nothing() {
     assert!(!round(&app, Mode::Solo).unranked);
 
     let mut taken = Vec::new();
-    for (column, &(category, ..)) in TABS.iter().enumerate() {
+    let shop = Shop::default();
+    let row = top_row(&shop, FIRST);
+    for (column, &(tab, ..)) in row.iter().enumerate() {
         press(&mut app, first, &mut client, column as u16);
-        for (index, product) in products(category).enumerate() {
+        for (index, product) in products(&shop, tab).into_iter().enumerate() {
             // Room for each, without the items of the one before.
             for slot in items::storage() {
                 give(&mut app, first, slot, ItemKind::Air, 0);
             }
             press(&mut app, first, &mut client, ITEM_SLOTS[index]);
-            taken.push(product.id);
+            taken.push(product.id.clone());
         }
     }
-    assert_eq!(taken.len(), PRODUCTS.len() + 4);
+    assert_eq!(taken.len(), shop.items.len() + 4);
     let bought: Vec<_> = recorded::<Purchased>(&app)
         .iter()
-        .map(|p| p.product)
+        .map(|p| p.product.clone())
         .collect();
     assert_eq!(bought, taken);
     assert!(recorded::<PurchaseRefused>(&app).is_empty());
@@ -58,7 +61,7 @@ fn every_item_can_be_taken_for_nothing() {
     press(&mut app, first, &mut client, ITEM_SLOTS[0]);
     let refused = recorded::<PurchaseRefused>(&app);
     assert_eq!(refused.last().unwrap().refusal, Refusal::NoRoom);
-    assert!(TABS.iter().all(|(tab, ..)| *tab != Category::QuickBuy));
+    assert!(row.iter().all(|(tab, ..)| *tab != Tab::QuickBuy));
 }
 
 #[test]

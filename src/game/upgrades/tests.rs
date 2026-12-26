@@ -2,7 +2,6 @@ use super::Upgrades;
 use crate::game::effects::ApplyEffect;
 use crate::game::signals::{PurchaseRefused, Refusal};
 use crate::game::support::*;
-use crate::game::traps::Trap;
 use valence::protocol::status_effects::StatusEffect;
 
 fn upgrades(app: &App, entity: Entity) -> Upgrades {
@@ -39,11 +38,8 @@ fn upgrades_go_level_by_level_and_traps_cost_more_each_time() {
         tick(&mut app, 2);
     }
     assert_eq!(diamonds(&app), 64 - 12 - 1 - 2 - 4);
-    let queued = upgrades(&app, first).traps;
-    assert_eq!(
-        queued,
-        [Trap::Trespass, Trap::Alarm, Trap::MinerFatigue].map(Some)
-    );
+    // It's a Trap!, the Alarm Trap and the Miner Fatigue Trap.
+    assert_eq!(upgrades(&app, first).traps, [0, 2, 3].map(Some));
 }
 
 #[test]
@@ -73,14 +69,14 @@ fn a_trap_goes_off_once_for_an_enemy_and_then_waits() {
     let sprung = recorded::<signals::TrapTriggered>(&app);
     assert_eq!(sprung.len(), 1);
     assert_eq!(
-        (sprung[0].trap, sprung[0].intruder),
+        (sprung[0].trap.as_str(), sprung[0].intruder),
         ("It's a Trap!", second)
     );
     let blinded = recorded::<ApplyEffect>(&app)
         .iter()
         .any(|apply| apply.player == second && apply.effect == StatusEffect::Blindness);
     assert!(blinded);
-    assert_eq!(upgrades(&app, first).traps[0], Some(Trap::CounterOffensive));
+    assert_eq!(upgrades(&app, first).traps[0], Some(1));
 }
 
 #[test]

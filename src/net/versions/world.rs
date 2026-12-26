@@ -11,6 +11,7 @@ use super::block_entities;
 use super::config::encode_nbt;
 use super::table::*;
 use super::tables::Out;
+use crate::game::{items, mining};
 
 pub(super) const OVERWORLD: &str = "minecraft:overworld";
 const SECTION_BLOCKS: usize = 4096;
@@ -438,10 +439,18 @@ pub(super) fn mining_tags(table: &Table) -> Vec<(&'static str, Vec<i32>)> {
         "stone",
         "end_stone",
     ];
+    // What players can place, and what maps are made of.
+    let mined = |tool: &str, more: &[&str]| -> Vec<_> {
+        BlockKind::ALL
+            .into_iter()
+            .filter(|kind| {
+                let placed = items::placed_block(kind.to_item_kind()).is_some();
+                (placed && mining::fitting(*kind) == Some(tool)) || more.contains(&kind.to_str())
+            })
+            .collect()
+    };
     let both = [IRON, DIAMOND].concat();
     [
-        ("minecraft:mineable/pickaxe", &stone[..]),
-        ("minecraft:mineable/axe", &["oak_planks", "ladder"]),
         ("minecraft:needs_iron_tool", IRON),
         ("minecraft:needs_diamond_tool", DIAMOND),
         ("minecraft:incorrect_for_wooden_tool", &both),
@@ -454,7 +463,12 @@ pub(super) fn mining_tags(table: &Table) -> Vec<(&'static str, Vec<i32>)> {
     ]
     .into_iter()
     .map(|(tag, names)| (tag, blocks_named(|name| names.contains(&name))))
-    .chain([("minecraft:wool", wool)])
+    .chain([
+        ("minecraft:mineable/pickaxe", mined("pickaxe", &stone)),
+        ("minecraft:mineable/axe", mined("axe", &[])),
+        ("minecraft:mineable/shovel", mined("shovel", &[])),
+        ("minecraft:wool", wool),
+    ])
     .map(|(tag, blocks)| {
         let ids = &table.ids.get().blocks;
         let ids = blocks
