@@ -18,6 +18,9 @@ pub(super) mod world;
 use super::versions::{shared, OLDEST};
 use super::{received, write};
 
+/// The most placements whose answers are awaited.
+const PLACING: usize = 16;
+
 pub(super) struct Play {
     /// Teleports that the client has not answered yet, oldest first. One that
     /// only turned the head has no position to answer with.
@@ -26,8 +29,9 @@ pub(super) struct Play {
     sneaking: bool,
     sequence: i32,
     pub(super) shared: shared::Shared,
-    /// Where the player last tried to place a block.
-    placing: Option<BlockPos>,
+    /// Where the player lately tried to place blocks, oldest first. Fast clicks
+    /// come before the answer to the ones before them.
+    placing: VecDeque<BlockPos>,
 }
 
 impl Default for Play {
@@ -38,7 +42,7 @@ impl Default for Play {
             sneaking: false,
             sequence: 0,
             shared: shared::Shared::new(&OLDEST),
-            placing: None,
+            placing: VecDeque::new(),
         }
     }
 }
@@ -162,7 +166,13 @@ impl Play {
                     let cursor = &body[body.len() - 3..];
                     let cursor_pos =
                         Vec3::new(cursor[0].into(), cursor[1].into(), cursor[2].into()) / 16.0;
-                    self.placing = Some(position.get_in_direction(face));
+                    let target = position.get_in_direction(face);
+                    if !self.placing.contains(&target) {
+                        self.placing.push_back(target);
+                    }
+                    if self.placing.len() > PLACING {
+                        self.placing.pop_front();
+                    }
                     emit!(PlayerInteractBlockC2s {
                         hand: Hand::Main,
                         position,
@@ -363,10 +373,10 @@ impl Play {
         block: BlockState,
         encoder: &mut PacketEncoder,
     ) -> Result<()> {
-        if self.placing != Some(position) {
+        let Some(index) = self.placing.iter().position(|at| *at == position) else {
             return Ok(());
-        }
-        self.placing = None;
+        };
+        self.placing.remove(index);
         if block == BlockState::AIR {
             return Ok(()); // The server refused it.
         }
@@ -458,6 +468,31 @@ mod tests {
             let sent = encoder.take();
             let found = sent.windows(9).any(|bytes| bytes == b"dig.cloth");
             assert_eq!(found, heard, "{position:?}");
+        }
+    }
+
+    #[test]
+    fn blocks_placed_faster_than_the_server_answers_are_all_heard() {
+        let mut play = Play::default();
+        for x in 0..3 {
+            let mut body = Vec::new();
+            world::block_position(BlockPos::new(x, 64, 0), &mut body).unwrap();
+            body.extend([1, 255, 255, 8, 16, 8]);
+            let frame = PacketFrame {
+                id: 0x08,
+                body: BytesMut::from(body.as_slice()),
+            };
+            play.serverbound(frame, &mut PacketEncoder::new()).unwrap();
+        }
+        for x in 0..3 {
+            let mut encoder = PacketEncoder::new();
+            let position = BlockPos::new(x, 65, 0);
+            play.placed(position, BlockState::RED_WOOL, &mut encoder)
+                .unwrap();
+            assert!(!encoder.take().is_empty(), "block {x}");
+            play.placed(position, BlockState::RED_WOOL, &mut encoder)
+                .unwrap();
+            assert!(encoder.take().is_empty(), "block {x} twice");
         }
     }
 

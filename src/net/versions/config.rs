@@ -13,6 +13,9 @@ use super::world;
 
 /// Tag names that 1.16 to 1.18.1 clients insist on receiving, even when empty.
 const REQUIRED_TAGS: &str = include_str!("data/required_tags.txt");
+/// What a client needs to hear any block from 26.4. The names are enough: the
+/// client has the sounds, and one that has not goes without.
+const BLOCK_SOUNDS: &str = include_str!("data/block_sound_sets.txt");
 /// Listed in the data so that their tags are sent, but not synced themselves.
 const TAG_ONLY: [&str; 3] = [BLOCK, "minecraft:entity_type", ITEM];
 const BLOCK: &str = "minecraft:block";
@@ -196,6 +199,9 @@ fn build(table: &Table, known: bool) -> Result<Vec<(i32, Vec<u8>)>> {
         {
             packets.push((registry_id, registry(&registries, name, known)?));
         }
+        if known && table.protocol >= V26_4 {
+            packets.push((registry_id, block_sounds()?));
+        }
     }
 
     let mut body = Vec::new();
@@ -203,6 +209,21 @@ fn build(table: &Table, known: bool) -> Result<Vec<(i32, Vec<u8>)>> {
     packets.push((table.clientbound(Out::ConfigTags)?, body));
     packets.push((table.clientbound(Out::ConfigFinish)?, Vec::new()));
     Ok(packets)
+}
+
+fn block_sounds() -> Result<Vec<u8>> {
+    let names: Vec<_> = BLOCK_SOUNDS
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let mut body = Vec::new();
+    "minecraft:block_sound_set".encode(&mut body)?;
+    VarInt(names.len() as i32).encode(&mut body)?;
+    for name in names {
+        format!("minecraft:{name}").encode(&mut body)?;
+        false.encode(&mut body)?;
+    }
+    Ok(body)
 }
 
 fn registry(registries: &Compound, name: &str, known: bool) -> Result<Vec<u8>> {

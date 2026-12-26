@@ -15,6 +15,12 @@ missing. 1.16 and 1.16.1 also need `furnace_materials`, which the code adds.
 Clients of 1.13 to 1.15.2 get the same tags, because their shears need the wool
 tag.
 
+`block_sound_sets.txt` is kept by hand too. Since 26.4 a client asks the server
+which block sounds there are, and hears no block being placed, dug or walked on
+without the list. It holds the names in `data/minecraft/block_sound_set` of the
+official 26.4 and 26.4.1 servers. A name that a release lacks keeps its clients
+out, so compare the folders when you add a release.
+
 PicoLimbo describes a world from 0 to 255 in every release. The generator
 corrects that to -64 to 319 from 1.18, or arenas appear 64 blocks too high.
 
