@@ -24,6 +24,7 @@ with 1.8-style combat, many arenas, and Hypixel-style commands.
 | [Maps](docs/maps.md) | Build your own maps |
 | [Architecture](docs/architecture.md) | Change the code |
 | [Bots](docs/bots.md) | See how the bots work and what each level can do |
+| [Training](docs/training.md) | Train the bots |
 | [Roadmap](docs/roadmap.md) | See what is planned: ranks and trained bots |
 
 ## Host a server

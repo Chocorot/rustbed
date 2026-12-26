@@ -13,6 +13,21 @@ use std::process::ExitCode;
 use server::args::{self, Invocation};
 
 fn main() -> ExitCode {
+    #[cfg(feature = "train")]
+    if let Some(("train-worker", rest)) = std::env::args()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .split_first()
+        .map(|(first, rest)| (first.as_str(), rest))
+    {
+        return match bot::worker::run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match args::parse(std::env::args_os().skip(1)) {
         Ok(Invocation::Run(folder)) => server::run(folder),
         Ok(Invocation::Help) => {
