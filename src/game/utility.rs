@@ -1,5 +1,5 @@
-//! Items with a use of their own: food and drink, water, sponges and the
-//! player tracker. `tower` and `mobs` hold the other two kinds.
+//! Items with a use of their own: food and drink, and the player tracker.
+//! `water`, `tower` and `mobs` hold the others.
 
 use valence::event_loop::PacketEvent;
 use valence::interact_block::InteractBlockEvent;
@@ -18,9 +18,8 @@ use super::effects::ApplyEffect;
 use super::matches::{Match, MatchScoped};
 use super::player::{PlayerQuery, PlayerQueryItem};
 use super::shop::{self, Menu, Page};
-use super::signals::BlockPlaced;
 use super::traps::TrapImmunity;
-use super::{blocks, items, physics, GameSet};
+use super::{items, physics, GameSet};
 use crate::arena;
 use crate::config::{Gameplay, Items, Say, Texts};
 
@@ -31,14 +30,6 @@ const CONSUME_TICKS: i64 = 32;
 struct Consuming {
     slot: u16,
     stack: ItemStack,
-    until: i64,
-}
-
-/// A block that goes away by itself.
-#[derive(Component)]
-struct Fading {
-    pos: BlockPos,
-    state: BlockState,
     until: i64,
 }
 
@@ -237,78 +228,6 @@ pub fn correct(entry: &mut PlayerQueryItem, layer: &ChunkLayer, pos: BlockPos) {
     entry.inventory.changed = u64::MAX;
 }
 
-fn pour(
-    mut commands: Commands,
-    server: Res<Server>,
-    gameplay: Res<Gameplay>,
-    mut matches: Query<(&Match, &mut ChunkLayer), Without<Despawned>>,
-    mut events: EventReader<InteractBlockEvent>,
-    mut clients: Query<PlayerQuery, Without<Despawned>>,
-) {
-    for event in events.read() {
-        let Ok(mut entry) = clients.get_mut(event.client) else {
-            continue;
-        };
-        let id = entry.layer.0;
-        let Ok((game, mut layer)) = matches.get_mut(id) else {
-            continue;
-        };
-        let Some((slot, pos)) = aimed(&gameplay, &layer, &entry, event) else {
-            continue;
-        };
-        if entry.inventory.slot(slot).item != ItemKind::WaterBucket {
-            continue;
-        }
-        let free = layer.block(pos).is_some_and(|block| block.state.is_air());
-        if game.playing() && free && !blocks::is_protected(game, pos) {
-            let state = BlockState::WATER;
-            layer.set_block(pos, state);
-            let until = server.current_tick() + gameplay.items.water_ticks;
-            commands.spawn((Fading { pos, state, until }, MatchScoped(id)));
-            take_one(&mut entry, slot);
-        } else {
-            correct(&mut entry, &layer, pos);
-        }
-    }
-}
-
-fn soak(
-    mut commands: Commands,
-    server: Res<Server>,
-    gameplay: Res<Gameplay>,
-    mut placed: EventReader<BlockPlaced>,
-    mut layers: Query<&mut ChunkLayer, Without<Despawned>>,
-    fading: Query<(Entity, &Fading, &MatchScoped), Without<Despawned>>,
-) {
-    let tick = server.current_tick();
-    let sponges: Vec<_> = placed
-        .read()
-        .filter(|event| event.block == BlockState::SPONGE)
-        .collect();
-    for (entity, block, scope) in &fading {
-        let soaked = sponges.iter().any(|sponge| {
-            let near = |a: i32, b: i32| (a - b).abs() <= gameplay.items.sponge_reach;
-            sponge.id == scope.0
-                && near(sponge.pos.x, block.pos.x)
-                && near(sponge.pos.y, block.pos.y)
-                && near(sponge.pos.z, block.pos.z)
-        });
-        if !soaked && tick < block.until {
-            continue;
-        }
-        if let Ok(mut layer) = layers.get_mut(scope.0) {
-            // Someone may have built into the water since.
-            if layer
-                .block(block.pos)
-                .is_some_and(|there| there.state == block.state)
-            {
-                layer.set_block(block.pos, BlockState::AIR);
-            }
-        }
-        commands.entity(entity).insert(Despawned);
-    }
-}
-
 /// Water breaks a fall.
 fn splash(
     layers: Query<&ChunkLayer, Without<Despawned>>,
@@ -438,8 +357,8 @@ fn follow(
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Update, (inputs, use_tracker).in_set(GameSet::Input))
-        .add_systems(Update, (consume, pour, splash).in_set(GameSet::Act))
-        .add_systems(Update, (soak, follow).in_set(GameSet::Simulate));
+        .add_systems(Update, (consume, splash).in_set(GameSet::Act))
+        .add_systems(Update, follow.in_set(GameSet::Simulate));
 }
 
 #[cfg(test)]

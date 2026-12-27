@@ -50,27 +50,6 @@ fn drinks_and_apples_take_their_time() {
 }
 
 #[test]
-fn water_is_placed_for_a_while() {
-    let mut app = setup(true);
-    let [(first, mut client, base), _] = solo(&mut app);
-    // A block of its own, in the open.
-    let floor = BlockPos::new(base.forge.x, base.forge.y + 8, base.forge.z);
-    set_block(&mut app, Mode::Solo, floor, BlockState::STONE);
-    let pos = floor.get_in_direction(Direction::Up);
-    move_player(
-        &mut app,
-        first,
-        arena::feet(pos) + DVec3::new(0.0, 0.0, 2.0),
-    );
-    give(&mut app, first, 36, ItemKind::WaterBucket, 1);
-    place(&mut client, Hand::Main, floor, Direction::Up);
-    tick(&mut app, 2);
-    assert_eq!(block(&app, pos).to_kind(), BlockKind::Water);
-    tick(&mut app, 110);
-    assert_eq!(block(&app, pos), BlockState::AIR);
-}
-
-#[test]
 fn a_tracker_offers_enemy_teams() {
     let mut app = setup(true);
     let [(first, mut client, _), (second, _, _)] = solo(&mut app);

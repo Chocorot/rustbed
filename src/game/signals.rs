@@ -252,6 +252,14 @@ pub struct BlockBroken {
     pub block: BlockState,
 }
 
+/// A bucket was emptied. The client of that player has played the sound.
+#[derive(Event, Clone, Debug)]
+pub struct WaterPoured {
+    pub id: MatchId,
+    pub player: Entity,
+    pub pos: BlockPos,
+}
+
 #[derive(Event, Clone, Debug)]
 pub struct TimelineReached {
     pub id: MatchId,
@@ -324,6 +332,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_event::<ItemPickedUp>()
         .add_event::<BlockPlaced>()
         .add_event::<BlockBroken>()
+        .add_event::<WaterPoured>()
         .add_event::<TimelineReached>()
         .add_event::<TrapTriggered>()
         .add_event::<ChestOpened>()

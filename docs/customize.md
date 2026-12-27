@@ -262,7 +262,7 @@ click = ""                    # silent
 `entity.player.burp`, `entity.silverfish.death`, `entity.silverfish.hurt`,
 `entity.tnt.primed`, `entity.villager.no`, `entity.villager.yes`,
 `entity.villager.ambient`, `entity.firework_rocket.launch`,
-`entity.firework_rocket.blast`, `entity.wither.spawn`
+`entity.firework_rocket.blast`, `entity.wither.spawn`, `item.bucket.empty`
 
 ## rewards.toml
 

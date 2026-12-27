@@ -52,6 +52,7 @@ cues! {
     EnderPearl "ender_pearl"
     Egg "egg"
     Thrown "thrown"
+    Water "water"
 }
 
 /// A sound and its pitch, or silence.

@@ -54,3 +54,5 @@ ender_pearl = "entity.ender_pearl.throw 0.4"
 egg = "entity.egg.throw 0.4"
 # Snowballs and other things that are thrown.
 thrown = "entity.snowball.throw 0.4"
+# A bucket that someone else empties.
+water = "item.bucket.empty"

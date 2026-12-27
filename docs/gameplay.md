@@ -162,9 +162,11 @@ Right-click the chests at a base.
 
 - **Golden apple, potions, milk:** hold right-click for 1.6 seconds. The apple
   gives Regeneration II for 5 s and Absorption for 2 minutes.
-- **Water bucket:** right-click a block. The water does not flow, and goes after
-  5 seconds. It breaks a fall.
-- **Sponge:** removes placed water within 3 blocks.
+- **Water bucket:** right-click a block. The water flows as in Minecraft: up to 7
+  blocks, over edges and towards the nearest one. It breaks a fall and shields blocks
+  from explosions. It stays until a sponge or a block on its source ends it, and
+  keeps out of protected places.
+- **Sponge:** removes poured water within 3 blocks.
 - **Pop-up tower:** right-click the ground. A small wool tower with a door facing
   you and a ladder is built, one at a time for each player. Protected and taken
   places are left out.

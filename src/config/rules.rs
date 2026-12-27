@@ -167,6 +167,7 @@ pub struct Items {
     /// What a punch puts into a chest.
     pub stored_by_punch: Vec<String>,
     pub milk_ticks: i64,
+    /// 0 for no limit.
     pub water_ticks: i64,
     pub sponge_reach: i32,
     pub apple_regeneration_level: u8,
@@ -182,7 +183,7 @@ impl Default for Items {
                 .map(str::to_owned)
                 .to_vec(),
             milk_ticks: 600,
-            water_ticks: 100,
+            water_ticks: 0,
             sponge_reach: 3,
             apple_regeneration_level: 2,
             apple_regeneration_ticks: 100,
@@ -196,7 +197,7 @@ impl Items {
     pub fn ranges(&self) -> Vec<Range> {
         vec![
             ("milk_ticks", self.milk_ticks as f64, 0.0, DAY),
-            ("water_ticks", self.water_ticks as f64, 1.0, DAY),
+            ("water_ticks", self.water_ticks as f64, 0.0, DAY),
             ("sponge_reach", self.sponge_reach.into(), 0.0, 16.0),
             (
                 "apple_regeneration_level",

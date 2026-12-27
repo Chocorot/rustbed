@@ -53,6 +53,7 @@ pub(in crate::net) fn old_name(modern: &str) -> Option<&'static str> {
         "entity.generic.explode" => "random.explode",
         "entity.iron_golem.death" => "mob.irongolem.death",
         "entity.iron_golem.hurt" => "mob.irongolem.hit",
+        "item.bucket.empty" => "game.neutral.swim.splash",
         "entity.item.pickup" => "random.pop",
         "entity.item.break" => "random.break",
         "entity.lightning_bolt.thunder" => "ambient.weather.thunder",

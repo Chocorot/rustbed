@@ -38,7 +38,8 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `traps` | Queued traps going off |
 | `chests` | Team and ender chests, and the guard over clicks in them |
 | `operator` | What ops do to players: lightning and sudden death |
-| `utility`, `tower`, `mobs` | Food and drink, water, sponge, tracker; pop-up tower; bed bug and dream defender |
+| `water` | Water from buckets: `Waters` of a match, flowing and draining; sponges |
+| `utility`, `tower`, `mobs` | Food and drink, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
