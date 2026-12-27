@@ -14,7 +14,8 @@ See [maps](maps.md) for the maps and how to make your own.
 YouTuber or a mix), how many bots, and a map; your last choice is kept. The match is
 yours and your party's: nobody from the queue gets into it, it starts after 5
 seconds, and it changes no statistics. Bots carry **[BOT]** in the list of players.
-They leave when the last person does. See [bots](bots.md) for what each level can do.
+A bot leaves as soon as it is out for good, and all do when the last person does,
+without a line in chat. See [bots](bots.md) for what each level can do.
 
 Once the match has enough players, a 10-second countdown begins. Leaving before
 the start cancels it if too few remain. At the start the platform disappears and

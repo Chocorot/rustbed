@@ -17,6 +17,7 @@ use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::signals::*;
 use super::stats::Profile;
+use crate::bot::Bot;
 use crate::config::{Chat, Gameplay, Rewards, Say, Texts, TimelineStep, Values};
 
 /// What a player has said lately.
@@ -351,11 +352,14 @@ fn talk(
     }
 }
 
-/// Lines about who comes and goes.
+type Newcomer = (Added<Player>, Without<Bot>);
+type Quitter = (Added<Despawned>, Without<Bot>);
+
+/// Lines about who comes and goes. Bots do so without a word.
 fn comings(
     texts: Res<Texts>,
-    joined: Query<(Entity, &Username), Added<Player>>,
-    quit: Query<(Entity, &Username, &Player), Added<Despawned>>,
+    joined: Query<(Entity, &Username), Newcomer>,
+    quit: Query<(Entity, &Username, &Player), Quitter>,
     players: Query<(Entity, &Player), Without<Despawned>>,
     mut audience: Audience,
 ) {
@@ -426,6 +430,7 @@ fn queue(
     mut events: Queueing,
     everyone: Query<&Username>,
     gone: Query<(), With<Despawned>>,
+    bots: Query<(), With<Bot>>,
     mut audience: Audience,
     names: Names,
 ) {
@@ -443,7 +448,7 @@ fn queue(
         ];
         audience.all(event.id, &texts.say(Say::MsgJoinedMatch, values));
     }
-    for event in events.left.read() {
+    for event in events.left.read().filter(|e| !bots.contains(e.player)) {
         let playing = audience.matches.get(event.id).is_ok_and(Match::playing);
         let (say, who) = if playing && gone.contains(event.player) {
             (Say::MsgDisconnected, names.colored(event.player))
