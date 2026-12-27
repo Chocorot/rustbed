@@ -112,6 +112,7 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::config::Store>()
             .init_resource::<crate::config::Texts>()
             .init_resource::<crate::config::Sounds>()
+            .init_resource::<crate::config::Visuals>()
             .init_resource::<crate::config::Rewards>()
             .insert_resource(Development(self.development))
             // The plain one, until `maps::HostedMaps` brings the real one.

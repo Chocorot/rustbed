@@ -1,0 +1,18 @@
+# What players see when something big happens. The `reload` command reads this
+# again. A line left out takes its default.
+#
+# Each line is a list: "lightning", which hurts nobody, or a particle with how many
+# there are and how far they spread, in blocks. [] shows nothing. The particles:
+# angry_villager, cloud, crit, effect, enchant, enchanted_hit, explosion,
+# explosion_emitter, firework, flame, happy_villager, heart, large_smoke, lava,
+# note, poof, portal, smoke, splash, witch.
+
+# Where someone died: with a respawn, and for good.
+kill = []
+final_kill = ["lightning", "large_smoke 20 0.5"]
+# Over a bed that is destroyed.
+bed = ["explosion 8 0.6"]
+# Over each winner, once a second.
+win = ["firework 40 0.3"]
+# Only for whoever reaches a new level.
+level_up = ["happy_villager 30 0.8"]

@@ -1,7 +1,8 @@
 //! Sounds and particles that a client does not make by itself. Clients play
 //! their own footsteps, the blocks they place and break, and their own pain.
 //!
-//! Which sounds they are is in `sounds.toml`, see `config::Sounds`.
+//! Which they are is in `sounds.toml` and `effects.toml`, see `config::Sounds` and
+//! `config::Visuals`.
 
 use std::borrow::Cow;
 
@@ -15,12 +16,13 @@ use valence::protocol::{VarInt, WritePacket};
 
 use super::combat::Cause;
 use super::matches::{Match, Phase};
+use super::operator::strike;
 use super::player::{Life, Player};
 use super::shop::BuyRequest;
 use super::signals::*;
 use super::stats::LevelUp;
 use crate::arena;
-use crate::config::{Cue, Sounds, TimelineStep, Tone};
+use crate::config::{Cue, Moment, Sounds, TimelineStep, Tone, Visual, Visuals};
 
 const BLOCK_BROKEN: i32 = 2001;
 /// Half-hearts at which the heart is heard.
@@ -47,6 +49,9 @@ fn burst(client: &mut Client, particle: Particle, at: DVec3, spread: f32, count:
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Listeners<'w, 's> {
+    commands: Commands<'w, 's>,
+    server: Res<'w, Server>,
+    visuals: Res<'w, Visuals>,
     sounds: Res<'w, Sounds>,
     matches: Query<'w, 's, &'static Match>,
     clients: Query<
@@ -82,10 +87,42 @@ impl Listeners<'_, '_> {
         self.each(id, |_, client, position, _| tell(client, position, tone));
     }
 
-    fn particles(&mut self, id: Entity, particle: Particle, at: DVec3, spread: f32, count: i32) {
-        self.each(id, |_, client, _, _| {
-            burst(client, particle.clone(), at, spread, count);
-        });
+    /// Shows the effects of a moment to everyone in a match.
+    fn show(&mut self, id: Entity, moment: Moment, at: DVec3) {
+        for visual in self.visuals.get(moment).to_vec() {
+            match visual {
+                Visual::Lightning => {
+                    strike(&mut self.commands, id, at, self.server.current_tick());
+                }
+                Visual::Particles {
+                    particle,
+                    count,
+                    spread,
+                } => self.each(id, |_, client, _, _| {
+                    burst(client, particle.clone(), at, spread, count);
+                }),
+            }
+        }
+    }
+
+    /// Shows them to one player. Lightning is for all who are there.
+    fn show_one(&mut self, player: Entity, layer: Entity, moment: Moment) {
+        for visual in self.visuals.get(moment).to_vec() {
+            let Ok((mut client, at, _)) = self.clients.get_mut(player) else {
+                return;
+            };
+            match visual {
+                Visual::Lightning => {
+                    let tick = self.server.current_tick();
+                    strike(&mut self.commands, layer, at.0, tick);
+                }
+                Visual::Particles {
+                    particle,
+                    count,
+                    spread,
+                } => burst(&mut client, particle, at.0 + DVec3::Y, spread, count),
+            }
+        }
     }
 
     fn position(&self, player: Entity) -> Option<DVec3> {
@@ -105,7 +142,12 @@ struct Happenings<'w, 's> {
     levels: EventReader<'w, 's, LevelUp>,
 }
 
-fn match_events(mut events: Happenings, players: Query<&Player>, mut listeners: Listeners) {
+fn match_events(
+    mut events: Happenings,
+    players: Query<&Player>,
+    layers: Query<&EntityLayerId>,
+    mut listeners: Listeners,
+) {
     for event in events.countdown.read() {
         listeners.all(event.id, Cue::Countdown);
     }
@@ -125,9 +167,13 @@ fn match_events(mut events: Happenings, players: Query<&Player>, mut listeners: 
             if let Some(killer) = killer {
                 listeners.one(killer, Cue::FinalKill);
             }
-            let at = event.position + DVec3::Y;
-            listeners.particles(event.id, Particle::LargeSmoke, at, 0.5, 20);
         }
+        let moment = if event.final_kill {
+            Moment::FinalKill
+        } else {
+            Moment::Kill
+        };
+        listeners.show(event.id, moment, event.position + DVec3::Y);
     }
     for event in events.ended.read() {
         for &(player, team) in &event.players {
@@ -156,10 +202,8 @@ fn match_events(mut events: Happenings, players: Query<&Player>, mut listeners: 
     }
     for event in events.levels.read() {
         listeners.one(event.0, Cue::LevelUp);
-        if let Some(at) = listeners.position(event.0) {
-            if let Ok((mut client, ..)) = listeners.clients.get_mut(event.0) {
-                burst(&mut client, Particle::HappyVillager, at + DVec3::Y, 0.8, 30);
-            }
+        if let Ok(layer) = layers.get(event.0) {
+            listeners.show_one(event.0, layer.0, Moment::LevelUp);
         }
     }
 }
@@ -212,10 +256,10 @@ fn doings(
                 .get(player)
                 .is_ok_and(|p| p.team == Some(event.team));
             tell(client, position, if own { own_bed } else { bed_gone });
-            if let Some(at) = bed {
-                burst(client, Particle::Explosion, at + DVec3::Y * 0.5, 0.6, 8);
-            }
         });
+        if let Some(at) = bed {
+            listeners.show(event.id, Moment::Bed, at + DVec3::Y * 0.5);
+        }
     }
     for event in hurt.read() {
         let other = event.attacker.filter(|a| *a != event.victim);
@@ -427,7 +471,7 @@ fn fireworks(
             };
             let sway = ((tick / 20) % 3 - 1) as f64 * 2.0;
             let high = at + DVec3::new(sway, 4.0, -sway);
-            listeners.particles(id, Particle::Firework, high, 0.3, 40);
+            listeners.show(id, Moment::Win, high);
             listeners.all(id, Cue::Firework);
         }
     }

@@ -75,6 +75,17 @@ pub fn plays_everywhere(sound: &str) -> bool {
     legacy::sounds::old_name(sound).is_some()
 }
 
+/// Whether every release has a particle, by its name in 1.20.1.
+#[cfg(test)]
+pub fn shows_everywhere(particle: &str) -> bool {
+    let known = versions::tables::PARTICLES.iter();
+    let index = known.clone().position(|name| *name == particle);
+    index.is_some_and(|index| {
+        let tables = versions::Table::all().iter();
+        tables.clone().all(|table| table.particle(index).is_some())
+    })
+}
+
 /// The supported releases, as shown to players, with neighbors joined into ranges.
 pub fn releases() -> String {
     let mut known = vec![

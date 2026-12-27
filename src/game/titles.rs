@@ -8,7 +8,6 @@ use valence::protocol::packets::play::{SubtitleS2c, TitleFadeS2c, TitleS2c};
 use valence::protocol::WritePacket;
 
 use super::combat::Cause;
-use super::format;
 use super::matches::Match;
 use super::player::{Life, Player};
 use super::signals::*;
@@ -90,7 +89,6 @@ impl Everyone<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 struct Phases<'w, 's> {
     countdown: EventReader<'w, 's, CountdownTick>,
-    started: EventReader<'w, 's, MatchStarted>,
     ended: EventReader<'w, 's, MatchEnded>,
     reached: EventReader<'w, 's, TimelineReached>,
 }
@@ -110,20 +108,6 @@ fn match_titles(
         let words = texts.pair(say, &[("seconds", &event.seconds)]);
         for (player, _) in everyone.of(event.id) {
             titles.send(ShowTitle::new(player, words.clone()).lasting(15));
-        }
-    }
-    for event in events.started.read() {
-        for (player, team) in everyone.of(event.id) {
-            let Ok(game) = everyone.matches.get(event.id) else {
-                continue;
-            };
-            let own = team.map(|team| format::team(game.base(team).color));
-            let shown = own.clone().unwrap_or_default();
-            let mut words = texts.pair(Say::TitleStart, &[("team", &shown)]);
-            if own.is_none() {
-                words.1.clear();
-            }
-            titles.send(ShowTitle::new(player, words));
         }
     }
     for event in events.ended.read() {
@@ -153,7 +137,6 @@ struct Fights<'w, 's> {
     died: EventReader<'w, 's, PlayerDied>,
     respawned: EventReader<'w, 's, PlayerRespawned>,
     beds: EventReader<'w, 's, BedBroken>,
-    out: EventReader<'w, 's, TeamEliminated>,
     traps: EventReader<'w, 's, TrapTriggered>,
 }
 
@@ -174,9 +157,6 @@ fn fight_titles(
             {
                 titles.send(plain(event.victim, Say::TitleDiedForGood).lasting(60));
             }
-            if let Some(killer) = event.killer.filter(|k| *k != event.victim) {
-                titles.send(plain(killer, Say::TitleFinalKill));
-            }
         }
     }
     for event in events.respawned.read() {
@@ -186,13 +166,6 @@ fn fight_titles(
         for (player, team) in everyone.of(event.id) {
             if team == Some(event.team) {
                 titles.send(plain(player, Say::TitleBedDestroyed).lasting(60));
-            }
-        }
-    }
-    for event in events.out.read() {
-        for (player, team) in everyone.of(event.id) {
-            if team == Some(event.team) {
-                titles.send(plain(player, Say::TitleTeamEliminated));
             }
         }
     }

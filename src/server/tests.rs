@@ -12,7 +12,9 @@ use super::args::{self, Invocation};
 use super::console::{Console, Input};
 use super::gate::{self, Closing};
 use super::{config_file, DataDir, Gate, Saver};
-use crate::config::{Cue, Currency, Rewards, Shop, Sounds, Store, SHOP_FILE};
+use crate::config::{
+    Cue, Currency, Moment, Rewards, Shop, Sounds, Store, Visuals, SHOP_FILE, TEXTS_FILE,
+};
 use crate::game::signals::{MatchStarted, Stopping};
 use crate::game::support::*;
 
@@ -63,7 +65,7 @@ fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     let scratch = Scratch::new("first");
     let dir = scratch.dir();
     let made = dir.prepare().unwrap();
-    assert_eq!(made.len(), 11, "{made:?}");
+    assert_eq!(made.len(), 12, "{made:?}");
     for folder in [dir.maps(), dir.players(), dir.matches(), dir.logs()] {
         assert!(folder.is_dir());
     }
@@ -100,6 +102,31 @@ fn a_folder_that_cannot_be_written_is_explained() {
         let refusal = DataDir::new(locked).prepare().unwrap_err();
         assert!(refusal.contains("--dir"), "{refusal}");
     }
+}
+
+#[test]
+fn an_old_default_file_is_renewed_and_an_edited_one_is_kept() {
+    let scratch = Scratch::new("renew");
+    let dir = scratch.dir();
+    dir.prepare().unwrap();
+    // As the first version with this file wrote it.
+    let old = include_str!("tests/old_texts.toml");
+    fs::write(dir.file("texts.toml"), old).unwrap();
+    let made = dir.prepare().unwrap();
+    assert!(
+        matches!(&made[..], [name] if name.starts_with("texts.toml (")),
+        "{made:?}"
+    );
+    let now = fs::read_to_string(dir.file("texts.toml")).unwrap();
+    assert_eq!(now, TEXTS_FILE);
+    assert_eq!(dir.prepare().unwrap(), Vec::<String>::new());
+
+    let edited = old.replace("VICTORY", "WELL DONE");
+    fs::write(dir.file("texts.toml"), &edited).unwrap();
+    assert_eq!(dir.prepare().unwrap(), Vec::<String>::new());
+    assert_eq!(fs::read_to_string(dir.file("texts.toml")).unwrap(), edited);
+    // It still has titles that are gone.
+    config_file::read(&dir).unwrap();
 }
 
 /// The errors of one file, the other one being fine.
@@ -172,6 +199,7 @@ fn mistakes_name_the_file_and_the_line() {
             "line 2: items.stored_by_punch.1",
         ),
         ("sounds.toml", "\nwin = \"loud\"", "line 2: win"),
+        ("effects.toml", "\nbed = [\"loud\"]", "line 2: bed"),
         (
             "rewards.toml",
             "[xp]\nkill = 5\nbead = 3",
@@ -344,10 +372,13 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     let texts = "name = \"Mine\"\n[messages]\njoined_lobby = \"Hi {player}\"\nleft_server = \"\"";
     fs::write(scratch.path().join("texts.toml"), texts).unwrap();
     fs::write(scratch.path().join("sounds.toml"), "win = \"\"").unwrap();
+    fs::write(scratch.path().join("effects.toml"), "final_kill = []").unwrap();
     fs::write(scratch.path().join("rewards.toml"), "level_costs = [7]").unwrap();
     run(&mut app, &typed, "reload");
     assert_eq!(gate.name(), "Mine");
     assert_eq!(app.world().resource::<Sounds>().get(Cue::Win), None);
+    let visuals = app.world().resource::<Visuals>();
+    assert!(visuals.get(Moment::FinalKill).is_empty());
     assert_eq!(app.world().resource::<Rewards>().level(8), (2, 1));
     let (_, mut one) = connect(&mut app, "One");
     let (two, _) = connect(&mut app, "Two");

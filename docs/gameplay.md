@@ -205,9 +205,11 @@ Right-click the chests at a base.
 - **Above heads.** Team colors, and health under the name during a match.
   Invisible players' names are hidden from enemies. Players push each other as
   their own release does it; lobby guides and keepers never push.
-- **Titles** for the countdown, the start, your death and the seconds to
-  respawn, a lost bed, an eliminated team, final kills, traps, beds gone, sudden
-  death and the result.
+- **Titles** for the countdown, your death and the seconds to respawn, a lost bed,
+  traps, beds gone, sudden death and the result.
+- **Effects.** Lightning and smoke where someone dies for good, a burst over a
+  destroyed bed, fireworks over the winners. A host can change them in
+  [`effects.toml`](customize.md#effectstoml).
 - **Above the hotbar.** What you pick up, added up while you gather it; the
   health of whoever your arrow hit; and, with a compass in hand, how far the
   nearest enemy is.

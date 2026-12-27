@@ -34,8 +34,8 @@ fn a_match_is_told_in_titles() {
     }
     tick(&mut app, START_DELAY + 42);
     let found = titles(&mut a);
-    assert_has(&found, "BED WARS");
     assert_has(&found, "§l5");
+    assert_eq!(found.len(), 5, "nothing but the countdown: {found:#?}");
     hush([&mut b, &mut c]);
 
     // The bed goes: only its team is shouted at.
@@ -53,7 +53,49 @@ fn a_match_is_told_in_titles() {
 
     drop_into_void(&mut app, first);
     tick(&mut app, 3);
-    assert_has(&titles(&mut a), "YOU DIED!");
+    let found = titles(&mut a);
+    assert_has(&found, "YOU DIED!");
+    assert_eq!(found.len(), 1, "{found:#?}");
+}
+
+#[test]
+fn a_final_kill_is_seen_as_lightning_and_not_as_words() {
+    use crate::game::combat::{Cause, Hurt};
+    use valence::entity::lightning::LightningEntity;
+
+    let mut app = setup(true);
+    let players = ["First", "Second", "Third"].map(|name| connect(&mut app, name));
+    let [(first, mut a), (second, mut b), (_, mut c)] = players;
+    for client in [&mut a, &mut b, &mut c] {
+        queue(client, Mode::Solo);
+    }
+    tick(&mut app, START_DELAY + 42);
+    let bolts = |app: &mut App| {
+        let mut bolts = app.world_mut().query::<&LightningEntity>();
+        bolts.iter(app.world()).count()
+    };
+    let kill = |app: &mut App| {
+        app.world_mut().send_event(Hurt {
+            attacker: Some(first),
+            ..Hurt::lethal(second, Cause::Melee)
+        });
+        tick(app, 3);
+    };
+    hush([&mut a]);
+    kill(&mut app);
+    assert_eq!(bolts(&mut app), 0, "the bed still stands");
+    tick(&mut app, RESPAWN_DELAY + 80);
+    let team = player(&app, second).team.unwrap();
+    let id = match_of(&app, Mode::Solo);
+    app.world_mut().get_mut::<Match>(id).unwrap().teams[team].bed = false;
+    let health = player(&app, first).health;
+    kill(&mut app);
+    assert_eq!(player(&app, second).life, Life::Eliminated);
+    assert_eq!(bolts(&mut app), 1);
+    assert_eq!(titles(&mut a), [""; 0]);
+    tick(&mut app, 30);
+    assert_eq!(bolts(&mut app), 0);
+    assert_eq!(player(&app, first).health, health);
 }
 
 #[test]

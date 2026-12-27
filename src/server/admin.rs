@@ -16,7 +16,7 @@ use super::gate::{Ban, Closing, Gate};
 use super::save::{self, Saver};
 use super::stop::{self, Shutdown, StopRequest};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Rewards, Say, Settings, Sounds, Store, Texts};
+use crate::config::{Gameplay, Rewards, Say, Settings, Sounds, Store, Texts, Visuals};
 use crate::game::commands::{
     Args, CommandAppExt, CommandInvoked, CommandSpec, ConsoleCommand, Permission, Reply, Sender,
 };
@@ -349,6 +349,7 @@ struct Configuration<'w> {
     store: ResMut<'w, Store>,
     texts: ResMut<'w, Texts>,
     sounds: ResMut<'w, Sounds>,
+    visuals: ResMut<'w, Visuals>,
     rewards: ResMut<'w, Rewards>,
 }
 
@@ -388,6 +389,7 @@ impl Configuration<'_> {
         self.gate.rename(config.texts.say(Say::Name, &[]));
         *self.texts = config.texts;
         *self.sounds = config.sounds;
+        *self.visuals = config.visuals;
         *self.rewards = config.rewards;
         Ok(notes)
     }

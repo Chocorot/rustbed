@@ -6,6 +6,7 @@
 | What is sold, prices, upgrades, traps | [`shop.toml`](#shoptoml) |
 | The server's name, sidebar, titles, chat | [`texts.toml`](#textstoml) |
 | Sounds | [`sounds.toml`](#soundstoml) |
+| Lightning, fireworks, particles | [`effects.toml`](#effectstoml) |
 | Experience, levels, titles, challenges | [`rewards.toml`](#rewardstoml) |
 | Game modes | [`modes.toml`](#modestoml) |
 | Damage, speeds, timings, dragons, chat limits | [`gameplay.toml`](hosting.md#gameplaytoml) |
@@ -263,6 +264,22 @@ click = ""                    # silent
 `entity.tnt.primed`, `entity.villager.no`, `entity.villager.yes`,
 `entity.villager.ambient`, `entity.firework_rocket.launch`,
 `entity.firework_rocket.blast`, `entity.wither.spawn`, `item.bucket.empty`, `entity.chicken.egg`
+
+## effects.toml
+
+What players see when something big happens:
+
+```toml
+kill = ["crit 15"]                          # a particle, how many
+final_kill = ["lightning", "flame 40 1.5"]  # and how far they spread, in blocks
+win = []                                    # nothing
+```
+
+- The moments: `kill`, `final_kill`, `bed`, `win`, `level_up`.
+- `lightning` is only to be seen: it hurts nobody and burns nothing. It thunders by
+  itself.
+- The comments in the file list the particles, which every release can show. At most
+  8 effects for a moment, 200 particles each.
 
 ## rewards.toml
 

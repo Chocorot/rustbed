@@ -60,6 +60,7 @@ from a source you trust.
 | `modes.toml` | Game modes: teams, players, prices. Needs a restart. See [Making it yours](customize.md#modestoml) |
 | `texts.toml` | What players read: the name on F3, sidebar, titles, chat. See [Making it yours](customize.md#textstoml) |
 | `sounds.toml` | What players hear. See [Making it yours](customize.md#soundstoml) |
+| `effects.toml` | What players see of a final kill, a destroyed bed, a win. See [Making it yours](customize.md#effectstoml) |
 | `rewards.toml` | Experience, levels, titles, daily challenges. See [Making it yours](customize.md#rewardstoml) |
 | `maps/` | The included maps and your own. See [Maps](maps.md) |
 | `data/players/` | Player profiles |
@@ -72,7 +73,9 @@ from a source you trust.
 One server per folder: a second one refuses to start (the file `.lock` marks the
 folder in use).
 
-- Missing files and folders are made again at the next start.
+- Missing files and folders are made again at the next start. A `texts.toml` or
+  `sounds.toml` that is still exactly as an older version wrote it takes the new
+  defaults; the console says so. One that you changed is left alone.
 - Your edits are never overwritten.
 - A damaged data file is renamed to `....damaged-<number>` and a new one is
   started. The log says so.

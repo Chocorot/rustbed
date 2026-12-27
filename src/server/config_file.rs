@@ -9,12 +9,12 @@ use toml_edit::{ImDocument, Item};
 use valence::prelude::ItemKind;
 
 use super::folder::{
-    DataDir, GAMEPLAY_NAME, MODES_NAME, REWARDS_NAME, SETTINGS_NAME, SHOP_NAME, SOUNDS_NAME,
-    TEXTS_NAME,
+    DataDir, EFFECTS_NAME, GAMEPLAY_NAME, MODES_NAME, REWARDS_NAME, SETTINGS_NAME, SHOP_NAME,
+    SOUNDS_NAME, TEXTS_NAME,
 };
 use crate::config::{
     build_modes, Gameplay, Mistakes, ModeSpec, ModesFile, Rewards, RewardsFile, Settings, Shop,
-    ShopFile, Sounds, Texts,
+    ShopFile, Sounds, Texts, Visuals,
 };
 
 const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
@@ -27,6 +27,7 @@ pub struct Config {
     pub shop: Shop,
     pub texts: Texts,
     pub sounds: Sounds,
+    pub visuals: Visuals,
     pub rewards: Rewards,
     /// Mistakes that the server can live with.
     pub warnings: Vec<String>,
@@ -100,6 +101,12 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
         file.errors(errors);
         sounds
     });
+    let visuals = reading.file(dir, EFFECTS_NAME, |file, raw: toml::Table| {
+        let mut errors = Vec::new();
+        let visuals = Visuals::build(&raw, &mut errors);
+        file.errors(errors);
+        visuals
+    });
     let rewards = reading.file(dir, REWARDS_NAME, |file, raw: RewardsFile| {
         let mut errors = Vec::new();
         let rewards = Rewards::build(raw, &mut errors);
@@ -115,6 +122,7 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
             shop: shop?,
             texts: texts?,
             sounds: sounds?,
+            visuals: visuals?,
             rewards: rewards?,
             warnings,
         })

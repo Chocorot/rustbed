@@ -91,7 +91,6 @@ texts! {
     NameBot "names.bot" One [];
     TitleCountdown "titles.countdown" Pair ["seconds"];
     TitleCountdownEnd "titles.countdown_end" Pair ["seconds"];
-    TitleStart "titles.start" Pair ["team"];
     TitleVictory "titles.victory" Pair [];
     TitleDefeat "titles.defeat" Pair [];
     TitleDraw "titles.draw" Pair [];
@@ -100,9 +99,7 @@ texts! {
     TitleDied "titles.died" Pair ["seconds"];
     TitleRespawned "titles.respawned" Pair [];
     TitleDiedForGood "titles.died_for_good" Pair [];
-    TitleFinalKill "titles.final_kill" Pair [];
     TitleBedDestroyed "titles.bed_destroyed" Pair [];
-    TitleTeamEliminated "titles.team_eliminated" Pair [];
     TitleTrap "titles.trap" Pair ["trap"];
     HotbarTarget "hotbar.target" One ["player" "health"];
     HotbarTracking "hotbar.tracking" One ["player" "distance"];
@@ -190,6 +187,13 @@ texts! {
     DeathFinalKill "deaths.final_kill" One [];
 }
 
+/// Texts that are gone. An older file may still have them.
+const RETIRED: [&str; 3] = [
+    "titles.start",
+    "titles.final_kill",
+    "titles.team_eliminated",
+];
+
 /// Values for the braces of a text.
 pub type Values<'a> = &'a [(&'a str, &'a dyn Display)];
 
@@ -274,7 +278,7 @@ impl Texts {
                 toml::Value::Table(names) if ALL.iter().any(|e| e.key.starts_with(&start)) => {
                     for name in names.keys() {
                         let key = format!("{section}.{name}");
-                        if unknown(&key) {
+                        if unknown(&key) && !RETIRED.contains(&key.as_str()) {
                             errors.push((key, "is no text. Check the spelling.".to_owned()));
                         }
                     }
@@ -366,6 +370,8 @@ mod tests {
         assert_eq!(texts.say(Say::MsgJoinedLobby, who), "§a+ &aMe {x}");
         assert_eq!(texts.say(Say::MsgLeftServer, who), "");
         assert_eq!(texts.pick(Say::DeathVoid, 3, who), "b &aMe {x}");
+        let old = "[titles]\nfinal_kill = [\" \", \"FINAL KILL!\"]";
+        assert_eq!(build(old), (Texts::default(), Vec::new()));
         for (text, key) in [
             ("nme = \"x\"", "nme"),
             ("name = \"\"", "name"),

@@ -157,6 +157,10 @@ Learned the hard way:
 - `titles::ShowTitle::new(player, texts.pair(say, values))`, sent as an event.
 - Sounds are `config::Cue`s, from `src/config/sounds.toml`. One that is made there must
   be in `net/legacy/sounds.rs`, which knows what every release can play.
+- What is seen of a kill, a bed or a win is a `config::Moment`, from
+  `src/config/effects.toml`.
+- When a default file changes after a release, add the `fingerprint` of the old one to
+  `FORMER` in `server/folder.rs`, or hosts who changed nothing keep the old defaults.
 - `ui::ShowActionBar { player, priority, text, ticks }`: a lower `Priority`
   does not replace a higher one that still shows.
 - `hologram::spawn(commands, layer, bottom, lines)` returns an entity; change
@@ -297,7 +301,7 @@ if some values would break the game, a range in `server/config_file.rs`. The sec
 of `config/rules.rs` have their ranges beside them. What stays in the code protects the
 server or the clients, such as packet limits, or belongs to the look of a menu.
 
-`Store`, `Texts`, `Sounds` and `Rewards` hold the other files. The modes are not a
+`Store`, `Texts`, `Sounds`, `Visuals` and `Rewards` hold the other files. The modes are not a
 resource: `arena::Mode` is a small value that points to one, and `Mode::all()` has
 those of `modes.toml` from the start to the end of the program. `Mode::Solo` and the
 others are the included ones, for tests. Compare with `==`, not in a `match`.

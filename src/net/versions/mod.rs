@@ -20,7 +20,7 @@ pub(super) mod login;
 pub(super) mod secure;
 pub(super) mod shared;
 mod table;
-mod tables;
+pub(super) mod tables;
 #[cfg(test)]
 mod tests;
 mod text;

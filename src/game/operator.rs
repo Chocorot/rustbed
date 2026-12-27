@@ -20,6 +20,18 @@ const BOLT_TICKS: i64 = 20;
 #[derive(Component)]
 struct Bolt(Timer);
 
+/// Shows a bolt to everyone in a world.
+pub fn strike(commands: &mut Commands, layer: Entity, position: DVec3, tick: i64) {
+    commands.spawn((
+        LightningEntityBundle {
+            position: Position(position),
+            layer: EntityLayerId(layer),
+            ..Default::default()
+        },
+        Bolt(Timer::after(tick, BOLT_TICKS)),
+    ));
+}
+
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn punish(
     mut commands: Commands,
@@ -58,14 +70,7 @@ fn punish(
         let mut hurt = Hurt::lethal(victim, Cause::Operator);
         if smite {
             hurt.amount = gameplay.combat.smite_damage;
-            commands.spawn((
-                LightningEntityBundle {
-                    position: *position,
-                    layer: EntityLayerId(seat.id),
-                    ..Default::default()
-                },
-                Bolt(Timer::after(server.current_tick(), BOLT_TICKS)),
-            ));
+            strike(&mut commands, seat.id, position.0, server.current_tick());
         }
         hurts.send(hurt);
         // The victim sees what happens, and everyone reads of a death.

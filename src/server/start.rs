@@ -121,6 +121,7 @@ fn host(dir: DataDir) -> Result<(Closing, Console), String> {
         .insert_resource(crate::config::Store(std::sync::Arc::new(config.shop)))
         .insert_resource(config.texts)
         .insert_resource(config.sounds)
+        .insert_resource(config.visuals)
         .insert_resource(config.rewards)
         .insert_resource(dir)
         .insert_resource(saver.clone())

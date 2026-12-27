@@ -8,8 +8,8 @@ use valence::prelude::{bevy_ecs, Resource};
 
 use super::save;
 use crate::config::{
-    carry_over, GAMEPLAY_FILE, MODES_FILE, REWARDS_FILE, SETTINGS_FILE, SHOP_FILE, SOUNDS_FILE,
-    TEXTS_FILE,
+    carry_over, EFFECTS_FILE, GAMEPLAY_FILE, MODES_FILE, REWARDS_FILE, SETTINGS_FILE, SHOP_FILE,
+    SOUNDS_FILE, TEXTS_FILE,
 };
 
 pub const SETTINGS_NAME: &str = "config.toml";
@@ -18,7 +18,29 @@ pub const SHOP_NAME: &str = "shop.toml";
 pub const MODES_NAME: &str = "modes.toml";
 pub const TEXTS_NAME: &str = "texts.toml";
 pub const SOUNDS_NAME: &str = "sounds.toml";
+pub const EFFECTS_NAME: &str = "effects.toml";
 pub const REWARDS_NAME: &str = "rewards.toml";
+
+/// The `fingerprint`s of default files that older versions wrote. One that is
+/// still like that takes the new defaults. Add the last one of a file here when
+/// its defaults change after a release.
+const FORMER: [(&str, u64); 3] = [
+    (TEXTS_NAME, 0xd1dd_c2d7_2f7e_9113),
+    (TEXTS_NAME, 0xbfa5_af89_3eec_c39e),
+    (SOUNDS_NAME, 0xc9a4_888f_4248_ad41),
+];
+
+/// FNV-1a, which stays the same in every version.
+pub fn fingerprint(text: &[u8]) -> u64 {
+    text.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Whether the host has left a file as an older version wrote it.
+fn untouched(name: &str, path: &Path) -> bool {
+    fs::read(path).is_ok_and(|text| FORMER.contains(&(name, fingerprint(&text))))
+}
 
 /// The data folder. Always an absolute path.
 #[derive(Resource, Clone, Debug)]
@@ -81,7 +103,7 @@ impl DataDir {
     }
 
     /// Makes what is missing and returns what it made. It never touches a file
-    /// that exists, so a host's edits are kept.
+    /// that exists, so a host's edits are kept, unless it is an old default.
     pub fn prepare(&self) -> Result<Vec<String>, String> {
         self.check_writable()
             .map_err(|error| self.refusal(&error))?;
@@ -104,12 +126,18 @@ impl DataDir {
             (MODES_NAME, MODES_FILE),
             (TEXTS_NAME, TEXTS_FILE),
             (SOUNDS_NAME, SOUNDS_FILE),
+            (EFFECTS_NAME, EFFECTS_FILE),
             (REWARDS_NAME, REWARDS_FILE),
         ] {
             let path = self.file(name);
             if !path.exists() {
                 save::write_atomic(&path, text.as_bytes()).map_err(|error| self.refusal(&error))?;
                 made.push(name.to_owned());
+            } else if untouched(name, &path) {
+                save::write_atomic(&path, text.as_bytes()).map_err(|error| self.refusal(&error))?;
+                made.push(format!(
+                    "{name} (the new defaults; the old ones were unchanged)"
+                ));
             }
         }
         Ok(made)

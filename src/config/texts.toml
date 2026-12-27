@@ -145,8 +145,6 @@ bot = "&8[BOT]"
 countdown = ["&e&l{seconds}", ""]
 # {seconds}: the last three.
 countdown_end = ["&c&l{seconds}", ""]
-# {team}
-start = ["&e&lBED WARS", "&7You are on the {team} &7team"]
 victory = ["&6&lVICTORY!", "&7Your team won"]
 defeat = ["&c&lGAME OVER!", "&7Your team was defeated"]
 draw = ["&e&lDRAW!", "&7Nobody won"]
@@ -156,10 +154,7 @@ sudden_death = ["&c&lSUDDEN DEATH!", "&7The dragons are here"]
 died = ["&c&lYOU DIED!", "&eYou will respawn in &c{seconds} &eseconds!"]
 respawned = ["&a&lRESPAWNED!", ""]
 died_for_good = ["&c&lYOU DIED!", "&7You are now spectating"]
-# For whoever did it.
-final_kill = [" ", "&b&lFINAL KILL!"]
 bed_destroyed = ["&c&lBED DESTROYED!", "&fYou will no longer respawn!"]
-team_eliminated = ["&c&lTEAM ELIMINATED!", ""]
 # {trap}
 trap = ["&c&lTRAP TRIGGERED!", "&fSet off: {trap}"]
 

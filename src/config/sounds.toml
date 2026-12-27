@@ -22,7 +22,7 @@ death = "entity.player.death"
 respawn = "block.note_block.pling 1.5"
 # For whoever did it. After a final kill both are heard.
 kill = "entity.experience_orb.pickup"
-final_kill = "entity.lightning_bolt.thunder"
+final_kill = "entity.firework_rocket.blast 0.8"
 arrow_hit = "entity.arrow.hit_player"
 # Each second with three hearts or less.
 heartbeat = "block.note_block.basedrum 0.6"
