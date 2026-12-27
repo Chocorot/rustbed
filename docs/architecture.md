@@ -172,7 +172,9 @@ Learned the hard way:
   client the entries of its world only. A client draws no player without an
   entry, so characters are listed with `listed: false`, which `net` turns into
   an add and a later removal before 1.19.3. Entries are written in `Update`, so
-  they arrive before the entity.
+  they arrive before the entity. The list of a world is worked out once and has a
+  version, so a viewer who holds that version costs nothing: comparing everyone with
+  everyone, each tick, is what stops a full lobby.
 - An entry carries the `Properties` of the player's profile, which is the skin.
 - `teams` mirrors the teams each client holds and sends only differences; 1.8
   fails on removing a member from a team it is not in.
@@ -209,6 +211,12 @@ Learned the hard way:
 - `motion::Trail::velocity` estimates a player's speed; clients do not tell it.
 - Valence can send an entity's move before the entity itself when both happen in
   one tick, as at a respawn. `net/order.rs` puts them in order for every release.
+- Everyone in a world is told of each move in it, so the cost of a crowd grows with
+  the square of its size. `lobby::thin_moves` therefore sets a `net::Pace` on each
+  client: in a lobby with more than 30 players a move is heard each 3 ticks, above
+  150 each 4 and above 400 each 6. `net/pace.rs` keeps the newest move until then,
+  and gives it to the game before anything else that the client does. In a match the
+  pace is always 1. Do not expect a `MovementEvent` each tick in the lobby.
 - A client before 1.14 loses a player who is shown again in the tick in which the
   chunk they stood in went away: two players who change worlds together would not
   see each other. `net/again.rs` holds the player back until the client has done a

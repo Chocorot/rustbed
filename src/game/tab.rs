@@ -7,6 +7,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use valence::client::Properties;
 use valence::keepalive::Ping;
@@ -41,10 +42,60 @@ struct Entry {
     skin: Vec<Property>,
 }
 
+/// Who is in a world, worked out once for all its viewers.
+#[derive(Default)]
+struct World {
+    /// New with every change, and never the same for two worlds. 0 has nobody.
+    version: u64,
+    entries: HashMap<Uuid, Arc<Entry>>,
+}
+
+/// The worlds as they were in the last tick.
+#[derive(Default)]
+struct Worlds {
+    versions: u64,
+    worlds: HashMap<Entity, World>,
+}
+
+impl Worlds {
+    /// Takes the lists of this tick. An entry that is the same stays the same
+    /// `Arc`, and a world in which all did keeps its version. Pings that changed
+    /// count only in a `refresh`.
+    fn update(&mut self, lists: HashMap<Entity, Vec<(Uuid, Entry)>>, refresh: bool) {
+        let mut old = std::mem::take(&mut self.worlds);
+        for (layer, list) in lists {
+            let before = old.remove(&layer).unwrap_or_default();
+            let mut same = before.entries.len() == list.len();
+            let entries = list
+                .into_iter()
+                .map(|(uuid, mut entry)| {
+                    let kept = before.entries.get(&uuid).filter(|kept| {
+                        if !refresh {
+                            entry.ping = kept.ping;
+                        }
+                        ***kept == entry
+                    });
+                    same &= kept.is_some();
+                    (uuid, kept.cloned().unwrap_or_else(|| Arc::new(entry)))
+                })
+                .collect();
+            let version = if same {
+                before.version
+            } else {
+                self.versions += 1;
+                self.versions
+            };
+            self.worlds.insert(layer, World { version, entries });
+        }
+    }
+}
+
 /// What a client's tab list holds.
 #[derive(Component, Default)]
 pub struct TabList {
-    entries: HashMap<Uuid, Entry>,
+    entries: HashMap<Uuid, Arc<Entry>>,
+    /// The version of the `World` that the entries are equal to.
+    version: u64,
     header: (String, String),
 }
 
@@ -123,7 +174,9 @@ fn add_lists(mut commands: Commands, clients: Query<Entity, Added<Client>>) {
 }
 
 /// Keeps each client's entries equal to who is in its world.
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn entries(
+    mut worlds: Local<Worlds>,
     server: Res<Server>,
     texts: Res<Texts>,
     rewards: Res<Rewards>,
@@ -133,8 +186,7 @@ fn entries(
     mut viewers: Query<(&mut Client, &VisibleChunkLayer, &mut TabList), Without<Despawned>>,
 ) {
     let refresh = server.current_tick() % PING_TICKS == 0;
-    // Who is in each world, worked out once for all its viewers.
-    let mut worlds: HashMap<Entity, Vec<(Uuid, Entry)>> = HashMap::new();
+    let mut lists: HashMap<Entity, Vec<(Uuid, Entry)>> = HashMap::new();
     for who in &people {
         let entry = Entry {
             name: who.name.0.clone(),
@@ -144,7 +196,7 @@ fn entries(
             listed: true,
             skin: who.skin.map_or_else(Vec::new, |skin| skin.0.clone()),
         };
-        worlds
+        lists
             .entry(who.layer.0)
             .or_default()
             .push((who.uuid.0, entry));
@@ -158,14 +210,21 @@ fn entries(
             listed: false,
             skin: npc.skin.clone(),
         };
-        worlds.entry(layer.0).or_default().push((uuid.0, entry));
+        lists.entry(layer.0).or_default().push((uuid.0, entry));
     }
+    worlds.update(lists, refresh);
+    let nobody = World::default();
     for (mut client, layer, mut tab) in &mut viewers {
-        let here = worlds.get(&layer.0).map_or(&[][..], Vec::as_slice);
+        let here = worlds.worlds.get(&layer.0).unwrap_or(&nobody);
+        // In a crowd, comparing all with all each tick would take most of it.
+        if tab.version == here.version {
+            continue;
+        }
+        tab.version = here.version;
         let gone: Vec<Uuid> = tab
             .entries
             .keys()
-            .filter(|uuid| !here.iter().any(|(id, _)| id == *uuid))
+            .filter(|uuid| !here.entries.contains_key(uuid))
             .copied()
             .collect();
         if !gone.is_empty() {
@@ -176,16 +235,9 @@ fn entries(
                 uuids: Cow::Borrowed(&gone),
             });
         }
-        for (uuid, entry) in here {
+        for (uuid, entry) in &here.entries {
             let old = tab.entries.get(uuid);
-            let same = old.is_some_and(|old| {
-                (!refresh || old.ping == entry.ping)
-                    && Entry {
-                        ping: entry.ping,
-                        ..old.clone()
-                    } == *entry
-            });
-            if same {
+            if old.is_some_and(|old| Arc::ptr_eq(old, entry) || old == entry) {
                 continue;
             }
             let actions = match old {
@@ -214,7 +266,7 @@ fn entries(
                     display_name: display,
                 }]),
             });
-            tab.entries.insert(*uuid, entry.clone());
+            tab.entries.insert(*uuid, Arc::clone(entry));
         }
     }
 }

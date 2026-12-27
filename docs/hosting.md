@@ -88,7 +88,7 @@ with the file, the line and what is wrong.
 | --- | --- | --- |
 | `address` | `"127.0.0.1:25565"` | Where to listen. See below. Needs a restart |
 | `motd` | `"Rustbed \| Island Bed Wars"` | Text in the server list |
-| `max_players` | `128` | Most players at once, 1 to 1000 |
+| `max_players` | `128` | Most players at once, 1 to 1000. See [How many players](#how-many-players) |
 | `skins` | `true` | Without account checks, ask Mojang for the skin of a player's name. Sends the name to Mojang; joining waits 3 seconds at most |
 | `countdown_seconds` | `10` | From enough players to the start |
 | `lobby` | `"lobby"` | The map in `maps/` where players arrive. `/setlobby` changes it |
@@ -157,6 +157,24 @@ Mojang only for accounts and skins, by name.
   takes them out of every friend list and replaces their name and ID in the match
   files. Ban and admin lists and logs are not changed: edit or delete those
   yourself. Backups keep their copies.
+
+## How many players
+
+Measured in December 2026 on a Mac with an M5 and 10 cores, with simulated players
+who walk and swing but do not fight, build or shop. There were no bots.
+
+| Players | Processor cores | Memory | Upload |
+| --- | --- | --- | --- |
+| 100 in the lobby | 0.3 | 105 MB | 12 Mbit/s |
+| 300 in the lobby | 0.6 | 190 MB | 87 Mbit/s |
+| 600 in the lobby | 1.0 | 390 MB | 250 Mbit/s |
+| 128 in Solo matches | 0.4 | 270 MB | 7 Mbit/s |
+| 512 in Solo matches | 1 | 600 to 850 MB | 25 Mbit/s |
+
+- All of these ran at full speed. Real matches cost more, so leave room.
+- The upload of your line is the first limit, and a full lobby needs the most:
+  everyone there is shown everyone else. With more than 30 players in the lobby,
+  their moves are therefore sent less often. Matches are not changed.
 
 ## Port forwarding and firewall
 

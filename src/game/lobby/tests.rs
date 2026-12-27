@@ -27,3 +27,28 @@ fn everyone_in_the_lobby_goes_along_and_can_queue_there() {
     tick(&mut app, 4);
     assert_eq!(player(&app, first).life, Life::Waiting);
 }
+
+#[test]
+fn moves_are_heard_less_often_in_a_crowded_lobby_but_not_in_a_match() {
+    use crate::net::Pace;
+    let mut app = setup(true);
+    let mut clients: Vec<_> = (0..32)
+        .map(|n| {
+            let (entity, client) = connect(&mut app, &format!("P{n}"));
+            app.world_mut().entity_mut(entity).insert(Pace::default());
+            (entity, client)
+        })
+        .collect();
+    tick(&mut app, 3);
+    let pace = |app: &App, entity| app.world().get::<Pace>(entity).unwrap().get();
+    assert!(clients.iter().all(|(entity, _)| pace(&app, *entity) == 3));
+
+    queue(&mut clients[0].1, Mode::Solo);
+    tick(&mut app, 4);
+    assert_eq!(pace(&app, clients[0].0), 1);
+    assert_eq!(pace(&app, clients[1].0), 3);
+    // Thirty are no crowd.
+    queue(&mut clients[1].1, Mode::Solo);
+    tick(&mut app, 4);
+    assert_eq!(pace(&app, clients[2].0), 1);
+}

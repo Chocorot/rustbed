@@ -7,6 +7,7 @@ use super::player::{self, PlayerQuery};
 use super::timer::Timer;
 use super::{GameSet, Layers};
 use crate::maps::Lobby;
+use crate::net::Pace;
 
 /// How long the old world stays, until every client is in the new one.
 const LEAVING_TICKS: i64 = 20;
@@ -86,6 +87,27 @@ fn clear(
     }
 }
 
+/// In a lobby with so many players, a move is heard and shown each so many ticks.
+/// Clients draw a move over three ticks, so up to three it looks the same.
+fn pace(crowd: usize) -> u8 {
+    match crowd {
+        0..=30 => 1,
+        31..=150 => 3,
+        151..=400 => 4,
+        _ => 6,
+    }
+}
+
+/// Everyone in a world is told of each move in it, so a crowd moves less often.
+/// Matches are always heard in full.
+fn thin_moves(layers: Res<Layers>, clients: Query<(&VisibleChunkLayer, &Pace)>) {
+    let inside = |world: &VisibleChunkLayer| world.0 == layers.lobby;
+    let crowd = pace(clients.iter().filter(|(world, _)| inside(world)).count());
+    for (world, pace) in &clients {
+        pace.set(if inside(world) { crowd } else { 1 });
+    }
+}
+
 pub(super) fn plugin(app: &mut App) {
     app.add_event::<NewLobby>()
         .add_systems(Startup, setup)
@@ -95,7 +117,8 @@ pub(super) fn plugin(app: &mut App) {
                 .chain()
                 .in_set(GameSet::Lifecycle)
                 .before(player::LifeSystems),
-        );
+        )
+        .add_systems(Update, thin_moves.in_set(GameSet::Present));
 }
 
 #[cfg(test)]

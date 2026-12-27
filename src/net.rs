@@ -36,6 +36,8 @@ pub use auth::skin_of;
 mod clicks;
 mod legacy;
 mod order;
+mod pace;
+pub use pace::Pace;
 mod palette;
 mod versions;
 
@@ -257,7 +259,7 @@ impl Network {
 #[derive(Resource)]
 struct Clients {
     _runtime: Runtime,
-    incoming: Mutex<mpsc::Receiver<ClientBundleArgs>>,
+    incoming: Mutex<mpsc::Receiver<(ClientBundleArgs, Pace)>>,
 }
 
 impl Plugin for Network {
@@ -299,13 +301,13 @@ fn spawn_clients(world: &mut World) {
     let mut pending = clients.incoming.lock().unwrap();
     let ready: Vec<_> = std::iter::from_fn(|| pending.try_recv().ok()).collect();
     drop(pending);
-    for args in ready {
-        world.spawn(ClientBundle::new(args));
+    for (args, pace) in ready {
+        world.spawn((ClientBundle::new(args), pace));
     }
 }
 
 struct Listener {
-    new_clients: mpsc::Sender<ClientBundleArgs>,
+    new_clients: mpsc::Sender<(ClientBundleArgs, Pace)>,
     pending: Arc<Semaphore>,
     gate: Gate,
     auth: Option<auth::Online>,
@@ -499,21 +501,26 @@ async fn connect(
     };
     let (to_game, from_socket) = mpsc::channel(PACKET_QUEUE);
     let (to_socket, mut from_game) = mpsc::channel(16);
+    let pace = Pace::default();
     let mut game_encoder = PacketEncoder::new();
     game_encoder.set_compression(server.compression);
     server
         .new_clients
-        .send(ClientBundleArgs {
-            username: profile.name,
-            uuid: profile.id,
-            ip: peer.ip(),
-            properties: profile.properties,
-            conn: Box::new(Connection {
-                incoming: from_socket,
-                outgoing: to_socket,
-            }),
-            enc: game_encoder,
-        })
+        .send((
+            ClientBundleArgs {
+                username: profile.name,
+                uuid: profile.id,
+                ip: peer.ip(),
+                properties: profile.properties,
+                conn: Box::new(Connection {
+                    incoming: from_socket,
+                    waiting: pace::Waiting::new(pace.clone()),
+                    outgoing: to_socket,
+                }),
+                enc: game_encoder,
+            },
+            pace,
+        ))
         .await
         .map_err(|_| anyhow!("game stopped"))?;
 
@@ -576,6 +583,7 @@ async fn connect(
 
 struct Connection {
     incoming: mpsc::Receiver<ReceivedPacket>,
+    waiting: pace::Waiting,
     outgoing: mpsc::Sender<BytesMut>,
 }
 
@@ -587,15 +595,17 @@ impl ClientConnection for Connection {
     }
 
     fn try_recv(&mut self) -> Result<Option<ReceivedPacket>> {
-        match self.incoming.try_recv() {
-            Ok(packet) => Ok(Some(packet)),
-            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
-            Err(mpsc::error::TryRecvError::Disconnected) => bail!("socket closed"),
-        }
+        let incoming = &mut self.incoming;
+        self.waiting
+            .take(Instant::now(), || match incoming.try_recv() {
+                Ok(packet) => Ok(Some(packet)),
+                Err(mpsc::error::TryRecvError::Empty) => Ok(None),
+                Err(mpsc::error::TryRecvError::Disconnected) => bail!("socket closed"),
+            })
     }
 
     fn len(&self) -> usize {
-        self.incoming.len()
+        self.incoming.len() + self.waiting.len()
     }
 }
 
