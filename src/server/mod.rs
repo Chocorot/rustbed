@@ -24,4 +24,4 @@ pub use start::run;
 pub use stop::Shutdown;
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

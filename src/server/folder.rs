@@ -71,6 +71,11 @@ impl DataDir {
         self.data().join("friends.json")
     }
 
+    /// What the bots have learned.
+    pub fn trained_hands(&self) -> PathBuf {
+        self.data().join("bots").join("hands.bin")
+    }
+
     pub fn logs(&self) -> PathBuf {
         self.0.join("logs")
     }

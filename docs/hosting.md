@@ -141,6 +141,7 @@ Mojang only for accounts and skins, by name.
 | --- | --- |
 | `data/players/<uuid>.json` | One player: last name, games, wins, losses, streaks, kills, deaths, final kills and deaths, beds, assists, damage, resources, time played, the same per mode, experience, title, daily challenges, quick buy slots, favorite maps, matches per map, the last choice of bots |
 | `data/matches/<year>-<month>.jsonl` | One line per finished match: time, map, mode, length, players (ID, name, team, kills, final kills, deaths, beds), winner, how it ended, purchases by item, beds and eliminations, most players online, average tick time |
+| `data/bots/hands.bin` | Optional: [trained hands](bots.md#trained-hands) for the bots |
 | `data/friends.json` | Names and IDs of players who have friends, and who those are |
 | `data/bans.json`, `data/ops.json` | Names of banned players and of admins |
 | `logs/` | Who joined and left, commands and chat, without party and private messages |
