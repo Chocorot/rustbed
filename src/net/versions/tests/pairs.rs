@@ -808,7 +808,10 @@ fn compare(server: &mut Server, pair: &[Peep; 2]) -> Result<()> {
         let player = world.get::<Player>(other.entity).context("gone")?;
         let color = player.match_id.and_then(|id| {
             let game = world.get::<Match>(id)?;
-            Some(game.base(player.team?).color.name())
+            let color = game.base(player.team?).color.name();
+            // Those who are out for good share a gray team.
+            let out = player.life == crate::game::support::Life::Eliminated;
+            Some(if out { "9out" } else { color })
         });
         let team = viewer
             .teams
