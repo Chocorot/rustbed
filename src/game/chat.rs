@@ -94,8 +94,19 @@ impl Names<'_, '_> {
         found.is_ok_and(|(own, ..)| own.0.eq_ignore_ascii_case(name))
     }
 
-    /// The name in its team's color, or gray.
+    /// The name in its team's color, or gray for one without a team or out for
+    /// good.
     fn colored(&self, player: Entity) -> String {
+        match self.people.get(player) {
+            Ok((name, state, _)) if state.life == Life::Eliminated => {
+                format!("§7{}", format::clean(&name.0, 16))
+            }
+            _ => self.in_team(player),
+        }
+    }
+
+    /// The name in its team's color, also of someone who has just gone out.
+    fn in_team(&self, player: Entity) -> String {
         let Ok((name, state, _)) = self.people.get(player) else {
             return "§7Someone".into();
         };
@@ -118,7 +129,8 @@ impl Names<'_, '_> {
         let name = format::clean(&name.0, 16);
         let team = state.match_id.and_then(|id| {
             let game = self.matches.get(id).ok()?;
-            Some(game.base(state.team?).color)
+            let team = state.team.filter(|_| state.life != Life::Eliminated);
+            Some(game.base(team?).color)
         });
         match team {
             Some(color) => {
@@ -500,10 +512,10 @@ fn match_events(
     let tick = server.current_tick();
     let texts = &names.texts;
     for (index, event) in events.died.read().enumerate() {
-        let victim = names.colored(event.victim);
+        let victim = names.in_team(event.victim);
         let dragon = struck.get(event.victim).is_ok_and(|s| tick - s.0 <= 40);
         let killer = event.killer.filter(|k| *k != event.victim);
-        let killer = killer.map(|killer| names.colored(killer));
+        let killer = killer.map(|killer| names.in_team(killer));
         let pick = tick as usize + index + event.victim.index() as usize;
         let mut line = if dragon && killer.is_none() {
             texts.pick(Say::DeathDragon, pick, &[("player", &victim)])

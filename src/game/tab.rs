@@ -22,7 +22,7 @@ use valence::protocol::WritePacket;
 use super::format;
 use super::matches::Match;
 use super::npc::Npc;
-use super::player::Player;
+use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::stats::Profile;
 use crate::bot::Bot;
@@ -140,6 +140,10 @@ fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts, rewards: &
         Some(game.base(player.team?).color)
     });
     let player = &who.name.0;
+    let out = who.player.is_some_and(|p| p.life == Life::Eliminated);
+    if out && team.is_some() {
+        return texts.say(Say::NameTabOut, &[("player", player)]);
+    }
     match team {
         Some(color) => {
             let title = who

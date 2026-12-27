@@ -211,7 +211,7 @@ joined_lobby = ""             # says nothing
 | `sidebar` | The lines at the right: in the lobby, waiting, in a match, with more than four teams, and at the end. At most 15 lines |
 | `timeline` | What the sidebar calls the next step |
 | `tab` | Above and below the list of players |
-| `names` | How names look in the lobby, chat and the list, and the mark of a bot |
+| `names` | How names look in the lobby, chat and the list, also of those who are out, and the mark of a bot |
 | `titles` | The big words: always two texts, the second is the smaller one |
 | `hotbar`, `boss_bar`, `holograms` | Above the hotbar, the bar at the top, over generators and beds |
 | `boards` | The leaderboards that `places.toml` puts up |

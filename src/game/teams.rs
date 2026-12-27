@@ -32,6 +32,8 @@ use super::player::{Life, Player};
 
 /// The team of the characters that are not players: no name, no pushing.
 pub const NPC_TEAM: &str = "npc";
+/// The team of those who are out for good.
+const OUT_TEAM: &str = "9out";
 const HEALTH: &str = "health";
 
 #[derive(Clone, PartialEq)]
@@ -145,10 +147,20 @@ fn sync(client: &mut Client, held: &mut BTreeMap<String, Held>, wanted: BTreeMap
     *held = wanted;
 }
 
-/// The team a player belongs in: one for each color, and one more for those
-/// who are invisible, whose names enemies must not see.
+/// The team a player belongs in: one for each color, one more for those who are
+/// invisible, whose names enemies must not see, and a gray one, listed last, for
+/// all who are out.
 fn team_of(game: &Match, player: &Player, effects: Option<&Effects>) -> Option<(String, Kind)> {
     let team = player.team?;
+    if player.life == Life::Eliminated {
+        let kind = Kind {
+            prefix: "§7".into(),
+            color: TeamColor::Gray,
+            visibility: NameTagVisibility::Always,
+            collision: CollisionRule::Always,
+        };
+        return Some((OUT_TEAM.into(), kind));
+    }
     let color = game.base(team).color;
     let hidden = effects.is_some_and(|e| e.level(StatusEffect::Invisibility) > 0);
     let name = format!("{team}{}{}", color.name(), if hidden { "~" } else { "" });

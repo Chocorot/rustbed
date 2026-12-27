@@ -118,3 +118,62 @@ fn the_dead_stay_in_the_list_and_see_it() {
         assert_eq!(names(&app, viewer), ["First", "Second"]);
     }
 }
+
+#[test]
+fn who_is_out_for_good_is_gray_everywhere() {
+    use crate::game::combat::{Cause, Hurt};
+    use crate::game::teams::Teams;
+
+    let mut app = setup(true);
+    let players = ["First", "Second", "Third"].map(|name| connect(&mut app, name));
+    let [(first, mut a), (second, mut b), (_, mut c)] = players;
+    for client in [&mut a, &mut b, &mut c] {
+        queue(client, Mode::Solo);
+    }
+    tick(&mut app, START_DELAY + 42);
+    let team = player(&app, second).team.unwrap();
+    let color = crate::game::format::color(round(&app, Mode::Solo).base(team).color);
+    let shown = |app: &App| {
+        let tab = app.world().get::<TabList>(first).unwrap().listed();
+        tab.into_iter()
+            .find(|(name, _)| name == "Second")
+            .unwrap()
+            .1
+    };
+    let above = |app: &App| {
+        let teams = app.world().get::<Teams>(first).unwrap();
+        teams.of("Second").unwrap().to_owned()
+    };
+    let kill = |app: &mut App| {
+        app.world_mut()
+            .send_event(Hurt::lethal(second, Cause::Void));
+        tick(app, 3);
+    };
+    kill(&mut app);
+    assert!(matches!(player(&app, second).life, Life::Respawning(_)));
+    assert!(shown(&app).contains(&color), "they will be back");
+    assert_ne!(above(&app), "9out");
+    tick(&mut app, RESPAWN_DELAY + 80);
+
+    let id = match_of(&app, Mode::Solo);
+    app.world_mut().get_mut::<Match>(id).unwrap().teams[team].bed = false;
+    hush([&mut a, &mut b]);
+    kill(&mut app);
+    assert_eq!(player(&app, second).life, Life::Eliminated);
+    assert_eq!(shown(&app), "§7Second");
+    assert_eq!(above(&app), "9out");
+    // The line about it still says which team they were in.
+    let lines = said(&mut a);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with(&format!("{color}Second"))),
+        "{lines:?}"
+    );
+    chat(&mut b, "well played");
+    tick(&mut app, 2);
+    let lines = said(&mut b);
+    let line = lines.iter().find(|l| l.contains("well played")).unwrap();
+    assert!(line.contains("§7Second"), "{line}");
+    assert!(!line.contains(&format!("{color}[")), "{line}");
+}

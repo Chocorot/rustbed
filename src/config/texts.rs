@@ -88,6 +88,7 @@ texts! {
     NameLobby "names.lobby" One ["prefix" "player"];
     NameChatTeam "names.chat_team" One ["prefix" "color" "team" "player"];
     NameTabTeam "names.tab_team" One ["color" "letter" "title" "player"];
+    NameTabOut "names.tab_out" One ["player"];
     NameBot "names.bot" One [];
     TitleCountdown "titles.countdown" Pair ["seconds"];
     TitleCountdownEnd "titles.countdown_end" Pair ["seconds"];

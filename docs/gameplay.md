@@ -201,7 +201,8 @@ Right-click the chests at a base.
   `✘` out, `YOU` for yours) and your kills, final kills and beds. With eight
   teams those three share one line. After a match: the winner and your numbers.
 - **Tab list.** Only those in your world: the lobby, or your match. In a match
-  names have their team's color and letter; in the lobby, level and title.
+  names have their team's color and letter; in the lobby, level and title. Who is out for good is gray, here, above
+  the head and in chat.
 - **Above heads.** Team colors, and health under the name during a match.
   Invisible players' names are hidden from enemies. Players push each other as
   their own release does it; lobby guides and keepers never push.
