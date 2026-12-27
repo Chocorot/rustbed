@@ -205,7 +205,7 @@ fn two_purchases_in_a_tick_cannot_spend_the_same_iron() {
 }
 
 #[test]
-fn swords_replace_worse_ones_and_the_wooden_one_comes_back() {
+fn a_bought_sword_takes_the_first_place_and_the_old_ones_stay() {
     let mut app = setup(true);
     let [(first, mut client, base), _] = solo(&mut app);
     move_player(&mut app, first, arena::feet(base.shop));
@@ -217,8 +217,16 @@ fn swords_replace_worse_ones_and_the_wooden_one_comes_back() {
         let inventory = app.world().get::<Inventory>(first).unwrap();
         items::balance(inventory, ItemKind::WoodenSword)
     };
-    assert_eq!(swords(&app), 0);
-    // Throwing the bought sword away brings the wooden one back.
+    assert_eq!(swords(&app), 1);
+    assert_eq!(item(&app, first, 37), (ItemKind::WoodenSword, 1));
+    give(&mut app, first, 9, ItemKind::GoldIngot, 7);
+    buy(&mut app, first, "iron_sword");
+    tick(&mut app, 2);
+    assert_eq!(item(&app, first, 36), (ItemKind::IronSword, 1));
+    let inventory = app.world().get::<Inventory>(first).unwrap();
+    assert_eq!(items::balance(inventory, ItemKind::StoneSword), 1);
+    assert_eq!(swords(&app), 1);
+    // The bought sword can be thrown away.
     client.send(&PlayerActionC2s {
         action: PlayerAction::DropItem,
         position: BlockPos::new(0, 0, 0),

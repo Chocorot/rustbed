@@ -417,26 +417,14 @@ fn place(inventory: &mut Inventory, new: &ItemStack, hotbar: Option<u16>) -> boo
     left.count <= 0 || items::store_around(inventory, &left, Some(slot)) == 0
 }
 
-/// A sword takes the place of a worse one.
+/// A new sword goes where the player has one in the hotbar, or to the first
+/// slot. What was there moves out of the way: a sword is bought, not improved.
 fn place_sword(inventory: &mut Inventory, new: ItemStack, hotbar: Option<u16>) -> bool {
-    let rank = |kind: ItemKind| match kind {
-        ItemKind::WoodenSword => 0,
-        ItemKind::StoneSword => 1,
-        ItemKind::IronSword => 2,
-        _ => 3,
-    };
-    let worse = items::storage().find(|&slot| {
+    let held = (items::TOOL_SLOT..=44).find(|&slot| {
         let held = inventory.slot(slot);
-        !held.is_empty() && items::is_sword(held.item) && rank(held.item) < rank(new.item)
+        !held.is_empty() && items::is_sword(held.item)
     });
-    if let Some(slot) = worse {
-        inventory.set_slot(slot, ItemStack::EMPTY);
-        if hotbar.is_none() {
-            inventory.set_slot(slot, new);
-            return true;
-        }
-    }
-    place(inventory, &new, hotbar)
+    place(inventory, &new, hotbar.or(held).or(Some(items::TOOL_SLOT)))
 }
 
 /// A better tool takes the place of the one it improves.

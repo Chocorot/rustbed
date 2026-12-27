@@ -53,8 +53,9 @@ Right-click any Item Shop keeper, at your base or another team's.
 goes. What was there is replaced, and an item that was on the page already moves.
 A red pane marks an empty place. The page is saved with your profile.
 
-An item you can pay for has a green name, the others a red one. A better sword
-replaces the worse one, and blocks fill stacks you already have.
+An item you can pay for has a green name, the others a red one. Blocks fill stacks
+you already have. A new sword goes where your sword is in the hotbar, or to the first
+slot; the old ones, the wooden one too, move to a free slot and stay yours.
 
 Where two prices are given, they are for Solo and Doubles, then for 3s, 4s and
 4v4.
@@ -107,8 +108,8 @@ bridge eggs behave.
   leggings and boots, and is kept for the match.
 - Shears, pickaxe and axe are kept too. A death lowers each tool one tier, never
   below the first. A new match starts from nothing.
-- Armor cannot be taken off. The wooden sword is there when you have no other
-  sword. It, shears and tools cannot be dropped or put in chests.
+- Armor cannot be taken off. Every life starts with a wooden sword. It, shears and
+  tools cannot be dropped or put in chests.
 
 ## Team upgrades
 
