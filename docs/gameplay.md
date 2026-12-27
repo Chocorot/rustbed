@@ -304,8 +304,10 @@ The server plays the sounds that a client does not make by itself. A host can ch
 most of them in [`sounds.toml`](customize.md#soundstoml).
 
 - Blocks that other players place and break, and hits on other players.
-- Bows, thrown items, fireballs and lit TNT, and chests that open and close.
-- Picking up an item, buying, a refused purchase and clicks in menus. A purchase
+- Bows, thrown items, fireballs and lit TNT, poured water, a pop-up tower that rises,
+  and chests that open and close.
+- Picking up an item, buying, a refused purchase, a chest that stays shut and clicks
+  in menus. A purchase
   is one note, without the click.
 - The countdown, the start, a respawn, kills and final kills, your death, an
   arrow hit, a destroyed bed (worse for its owners), traps, a new level, the

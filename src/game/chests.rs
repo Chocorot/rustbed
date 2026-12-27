@@ -19,11 +19,12 @@ use valence::protocol::packets::play::BlockEventS2c;
 use valence::protocol::{BlockKind, WritePacket};
 
 use super::commands::Reply;
+use super::format;
 use super::items;
 use super::matches::{Match, MatchId, MatchScoped};
 use super::player::{Life, Player, PlayerQuery};
 use super::shop;
-use super::signals::{ChestClosed, ChestOpened, PlayerRejoined};
+use super::signals::{ChestClosed, ChestLocked, ChestOpened, PlayerRejoined};
 use super::{physics, GameSet};
 use crate::arena;
 use crate::config::{Gameplay, Say, Texts};
@@ -104,13 +105,13 @@ fn build(
 }
 
 /// The chest at a position that a player may use: whose it is and whether it is
-/// an ender chest. `Err` for a living enemy team's chest.
+/// an ender chest. `Err` for the chest of an enemy team that is not out.
 fn at(
     game: &Match,
     pos: BlockPos,
     player: Entity,
     team: usize,
-) -> Option<Result<(Owner, bool), ()>> {
+) -> Option<Result<(Owner, bool), usize>> {
     game.map.bases.iter().find_map(|base| {
         if base.ender_chest == pos {
             Some(Ok((Owner::Player(player), true)))
@@ -119,7 +120,7 @@ fn at(
         } else if base.index == team || game.teams[base.index].eliminated {
             Some(Ok((Owner::Team(base.index), false)))
         } else {
-            Some(Err(()))
+            Some(Err(base.index))
         }
     })
 }
@@ -174,6 +175,7 @@ fn use_chests(
     mut replies: EventWriter<Reply>,
     mut signals: EventWriter<ChestOpened>,
     mut closed: EventWriter<ChestClosed>,
+    mut locked: EventWriter<ChestLocked>,
 ) {
     let clicks = opened.read().filter(|event| event.hand == Hand::Main);
     let clicks = clicks.map(|event| (event.client, event.position, false));
@@ -211,10 +213,15 @@ fn use_chests(
         {
             continue;
         }
-        let Ok((owner, ender)) = found else {
-            let text = texts.say(Say::MsgChestLocked, &[]);
-            replies.send(Reply::to_player(player, text));
-            continue;
+        let (owner, ender) = match found {
+            Ok(found) => found,
+            Err(team) => {
+                let team = format::team(game.base(team).color);
+                let text = texts.say(Say::MsgChestLocked, &[("team", &team)]);
+                replies.send(Reply::to_player(player, text));
+                locked.send(ChestLocked { player });
+                continue;
+            }
         };
         let chest = find(&chests, seat.id, owner);
         let mut slots = chest.and_then(|chest| chests.get(chest).ok()).map_or_else(

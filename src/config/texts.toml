@@ -165,8 +165,8 @@ target = "&7{player} is on &c{health} HP"
 # {player} {distance}: with a player tracker in the hand.
 tracking = "&fTracking: &a{player} &f- {distance}m"
 # {distance}
-tracked_team = "Tracked player: {distance} blocks away"
-tracked_nobody = "Nobody of that team to track."
+tracked_team = "&fNearest player: &a{distance}m"
+tracked_nobody = "&cNobody of that team is left to track."
 no_building = "&cYou cannot build here!"
 
 # The bar at the top of the screen.
@@ -265,7 +265,8 @@ no_such_item = "&cThere is no such item."
 too_far = "&cMove closer to a shopkeeper."
 already_owned = "&cYour team already has that upgrade."
 no_room = "&cMake room in your inventory first."
-chest_locked = "You can't open this chest until its team is eliminated."
+# {team}
+chest_locked = "&cYou cannot open this Chest as the {team} &cTeam has not been eliminated!"
 
 # The end of a match, in chat.
 [results]
@@ -277,7 +278,7 @@ lines = [
     "&a▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬",
 ]
 # {team}
-won = "Team {team} wins!"
+won = "&f&lTeam {team} &f&lwins!"
 all_out = "Draw. All teams were eliminated."
 time_up = "Draw. Time expired."
 # {place} {player} {kills}

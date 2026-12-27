@@ -366,12 +366,24 @@ fn comings(
     }
 }
 
+/// Gray for the lines of an answer that have no color of their own.
+fn toned(text: &str) -> String {
+    let lines = text.split('\n').map(|line| {
+        if line.is_empty() || line.starts_with('§') {
+            line.to_owned()
+        } else {
+            format!("§7{line}")
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Answers to commands, for players and the console.
 fn replies(mut replies: EventReader<Reply>, mut audience: Audience) {
     for reply in replies.read().filter(|reply| !reply.text.is_empty()) {
         match reply.to {
             Sender::Player(player) => {
-                let mut text = Text::text(reply.text.clone());
+                let mut text = Text::text(toned(&reply.text));
                 for (label, command) in &reply.buttons {
                     let label = Text::text(label.clone());
                     text = text + " " + label.on_click_run_command(command.clone());
@@ -546,7 +558,9 @@ fn match_events(
                 let Ok(game) = audience.matches.get(event.id) else {
                     continue;
                 };
-                texts.say(Say::ResultWon, &[("team", &game.base(team).name())])
+                let base = game.base(team);
+                let team = format!("{}§l{}", format::color(base.color), base.name());
+                texts.say(Say::ResultWon, &[("team", &team)])
             }
         };
         let best = logs.get(event.id).map(|log| log.top_killers(3));

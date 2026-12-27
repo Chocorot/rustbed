@@ -291,6 +291,12 @@ pub struct ChestOpened {
     pub ender: bool,
 }
 
+/// A player tried the chest of a team that is not out.
+#[derive(Event, Clone, Debug)]
+pub struct ChestLocked {
+    pub player: Entity,
+}
+
 /// A player stopped looking into a chest.
 #[derive(Event, Clone, Debug)]
 pub struct ChestClosed {
@@ -345,5 +351,6 @@ pub(super) fn plugin(app: &mut App) {
         .add_event::<TrapTriggered>()
         .add_event::<ChestOpened>()
         .add_event::<ChestClosed>()
+        .add_event::<ChestLocked>()
         .add_event::<ProjectileLanded>();
 }

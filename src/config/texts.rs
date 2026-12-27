@@ -157,7 +157,7 @@ texts! {
     MsgTooFar "messages.too_far" Lines [];
     MsgAlreadyOwned "messages.already_owned" Lines [];
     MsgNoRoom "messages.no_room" Lines [];
-    MsgChestLocked "messages.chest_locked" Lines [];
+    MsgChestLocked "messages.chest_locked" Lines ["team"];
     ResultLines "results.lines" Lines ["result" "killers"];
     ResultWon "results.won" One ["team"];
     ResultAllOut "results.all_out" One [];

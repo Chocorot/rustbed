@@ -46,6 +46,7 @@ cues! {
     ChestClosed "chest_closed"
     EnderChest "ender_chest"
     EnderChestClosed "ender_chest_closed"
+    ChestLocked "chest_locked"
     Bow "bow"
     Fireball "fireball"
     Tnt "tnt"

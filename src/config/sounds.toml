@@ -41,6 +41,8 @@ trap = "entity.enderman.teleport 0.5"
 click = "ui.button.click"
 purchase = "block.note_block.pling 2"
 refusal = "entity.villager.no"
+# The chest of a team that is not out yet.
+chest_locked = "block.note_block.bass 0.6"
 
 # What everyone near hears.
 chest = "block.chest.open"

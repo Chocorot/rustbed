@@ -1,4 +1,4 @@
-use super::{death_line, Guard};
+use super::{death_line, toned, Guard};
 use crate::config::{Chat, Texts};
 use crate::game::combat::Cause;
 use crate::game::support::*;
@@ -155,4 +155,10 @@ fn a_private_message_reaches_one_player_who_can_answer() {
     command(&mut a, "r still there");
     tick(&mut app, 1);
     assert!(heard_line(&mut a, "§cThey are not online any more."));
+}
+
+#[test]
+fn answers_without_a_color_are_gray() {
+    assert_eq!(toned("Kicked Bo."), "§7Kicked Bo.");
+    assert_eq!(toned("§cNo.\n\nbut §ayes"), "§cNo.\n\n§7but §ayes");
 }

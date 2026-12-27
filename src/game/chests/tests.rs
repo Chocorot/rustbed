@@ -132,7 +132,32 @@ fn a_team_shares_its_chest_and_punching_deposits() {
 fn a_living_enemy_team_keeps_its_chest_shut() {
     let mut app = setup(true);
     let [(first, mut one, _), _, (third, _, enemy)] = team_of_two(&mut app);
+    hush([&mut one]);
     reach_for(&mut app, first, &mut one, enemy.team_chest, false);
+    let team = crate::game::format::team(enemy.color);
+    let frames = one.collect_received();
+    let mut told = Vec::new();
+    let mut sounds = Vec::new();
+    for frame in frames.0.iter() {
+        use valence::protocol::packets::play::{GameMessageS2c, PlaySoundS2c};
+        if frame.id == GameMessageS2c::ID {
+            told.push(
+                frame
+                    .decode::<GameMessageS2c>()
+                    .unwrap()
+                    .chat
+                    .to_legacy_lossy(),
+            );
+        } else if frame.id == PlaySoundS2c::ID {
+            sounds.push(());
+        }
+    }
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("§cYou cannot open this Chest as the ") && told[0].contains(&team[..5]),
+        "{told:?}"
+    );
+    assert_eq!(sounds.len(), 1);
     assert!(window(&app, first).is_none());
     // Once nobody of the team is left, it opens.
     let team = player(&app, third).team.unwrap();

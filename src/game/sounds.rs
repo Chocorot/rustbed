@@ -313,8 +313,12 @@ fn shopping(
     mut bought: EventReader<Purchased>,
     mut upgraded: EventReader<UpgradeBought>,
     mut refused: EventReader<PurchaseRefused>,
+    mut locked: EventReader<ChestLocked>,
     mut listeners: Listeners,
 ) {
+    for event in locked.read() {
+        listeners.one(event.player, Cue::ChestLocked);
+    }
     for event in refused.read() {
         if !matches!(event.refusal, Refusal::Unknown | Refusal::TooFar) {
             listeners.one(event.player, Cue::Refusal);
