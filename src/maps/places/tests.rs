@@ -43,6 +43,31 @@ fn included_lobby() -> Places {
 }
 
 #[test]
+fn the_trapdoors_of_the_included_lobby_lie_against_a_block() {
+    let (name, bundle) = INCLUDED[0];
+    let blocks = library::included(name, bundle).lobby.unwrap().blocks;
+    let mut count = 0;
+    for (pos, state) in blocks.iter() {
+        if state.get(PropName::Open) != Some(PropValue::True)
+            || !state.to_kind().to_str().ends_with("_trapdoor")
+        {
+            continue;
+        }
+        let (x, z) = match state.get(PropName::Facing).unwrap() {
+            PropValue::North => (0, 1),
+            PropValue::South => (0, -1),
+            PropValue::East => (-1, 0),
+            _ => (1, 0),
+        };
+        let behind = BlockPos::new(pos.x + x, pos.y, pos.z + z);
+        let there = !blocks.get(behind).is_air();
+        assert!(there, "the trapdoor at {pos:?} floats");
+        count += 1;
+    }
+    assert!(count > 200, "{count}");
+}
+
+#[test]
 fn a_file_is_read_as_it_is_meant() {
     let places = parse(FILE).unwrap();
     assert_eq!(places.spawn.unwrap().yaw, 180.0);

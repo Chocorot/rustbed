@@ -61,6 +61,7 @@ pub const INCLUDED: &[(&str, &[u8])] = included!(
 const EARLIER: &[(&str, &str)] = &[
     ("lobby", "bf0f157f075be25c"),
     ("lobby", "07b4e22087ca6ef7"),
+    ("lobby", "9f15edc59b04addc"),
     ("amber_orchard", "3e8a575af46e4257"),
     ("dune_ruins", "d04cb27f032d8e40"),
     ("frost_harbor", "d22fce006e6ef2f2"),

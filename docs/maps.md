@@ -161,6 +161,12 @@ Data packs of a world do nothing in Rustbed, so the packer leaves them out. It a
 puts the world 32 blocks lower, so heights are 32 less than in Asterfall's own
 guide: old releases draw their clouds at height 128, before the eyes of whoever
 stands at 120. Keep that in mind for a high lobby or map of your own.
+
+Asterfall's open trapdoors, except the arms of its benches, face the block they
+should lie against, so in Minecraft they float: the panel is at the side *behind*
+where a trapdoor faces. The packer turns them. If a later Asterfall has them right,
+take `turn_trapdoors` out of the packer.
+
 Releases before 1.17 have no copper, deepslate or cherry trees and show the
 nearest blocks they have.
 

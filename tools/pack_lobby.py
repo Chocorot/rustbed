@@ -6,6 +6,7 @@
 Takes only the level and the blocks of the zipped world folder: Rustbed runs no
 data packs. The world becomes 32 blocks lower, because the clouds of releases
 before 1.17 are at height 128, right before the eyes of whoever stands at 120.
+Its trapdoors are turned to the block they belong to, see `turn_trapdoors`.
 What stands in it is in tools/lobby/places.toml. Needs only Python.
 """
 
@@ -32,6 +33,12 @@ SECTOR = 4096
 # How many sections of 16 blocks the world goes down.
 DOWN = 2
 
+# An open trapdoor in a palette, up to the direction it faces.
+TRAPDOOR = re.compile(
+    rb"(minecraft:(\w+)_trapdoor\x0a\0\x0aProperties\x08\0\x06facing\0.)(north|south|east|west)"
+    rb"(?=\x08\0\x04half\0.(?:bottom|top)\x08\0\x04open\0\x04true)", re.DOTALL)
+OPPOSITE = {b"north": b"south", b"south": b"north", b"east": b"west", b"west": b"east"}
+
 
 def lower_level(data):
     """The level.dat with the start of new players lower."""
@@ -40,6 +47,17 @@ def lower_level(data):
     at = plain.index(key) + len(key)
     height = struct.unpack(">i", plain[at:at + 4])[0] - 16 * DOWN
     return gzip.compress(plain[:at] + struct.pack(">i", height) + plain[at + 4:], 9, mtime=0)
+
+
+def turn_trapdoors(plain):
+    """An open trapdoor lies against the block behind it, but Asterfall faces them
+    toward the block they should lie against, so they float. Only the arms of its
+    benches are right: dark oak to the north and south."""
+    def turned(found):
+        head, wood, facing = found.groups()
+        arm = wood == b"dark_oak" and facing in (b"north", b"south")
+        return head + (facing if arm else OPPOSITE[facing])
+    return TRAPDOOR.sub(turned, plain)
 
 
 def lower_chunk(plain):
@@ -67,7 +85,8 @@ def lower_region(data):
         length, packing = struct.unpack_from(">IB", data, start)
         if packing != 2:
             sys.exit("a chunk is not packed with zlib")
-        plain = lower_chunk(zlib.decompress(data[start + 5:start + 4 + length]))
+        plain = zlib.decompress(data[start + 5:start + 4 + length])
+        plain = lower_chunk(turn_trapdoors(plain))
         packed = zlib.compress(plain, 9)
         packed = struct.pack(">IB", len(packed) + 1, 2) + packed
         packed += bytes(-len(packed) % SECTOR)
