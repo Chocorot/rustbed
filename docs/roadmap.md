@@ -47,7 +47,7 @@ Ordinary code only finds ways and clicks through the shop window.
 - **Behavior:** rewards must not teach tricks such as hiding or running forever.
   Each trained version plays against older ones and against the scripted bots.
 - **Built:** scripted bots of all three levels, and [Play with Bots](gameplay.md) in
-  the Solo menu, the trainer with drills for single skills, and trained hands that
+  the Solo menu, the trainer with drills and whole 1v1 matches, and trained hands that
   play whole matches for the scripted head. Next, the head learns too.
 
 ## Order
