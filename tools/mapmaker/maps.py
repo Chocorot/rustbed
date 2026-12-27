@@ -1,12 +1,8 @@
-"""The layout of each map that comes with Rustbed, and the lobby."""
-
-import math
+"""The layout of each map that was made for Rustbed."""
 
 from . import themes
-from .parts import (EAST, FLOOR, NORTH, SOUTH, UP, WEST, base, diamond, emerald,
-                    lamp, waiting)
-from .themes import blob, disc
-from .voxel import Blocks, Island
+from .parts import FLOOR, NORTH, SOUTH, UP, base, diamond, emerald, waiting
+from .voxel import Blocks
 
 
 def corners(b, half_x, half_z):
@@ -140,137 +136,8 @@ def windmill_fields():
     return b
 
 
-# --- Lobby -----------------------------------------------------------------
-
-MODES = (("solo", "red"), ("doubles", "orange"), ("3v3v3v3", "lime"),
-         ("4v4v4v4", "light_blue"), ("4v4", "magenta"))
-
-
-def pavilion(b, x, z, color, mode):
-    """Where a mode's guide stands, open to the plaza."""
-    disc(b, x, FLOOR, z, 3.2, "polished_andesite")
-    disc(b, x, FLOOR, z, 1.6, f"{color}_terracotta")
-    for dx in (-2, 2):
-        for dz in (-2, 1):
-            b.fill(x + dx, UP, z + dz, x + dx, UP + 3, z + dz,
-                   "stripped_dark_oak_log[axis=y]")
-    for dx in range(-3, 4):
-        for dz in range(-3, 3):
-            rim = abs(dx) == 3 or dz in (-3, 2)
-            if rim:
-                b.set(x + dx, UP + 4, z + dz, "dark_oak_slab[type=bottom]")
-            else:
-                b.set(x + dx, UP + 4, z + dz, f"{color}_wool")
-    for dx in range(-1, 2):
-        for dz in range(-1, 1):
-            b.set(x + dx, UP + 5, z + dz, f"{color}_wool")
-    b.set(x, UP + 6, z - 1, "glowstone")
-    b.fill(x - 1, UP, z - 2, x + 1, UP + 2, z - 2, f"{color}_stained_glass")
-    b.set(x, UP + 1, z - 2, "sea_lantern")
-    b.sign(x, UP, z, SOUTH, "[play]", mode)
-
-
-def fountain(b, x, z):
-    disc(b, x, UP, z, 5.2, "stone_bricks", 4.1)
-    disc(b, x, FLOOR, z, 4.1, "prismarine_bricks")
-    disc(b, x, UP, z, 4.1, "light_blue_stained_glass")
-    b.fill(x, UP, z, x, UP + 3, z, "prismarine_bricks")
-    disc(b, x, UP + 4, z, 2.2, "quartz_slab[type=top]")
-    b.set(x, UP + 4, z, "sea_lantern")
-    b.fill(x, UP + 5, z, x, UP + 6, z, "light_blue_stained_glass")
-    for dx, dz in ((2, 0), (-2, 0), (0, 2), (0, -2)):
-        b.fill(x + dx, UP + 1, z + dz, x + dx, UP + 3, z + dz,
-               "light_blue_stained_glass")
-
-
-def cherry(b, x, z, seed):
-    b.fill(x, UP, z, x, UP + 4, z, "birch_log[axis=y]")
-    blob(b, x, UP + 6, z, 3, 2, ("pink_wool", "pink_terracotta", "white_wool"), seed)
-
-
-def parkour(b):
-    """A climb of single blocks up to the lookout."""
-    colors = ("red", "orange", "yellow", "lime", "light_blue", "blue", "purple", "magenta")
-    x, z, y = 24, 6, UP
-    steps = ((2, -2), (0, -3), (-1, -3), (-3, -1), (-2, -2), (0, -3), (2, -2),
-             (3, 0), (2, -2), (0, -3), (-2, -2), (-3, 0), (-2, -2), (0, -3))
-    for index, (dx, dz) in enumerate(steps):
-        b.set(x, y, z, f"{colors[index % 8]}_wool")
-        x, z, y = x + dx, z + dz, y + 1
-    # The lookout at the top.
-    disc(b, x, y - 1, z - 2, 4.3, "quartz_block")
-    disc(b, x, y, z - 2, 4.3, "birch_fence", 3.2)
-    for dz in (2, 3, 4):
-        for dx in (-1, 0, 1):
-            b.set(x + dx, y, z - 2 + dz, "air")
-    b.set(x, y - 1, z, "gold_block")
-    for dx, dz in ((-3, -2), (3, -2), (0, -5)):
-        b.fill(x + dx, y, z - 2 + dz + 2, x + dx, y + 2, z - 2 + dz + 2, "birch_fence")
-        b.set(x + dx, y + 3, z - 2 + dz + 2, "sea_lantern")
-
-
-def lobby():
-    b = Blocks()
-    t = themes.ORCHARD
-
-    def top(x, z, edge):
-        return "grass_block" if edge < 0.86 else "smooth_stone"
-
-    under = ((2.5, ("dirt",)), (8, ("stone", "andesite")),
-             (99, ("stone", "cobblestone", "andesite")))
-    island = Island(b, 801, 0, 0, FLOOR, 34, 32, 22, top, under,
-                    wobble=0.1, fringe="cobblestone_wall")
-    # The plaza and its paths.
-    disc(b, 0, FLOOR, 2, 13, "stone_bricks")
-    disc(b, 0, FLOOR, 2, 12, "polished_andesite", 10.5)
-    disc(b, 0, FLOOR, 2, 7, "smooth_stone", 6)
-    for z in range(8, 27):
-        for x in range(-2, 3):
-            b.set(x, FLOOR, z, "stone_bricks" if abs(x) == 2 else "smooth_stone")
-    fountain(b, 0, 1)
-    b.sign(0, UP, 16, NORTH, "[lobby]")
-    spots = ((-18, -5), (-10, -13), (0, -16), (10, -13), (18, -5))
-    for (x, z), (mode, color) in zip(spots, MODES):
-        pavilion(b, x, z, color, mode)
-    # Leaderboards on a wall to the west, and a player's own numbers near spawn.
-    b.fill(-24, UP, 2, -24, UP + 5, 16, "quartz_bricks")
-    b.fill(-24, UP + 6, 2, -24, UP + 6, 16, "quartz_slab[type=bottom]")
-    for z in (2, 16):
-        b.fill(-24, UP, z, -24, UP + 7, z, "quartz_pillar[axis=y]")
-        b.set(-24, UP + 8, z, "sea_lantern")
-    for z in (4, 9, 14):
-        b.fill(-24, UP + 1, z - 1, -24, UP + 4, z + 1, "black_concrete")
-        b.sign(-22, UP, z, EAST, "[board]")
-    b.sign(-6, UP, 14, EAST, "[stats]")
-    b.fill(-7, UP, 13, -7, UP + 1, 15, "bookshelf")
-    parkour(b)
-    for index, (x, z) in enumerate(((-12, 20), (12, 20), (-18, -18), (18, -18),
-                                    (-6, 24), (17, 9), (-27, -8), (-20, 22))):
-        cherry(b, x, z, 810 + index)
-    for x, z in ((-4, 10), (4, 10), (-4, 20), (4, 20), (-13, 4), (13, 4),
-                 (-6, -10), (6, -10)):
-        lamp(b, t, x, UP, z, 3)
-    # An arch over the way in.
-    for x in (-3, 3):
-        b.fill(x, UP, 23, x, UP + 5, 23, "stripped_dark_oak_log[axis=y]")
-    for x in range(-4, 5):
-        b.set(x, UP + 6, 23, "dark_oak_planks")
-        if abs(x) < 3:
-            b.set(x, UP + 7, 23, "red_wool" if x % 2 else "white_wool")
-    b.set(0, UP + 5, 23, "glowstone")
-    for (x, z), edge in island.columns.items():
-        from .voxel import chance
-        if edge < 0.85 and b.get(x, FLOOR, z) == "grass_block" and b.get(x, UP, z) == "air":
-            roll = chance(820, x, 1, z)
-            if roll < 0.1:
-                flowers = ("grass", "grass", "grass", "dandelion", "poppy", "allium")
-                b.set(x, UP, z, flowers[int(roll * 10 * len(flowers)) % len(flowers)])
-    return b
-
-
-# Name, title, builder and where the world's spawn is.
+# Name, title and builder.
 ALL = (
-    ("lobby", "Rustbed Commons", lobby),
     ("amber_orchard", "Amber Orchard", amber_orchard),
     ("dune_ruins", "Dune Ruins", dune_ruins),
     ("frost_harbor", "Frost Harbor", frost_harbor),

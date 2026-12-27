@@ -1,0 +1,133 @@
+# What stands in this world besides its blocks: characters, floating texts and
+# leaderboards. Change it here and use reload, or use /npc, /text, /board and
+# /setspawn in game.
+# docs/customize.md explains every line.
+#
+# at    x, y and z, as F3 shows them. For a text or a board: its lowest line.
+# &     starts a color: &a green, &b aqua, &c red, &e yellow, &7 gray, &l bold.
+# {}    is a value: {player} {level} {wins} {kills} {final_kills} {beds}
+#       {online} {players} {players:solo} {map}
+#
+# [[npc]]
+# id = "rules"
+# at = [0.5, 65, 8.5]
+# yaw = 180
+# skin = "default:3"           # default:0 to default:17, or a player's name
+# lines = ["&e&lRULES", "&7RIGHT CLICK"]
+# click = { message = "&eBe nice, {player}." }
+#
+# click can also be { play = "solo" }, { maps = "solo" }, { command = "stats" },
+# or in a match "shop" or "upgrades".
+#
+# [[text]]
+# id = "welcome"
+# at = [0.5, 67, 0.5]
+# lines = ["&6Welcome, {player}!"]
+#
+# [[board]]
+# id = "kills"
+# at = [4.5, 65.5, -8.5]
+# shows = "kills"              # wins, final_kills, level, beds, kills, own
+# places = 10
+
+# Where players arrive.
+spawn = { at = [0.5, 88, 31.5], yaw = 180 }
+
+[[npc]]
+id = "solo"
+at = [-5.5, 88, 13.5]
+yaw = 0
+skin = "default:10"
+lines = ["&e&lCLICK TO PLAY", "&bBed Wars Solo", "&e{players:solo} Players"]
+click = { play = "solo" }
+
+[[npc]]
+id = "doubles"
+at = [-2.5, 88, 12.5]
+yaw = 0
+skin = "default:12"
+lines = ["&e&lCLICK TO PLAY", "&bBed Wars Doubles", "&e{players:doubles} Players"]
+click = { play = "doubles" }
+
+[[npc]]
+id = "3s"
+at = [0.5, 88, 12.5]
+yaw = 0
+skin = "default:14"
+lines = ["&e&lCLICK TO PLAY", "&bBed Wars 3v3v3v3", "&e{players:3s} Players"]
+click = { play = "3s" }
+
+[[npc]]
+id = "4s"
+at = [3.5, 88, 12.5]
+yaw = 0
+skin = "default:16"
+lines = ["&e&lCLICK TO PLAY", "&bBed Wars 4v4v4v4", "&e{players:4s} Players"]
+click = { play = "4s" }
+
+[[npc]]
+id = "4v4"
+at = [6.5, 88, 13.5]
+yaw = 0
+skin = "default:10"
+lines = ["&e&lCLICK TO PLAY", "&bBed Wars 4v4", "&e{players:4v4} Players"]
+click = { play = "4v4" }
+
+[[board]]
+id = "wins"
+at = [-6.5, 88.5, 22.5]
+shows = "wins"
+places = 10
+
+[[board]]
+id = "final_kills"
+at = [-6.5, 88.5, 17.5]
+shows = "final_kills"
+places = 10
+
+[[board]]
+id = "level"
+at = [7.5, 88.5, 22.5]
+shows = "level"
+places = 10
+
+[[board]]
+id = "own"
+at = [7.5, 88.5, 17.5]
+shows = "own"
+places = 10
+
+# Purple, to the Echo ruins.
+[[gate]]
+id = "ruins"
+from = [-28, 88, -16]
+to = [-28, 91, -10]
+leads = { at = [0.5, 94, -97.5], yaw = 180 }
+
+# Sky blue, to the Blossom orchard.
+[[gate]]
+id = "orchard"
+from = [-28, 88, 10]
+to = [-28, 91, 16]
+leads = { at = [-98.5, 91, 0.5], yaw = 90 }
+
+# Lime, to the Star observatory.
+[[gate]]
+id = "observatory"
+from = [28, 88, -16]
+to = [28, 91, -10]
+leads = { at = [99.5, 93, 0.5], yaw = 270 }
+
+# Amber, to Bellmarket.
+[[gate]]
+id = "village"
+from = [28, 88, 10]
+to = [28, 91, 16]
+leads = { at = [0.5, 90, 98.5], yaw = 0 }
+
+# The end of the jump course, back to the start.
+[[gate]]
+id = "jump_course"
+from = [58, 99, -96]
+to = [60, 101, -94]
+leads = { at = [0.5, 88, 31.5], yaw = 180 }

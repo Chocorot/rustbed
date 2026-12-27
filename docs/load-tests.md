@@ -4,6 +4,21 @@ How many players the server holds, and what was learned by pushing it to its
 limit. [Hosting](hosting.md#how-many-players) has the short answer for a host. Add
 a section for each new test, with the commit that was measured.
 
+## 27 December 2026, Asterfall as the lobby
+
+The new lobby is about 350 blocks wide with its empty edge, the old one was a single
+island. "Old lobby" is `eafaaa8`, "Asterfall" the commit that brought it. Measured as
+below, one run each.
+
+| Players | Ticks/s old lobby | Asterfall | Cores old lobby | Asterfall | Memory old lobby | Asterfall | Mbit/s old lobby | Asterfall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | | | | | 77 MB | 106 MB | | |
+| 100 | 19.2 | 19.0 | 0.3 | 0.5 | 105 MB | 246 MB | 12 | 17 |
+| 300 | 18.8 | 18.8 | 0.6 | 1.1 | 192 MB | 512 MB | 88 | 100 |
+| 600 | 19.0 | 18.7 | 1.2 | 1.9 | 389 MB | 969 MB | 249 | 273 |
+
+It stays at full speed, for more than twice the memory. More than 600 was not tried.
+
 ## 27 December 2026
 
 **Result:** nearly 1000 players at full speed, in the lobby or in Solo matches. The

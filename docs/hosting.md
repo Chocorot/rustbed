@@ -168,9 +168,9 @@ who walk and swing but do not fight, build or shop. There were no bots.
 
 | Players | Processor cores | Memory | Upload |
 | --- | --- | --- | --- |
-| 100 in the lobby | 0.3 | 105 MB | 12 Mbit/s |
-| 300 in the lobby | 0.6 | 190 MB | 87 Mbit/s |
-| 600 in the lobby | 1.0 | 390 MB | 250 Mbit/s |
+| 100 in the lobby | 0.5 | 250 MB | 17 Mbit/s |
+| 300 in the lobby | 1.0 | 510 MB | 100 Mbit/s |
+| 600 in the lobby | 1.9 | 970 MB | 275 Mbit/s |
 | 128 in Solo matches | 0.4 | 270 MB | 7 Mbit/s |
 | 512 in Solo matches | 1 | 600 to 850 MB | 25 Mbit/s |
 

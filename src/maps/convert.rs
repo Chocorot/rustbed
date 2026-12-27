@@ -6,10 +6,11 @@ use valence::prelude::*;
 
 use super::nbt::{child, compounds, int, string};
 
-/// Names that changed, and blocks whose likeness no rule below would find.
+/// The same blocks under the names that they have since.
+const SAME: &[(&str, &str)] = &[("short_grass", "grass"), ("iron_chain", "chain")];
+
+/// Blocks whose likeness no rule below would find.
 const RENAMED: &[(&str, &str)] = &[
-    ("short_grass", "grass"),
-    ("iron_chain", "chain"),
     ("tall_dry_grass", "dead_bush"),
     ("short_dry_grass", "dead_bush"),
     ("leaf_litter", "air"),
@@ -144,6 +145,8 @@ pub fn block<'a>(
     properties: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> (BlockState, Option<&'static str>) {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    let same = SAME.iter().find(|(new, _)| *new == name);
+    let name = same.map_or(name, |(_, old)| *old);
     let (kind, stand_in) = match BlockKind::from_str(name) {
         Some(kind) => (kind, None),
         None => {

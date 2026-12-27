@@ -190,10 +190,14 @@ pub fn bundle(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     out.finish().expect("writing to memory")
 }
 
-/// Tells files apart by their names and all that is in them.
+/// Tells files apart by their names and all that is in them. A `places.toml` that
+/// nobody changed does not count: Rustbed adds one to a map that has none.
 pub fn digest(files: &BTreeMap<String, Vec<u8>>) -> String {
     let mut hash = Sha256::new();
-    for (name, bytes) in files {
+    let added = |name: &str, bytes: &[u8]| {
+        name == places::NAME && std::str::from_utf8(bytes).is_ok_and(places::untouched)
+    };
+    for (name, bytes) in files.iter().filter(|(name, bytes)| !added(name, bytes)) {
         for part in [name.as_bytes(), bytes] {
             hash.update((part.len() as u32).to_be_bytes());
             hash.update(part);
@@ -203,7 +207,7 @@ pub fn digest(files: &BTreeMap<String, Vec<u8>>) -> String {
     hash[..8].iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The digest of a folder that holds exactly files of these names.
+/// The digest of a folder that holds only files of these names.
 fn digest_of(folder: &Path, names: &BTreeMap<String, Vec<u8>>) -> Option<String> {
     let mut files = BTreeMap::new();
     let mut open = vec![folder.to_owned()];
@@ -219,15 +223,9 @@ fn digest_of(folder: &Path, names: &BTreeMap<String, Vec<u8>>) -> Option<String>
             let inside = path.strip_prefix(folder).ok()?;
             let parts = inside.iter().map(|part| part.to_str());
             let name = parts.collect::<Option<Vec<_>>>()?.join("/");
-            // Rustbed adds this one, and it goes along if nobody changed it.
-            if kind.is_file() && name == places::NAME && !names.contains_key(&name) {
-                let text = fs::read_to_string(&path).ok()?;
-                if places::untouched(&text) {
-                    continue;
-                }
-            }
             // Something of the host's. This also ends the search in time.
-            if !kind.is_file() || !names.contains_key(&name) {
+            let known = names.contains_key(&name) || name == places::NAME;
+            if !kind.is_file() || !known {
                 return None;
             }
             files.insert(name, fs::read(path).ok()?);

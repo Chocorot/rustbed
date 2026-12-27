@@ -25,7 +25,7 @@ macro_rules! included {
     };
 }
 
-/// The maps that come with the server, made by `tools/make_maps.py`, and those of
+/// The lobby, packed by `tools/pack_lobby.py`, the maps that `tools/make_maps.py` makes, and those of
 /// the Overcast Community, which `tools/convert_pgm.py` converts. The latter
 /// carry their authors and license in `CREDITS.txt`.
 pub const INCLUDED: &[(&str, &[u8])] = included!(
@@ -60,6 +60,7 @@ pub const INCLUDED: &[(&str, &[u8])] = included!(
 /// theirs get the new one.
 const EARLIER: &[(&str, &str)] = &[
     ("lobby", "bf0f157f075be25c"),
+    ("lobby", "07b4e22087ca6ef7"),
     ("amber_orchard", "3e8a575af46e4257"),
     ("dune_ruins", "d04cb27f032d8e40"),
     ("frost_harbor", "d22fce006e6ef2f2"),

@@ -152,37 +152,40 @@ fn the_first_file_says_what_the_signs_say() {
 fn an_update_replaces_a_map_only_if_its_places_were_not_changed() {
     let folder = crate::game::support::Folder::new("places-update");
     let (name, bundle) = INCLUDED[0];
-    let old = files::unbundle(bundle).unwrap();
-    let digest = files::digest(&old);
-    let mut new = old.clone();
+    let with = files::unbundle(bundle).unwrap();
+    // As lobbies were packed before: Rustbed wrote their file.
+    let mut without = with.clone();
+    without.remove(NAME);
+    let digest = files::digest(&with);
+    assert_eq!(digest, files::digest(&without));
+    let mut new = with.clone();
     new.insert("map.toml".into(), b"name = \"Newer\"\n".to_vec());
     let rates = Default::default();
-    for touched in [false, true] {
+    let all = [&without, &with].map(|old| [(old, false), (old, true)]);
+    for (old, touched) in all.into_iter().flatten() {
         let map = folder.0.join(name);
         let _ = std::fs::remove_dir_all(&map);
-        files::unpack(&old, &map, &[]).unwrap();
+        files::unpack(old, &map, &[]).unwrap();
         library::load_entry(&folder.0, name, &rates, "lobby").unwrap();
         let path = map.join(NAME);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            untouched(&text) && text.contains("shows = \"own\""),
-            "{text}"
-        );
+        assert!(untouched(&text), "{text}");
         if touched {
-            std::fs::write(&path, text.replace("yaw = 0", "yaw = 1")).unwrap();
+            std::fs::write(&path, text.replace("# at ", "# At ")).unwrap();
         }
         files::unpack(&new, &map, &[&digest]).unwrap();
         let settings = std::fs::read_to_string(map.join("map.toml")).unwrap();
         assert_eq!(settings.contains("Newer"), !touched);
-        assert_eq!(path.exists(), touched);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(untouched(&text), !touched);
     }
 }
 
 #[test]
-fn the_file_of_a_lobby_decides_over_its_signs() {
+fn a_lobby_whose_file_has_a_mistake_still_loads() {
     let mut files = files::unbundle(INCLUDED[0].1).unwrap();
     files.insert(NAME.into(), FILE.as_bytes().to_vec());
-    let load = |files| library::load("lobby", &Files::Memory(files), None, false);
+    let load = |files| library::load("lobby", &Files::Memory(files), None, true);
     let report = load(files.clone());
     let lobby = report.lobby.unwrap();
     assert_eq!((lobby.spawn, lobby.yaw), ([0.5, 65.0, 4.5], 180.0));
@@ -190,6 +193,47 @@ fn the_file_of_a_lobby_decides_over_its_signs() {
     // One with a mistake is not used, and is named.
     files.insert(NAME.into(), b"spawn = 5".to_vec());
     let report = load(files);
-    assert_eq!(report.lobby.unwrap().places, included_lobby());
+    let left = report.lobby.unwrap().places;
+    assert!(left.spawn.is_some() && left.npcs.is_empty());
     assert_eq!(report.misplaced.len(), 1);
+}
+
+#[test]
+fn the_signs_of_a_lobby_without_a_file_place_what_stands_there() {
+    use crate::maps::{check::Findings, lobby, markers, source};
+    let mut world = source::Source::default();
+    let floor = (-9..9).flat_map(|x| (-9..9).map(move |z| BlockPos::new(x, 64, z)));
+    for pos in floor {
+        world.set(pos, BlockState::STONE).unwrap();
+    }
+    let signs = [
+        ([0, 65, 5], "[lobby]", ""),
+        ([-4, 65, 0], "[play]", "solo"),
+        ([4, 65, 0], "[play]", "chess"),
+        ([-4, 65, 4], "[board]", ""),
+        ([4, 65, 4], "[stats]", ""),
+    ];
+    for (pos, first, second) in signs {
+        let lines = [first.into(), second.into(), String::new(), String::new()];
+        let (pos, yaw) = (pos.into(), 180.0);
+        world.sign(source::Sign { pos, yaw, lines }).unwrap();
+    }
+    let mut findings = Findings::default();
+    let markers = markers::take(&mut world, &mut findings);
+    let lobby = lobby::build("lobby", world, &markers, None, &mut findings).unwrap();
+    assert_eq!((lobby.spawn, lobby.yaw), ([0.5, 65.0, 5.5], 180.0));
+    let [guide] = lobby.places.npcs.as_slice() else {
+        panic!("one guide");
+    };
+    assert_eq!(guide.click, Click::Play(Mode::Solo));
+    let shows: Vec<_> = lobby
+        .places
+        .boards
+        .iter()
+        .map(|board| board.shows)
+        .collect();
+    assert_eq!(shows, [Shows::Wins, Shows::Own]);
+    let found: Vec<_> = findings.0.iter().map(|one| one.text.as_str()).collect();
+    assert!(found.iter().any(|text| text.contains("[play] at 4 65 0")));
+    assert_eq!(parse(&lobby.places.write()).unwrap(), lobby.places);
 }

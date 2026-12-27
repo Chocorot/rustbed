@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the maps that come with Rustbed, the same every time.
+"""Builds the maps made for Rustbed, the same every time. The lobby is not one of
+them: see tools/pack_lobby.py.
 
     python3 tools/make_maps.py                  write src/maps/included/
     python3 tools/make_maps.py --render DIR     also draw pictures of them
@@ -29,12 +30,10 @@ def build(name, title, make):
     blocks = make()
     blocks.connect()
     teams = sum(1 for lines in blocks.signs.values() if lines[0] == "[spawn]")
-    modes = ", ".join(f'"{mode}"' for mode in MODES.get(teams, ()))
+    modes = ", ".join(f'"{mode}"' for mode in MODES[teams])
     toml = f'name = "{title}"\nauthor = "Rustbed"\nmodes = [{modes}]\n'
-    if teams:
-        toml += SETTINGS.read_text()
-    spawn = (0, 101, 0) if teams else (0, 65, 16)
-    return blocks, java.world(blocks, title, spawn, toml)
+    toml += SETTINGS.read_text()
+    return blocks, java.world(blocks, title, (0, 101, 0), toml)
 
 
 def main():
@@ -61,18 +60,15 @@ def main():
             render.top(blocks, args.render / f"{name}-top.png")
             render.slant(blocks, args.render / f"{name}-slant.png",
                          lambda x, y, z: y < 96, 4)
-            if name == "lobby":
-                render.slant(blocks, args.render / f"{name}-close.png", scale=8)
-            else:
-                north = min(z for (x, y, z), lines in blocks.signs.items()
-                            if lines[0] == "[spawn]")
-                xs = [x for (x, y, z), lines in blocks.signs.items()
-                      if lines[0] == "[spawn]" and z == north]
-                render.slant(blocks, args.render / f"{name}-base.png",
-                             lambda x, y, z: abs(x - xs[0]) < 17 and abs(z - north - 3) < 20
-                             and y < 96, 10)
-                render.slant(blocks, args.render / f"{name}-middle.png",
-                             lambda x, y, z: abs(x) < 28 and abs(z) < 28 and y < 96, 8)
+            north = min(z for (x, y, z), lines in blocks.signs.items()
+                        if lines[0] == "[spawn]")
+            xs = [x for (x, y, z), lines in blocks.signs.items()
+                  if lines[0] == "[spawn]" and z == north]
+            render.slant(blocks, args.render / f"{name}-base.png",
+                         lambda x, y, z: abs(x - xs[0]) < 17 and abs(z - north - 3) < 20
+                         and y < 96, 10)
+            render.slant(blocks, args.render / f"{name}-middle.png",
+                         lambda x, y, z: abs(x) < 28 and abs(z) < 28 and y < 96, 8)
 
 
 if __name__ == "__main__":

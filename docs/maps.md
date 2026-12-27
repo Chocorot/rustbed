@@ -147,6 +147,23 @@ world. After that the signs do nothing:
 | `[stats]` | | Where players see their own numbers |
 | `[board]` | | A leaderboard. Three of them: wins, final kills, level |
 
+The included lobby is **Asterfall**, five islands around a basilica. Four colored
+gates at its plaza lead to the outer islands, and the end of the jump course beside
+the ruins leads back to the start. They are the `[[gate]]` entries of its
+`places.toml`. To pack another version of it into the program, change
+`tools/lobby/` if something stands elsewhere and give the zipped world to:
+
+```sh
+python3 -I tools/pack_lobby.py Asterfall-Java.zip
+```
+
+Data packs of a world do nothing in Rustbed, so the packer leaves them out. It also
+puts the world 32 blocks lower, so heights are 32 less than in Asterfall's own
+guide: old releases draw their clouds at height 128, before the eyes of whoever
+stands at 120. Keep that in mind for a high lobby or map of your own.
+Releases before 1.17 have no copper, deepslate or cherry trees and show the
+nearest blocks they have.
+
 Changed blocks of the lobby apply after a `reload`, which sends everyone in it to
 its start. `/setlobby <map>` uses [another map](customize.md#a-lobby-of-your-own).
 

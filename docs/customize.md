@@ -57,9 +57,9 @@ places = 10
 # Only in a lobby: whoever walks into these blocks comes out somewhere else.
 [[gate]]
 id = "ruins"
-from = [-28, 120, -16]
-to = [-28, 123, -10]
-leads = { at = [0.5, 126, -97.5], yaw = 180 }
+from = [-28, 88, -16]
+to = [-28, 91, -10]
+leads = { at = [0.5, 94, -97.5], yaw = 180 }
 ```
 
 | Line | Means |

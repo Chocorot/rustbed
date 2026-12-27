@@ -87,6 +87,7 @@ fn every_included_map_passes_the_check_without_findings() {
     }
     let lobby = reports[0].lobby.as_ref().unwrap();
     assert_eq!((lobby.places.npcs.len(), lobby.places.boards.len()), (5, 4));
+    assert_eq!(lobby.places.gates.len(), 5);
 }
 
 #[test]
@@ -315,8 +316,6 @@ fn signs_of_every_age_are_read() {
 #[test]
 fn newer_blocks_become_similar_ones() {
     for (new, known) in [
-        ("short_grass", BlockState::GRASS),
-        ("iron_chain", BlockState::CHAIN),
         ("tuff_bricks", BlockState::STONE_BRICKS),
         ("waxed_copper_grate", BlockState::IRON_BARS),
         ("pale_oak_planks", BlockState::BIRCH_PLANKS),
@@ -327,6 +326,13 @@ fn newer_blocks_become_similar_ones() {
         let (state, stand_in) = convert::block(&format!("minecraft:{new}"), std::iter::empty());
         assert_eq!(state, known, "{new}");
         assert!(stand_in.is_some(), "{new}");
+    }
+    // Only the name is new, so there is nothing to tell.
+    for (new, known) in [
+        ("short_grass", BlockState::GRASS),
+        ("iron_chain", BlockState::CHAIN),
+    ] {
+        assert_eq!(convert::block(new, std::iter::empty()), (known, None));
     }
     let properties = [("facing", "west"), ("half", "top"), ("nonsense", "1")];
     let (stairs, _) = convert::block("tuff_stairs", properties.into_iter());
