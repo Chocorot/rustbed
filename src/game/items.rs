@@ -346,6 +346,13 @@ pub struct Gear {
 }
 
 impl Gear {
+    /// Wears and owns what `other` does, for a lesson.
+    #[cfg(any(test, feature = "train"))]
+    pub fn replace(&mut self, other: Self) {
+        (self.armor, self.pickaxe) = (other.armor, other.pickaxe);
+        (self.axe, self.shears) = (other.axe, other.shears);
+    }
+
     /// The gear of someone who comes back after a disconnection, which costs
     /// what a death does.
     pub fn after_absence(mut self) -> Self {
