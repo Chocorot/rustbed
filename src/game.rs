@@ -51,6 +51,7 @@ pub mod traps;
 pub mod ui;
 pub mod upgrades;
 pub mod utility;
+pub mod water;
 
 #[cfg(test)]
 mod soak;
@@ -156,7 +157,7 @@ impl Plugin for GamePlugin {
                 party::plugin,
                 friends::plugin,
                 traps::plugin,
-                utility::plugin,
+                (utility::plugin, water::plugin),
                 tower::plugin,
                 mobs::plugin,
                 operator::plugin,

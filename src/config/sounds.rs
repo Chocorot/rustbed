@@ -53,6 +53,7 @@ cues! {
     Egg "egg"
     Thrown "thrown"
     Water "water"
+    Tower "tower"
 }
 
 /// A sound and its pitch, or silence.

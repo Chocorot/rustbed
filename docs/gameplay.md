@@ -167,9 +167,10 @@ Right-click the chests at a base.
   from explosions. It stays until a sponge or a block on its source ends it, and
   keeps out of protected places.
 - **Sponge:** removes poured water within 3 blocks.
-- **Pop-up tower:** right-click the ground. A small wool tower with a door facing
-  you and a ladder is built, one at a time for each player. Protected and taken
-  places are left out.
+- **Pop-up tower:** right-click the ground. A narrow shaft of wool with a door facing
+  you rises in about 3 seconds, with a ladder from the block you clicked to a wide roof
+  with battlements. One at a time for each player. Protected and taken places are left
+  out.
 - **Bed bug:** a silverfish for 15 s, where your snowball lands. Up to 5.
 - **Dream defender:** an iron golem for 4 minutes. Up to 3.
   Both chase the nearest enemy, show their time left and can be killed.

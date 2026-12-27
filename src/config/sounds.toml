@@ -56,3 +56,5 @@ egg = "entity.egg.throw 0.4"
 thrown = "entity.snowball.throw 0.4"
 # A bucket that someone else empties.
 water = "item.bucket.empty"
+# A pop-up tower, again and again while it grows.
+tower = "entity.chicken.egg"

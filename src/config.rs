@@ -734,8 +734,9 @@ dream_defender_most = 3
 stored_by_punch = ["iron_ingot", "gold_ingot", "diamond", "emerald"]
 # How long magic milk keeps traps quiet.
 milk_ticks = 600
-# How long placed water stays, and how far a sponge soaks it up.
-water_ticks = 100
+# After how long poured water dries by itself (0: never), and how far a sponge
+# soaks it up.
+water_ticks = 0
 sponge_reach = 3
 # A golden apple, and the half hearts of each level of Absorption.
 apple_regeneration_level = 2

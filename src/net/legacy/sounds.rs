@@ -42,6 +42,7 @@ pub(in crate::net) fn old_name(modern: &str) -> Option<&'static str> {
         "entity.blaze.death" => "mob.blaze.death",
         "entity.blaze.shoot" => "mob.ghast.fireball",
         "entity.ghast.shoot" => "mob.ghast.fireball",
+        "entity.chicken.egg" => "mob.chicken.plop",
         "entity.creeper.primed" => "creeper.primed",
         "entity.ender_dragon.growl" => "mob.enderdragon.growl",
         "entity.ender_dragon.flap" => "mob.enderdragon.wings",

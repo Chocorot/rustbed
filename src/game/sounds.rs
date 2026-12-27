@@ -340,6 +340,7 @@ fn world(
     mut closed: EventReader<ChestClosed>,
     mut launched: EventReader<ProjectileLaunched>,
     mut poured: EventReader<WaterPoured>,
+    mut grown: EventReader<TowerGrown>,
     mut listeners: Listeners,
 ) {
     let opened = opened.read().map(|e| {
@@ -365,7 +366,11 @@ fn world(
         };
         (event.id, event.position, cue)
     });
-    for (id, at, cue) in opened.chain(closed).chain(launched) {
+    let grown = grown
+        .read()
+        .map(|e| (e.id, arena::center(e.pos), Cue::Tower));
+    let all = opened.chain(closed).chain(launched).chain(grown);
+    for (id, at, cue) in all {
         let tone = listeners.sounds.get(cue);
         listeners.each(id, |_, client, _, _| tell(client, at, tone));
     }

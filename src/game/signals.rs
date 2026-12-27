@@ -252,6 +252,13 @@ pub struct BlockBroken {
     pub block: BlockState,
 }
 
+/// A pop-up tower got blocks here.
+#[derive(Event, Clone, Debug)]
+pub struct TowerGrown {
+    pub id: MatchId,
+    pub pos: BlockPos,
+}
+
 /// A bucket was emptied. The client of that player has played the sound.
 #[derive(Event, Clone, Debug)]
 pub struct WaterPoured {
@@ -333,6 +340,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_event::<BlockPlaced>()
         .add_event::<BlockBroken>()
         .add_event::<WaterPoured>()
+        .add_event::<TowerGrown>()
         .add_event::<TimelineReached>()
         .add_event::<TrapTriggered>()
         .add_event::<ChestOpened>()
