@@ -195,6 +195,7 @@ Learned the hard way:
   or the layer of the lobby) and replaces only what differs, at once, whenever a
   `Scenery` or the `Lobby` changes. So to change what stands somewhere, change
   those; never spawn a character yourself.
+- `Places::gates` are not scenery: `player::pass_gates` reads them from the `Lobby`.
 - A text with a value of the viewer, such as `{player}`, is sent to each client as
   its own entities. One without is a normal `Hologram`.
 - `server/editor.rs` has the commands for all this. They change the text of the file

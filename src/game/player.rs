@@ -525,6 +525,25 @@ fn watch_falls(
     }
 }
 
+/// Takes whoever walks into a gate of the lobby to where it leads.
+fn pass_gates(lobby: Res<Lobby>, mut players: Query<PlayerQuery, Without<Despawned>>) {
+    if lobby.places.gates.is_empty() {
+        return;
+    }
+    for mut entry in &mut players {
+        if entry.player.life != Life::Lobby {
+            continue;
+        }
+        let feet = entry.position.0;
+        let mut gates = lobby.places.gates.iter();
+        if let Some(gate) = gates.find(|gate| gate.touches(feet)) {
+            entry.look.yaw = gate.leads.yaw;
+            entry.look.pitch = 0.0;
+            teleport(&mut entry, gate.leads.at.into());
+        }
+    }
+}
+
 /// Follows falls, for every packet: a tick may bring several, and the last
 /// height in the air decides.
 fn follow_falls(mut moves: EventReader<MovementEvent>, mut players: Query<&mut Player>) {
@@ -648,7 +667,7 @@ pub(super) fn plugin(app: &mut App) {
                     .chain()
                     .in_set(GameSet::Input),
                 leave_command.in_set(GameSet::Act),
-                watch_falls.in_set(GameSet::Simulate),
+                (watch_falls, pass_gates).chain().in_set(GameSet::Simulate),
                 (spoils, respawn_countdown)
                     .in_set(GameSet::Lifecycle)
                     .before(LifeSystems),

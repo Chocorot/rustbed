@@ -17,6 +17,7 @@ use valence::protocol::profile::Property;
 
 use super::files::Files;
 use crate::arena::Mode;
+use crate::map::Region;
 use crate::template::Template;
 
 pub const NAME: &str = "places.toml";
@@ -136,6 +137,29 @@ pub struct BoardPlace {
     pub places: usize,
 }
 
+/// Blocks that take whoever walks into them to another place of the lobby.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gate {
+    pub id: String,
+    pub blocks: Region,
+    pub leads: Spot,
+}
+
+impl Gate {
+    /// Whether a player with their feet here touches it.
+    pub fn touches(&self, feet: DVec3) -> bool {
+        /// Half as wide as a player.
+        const WIDE: f64 = 0.3;
+        let (min, max) = (self.blocks.min, self.blocks.max);
+        let across = |at: f64, min: i32, max: i32| {
+            at + WIDE > f64::from(min) && at - WIDE < f64::from(max) + 1.0
+        };
+        across(feet.x, min.x, max.x)
+            && across(feet.z, min.z, max.z)
+            && (f64::from(min.y)..f64::from(max.y) + 1.0).contains(&feet.y)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Places {
     /// Where players arrive, in a lobby.
@@ -145,6 +169,8 @@ pub struct Places {
     pub keepers: [Keeper; 2],
     pub texts: Vec<TextPlace>,
     pub boards: Vec<BoardPlace>,
+    /// Only in a lobby.
+    pub gates: Vec<Gate>,
 }
 
 fn text(source: &str) -> Template {
@@ -206,6 +232,7 @@ struct RawFile {
     npc: Vec<Spanned<RawNpc>>,
     text: Vec<Spanned<RawText>>,
     board: Vec<Spanned<RawBoard>>,
+    gate: Vec<Spanned<RawGate>>,
 }
 
 #[derive(Deserialize)]
@@ -263,6 +290,35 @@ struct RawBoard {
     shows: Shows,
     #[serde(default = "ten")]
     places: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGate {
+    id: String,
+    from: [i32; 3],
+    to: [i32; 3],
+    leads: RawSpot,
+}
+
+impl RawGate {
+    fn place(self) -> Result<Gate, String> {
+        for corner in [self.from, self.to] {
+            position(corner.map(f64::from)).map_err(|_| "from or to is too far away")?;
+        }
+        let corner = |pick: fn(i32, i32) -> i32| {
+            let [x, y, z] = std::array::from_fn(|i| pick(self.from[i], self.to[i]));
+            BlockPos::new(x, y, z)
+        };
+        Ok(Gate {
+            blocks: Region {
+                min: corner(i32::min),
+                max: corner(i32::max),
+            },
+            leads: spot(self.leads.at, self.leads.yaw).map_err(|what| format!("leads: {what}"))?,
+            id: self.id,
+        })
+    }
 }
 
 fn ten() -> usize {
@@ -499,6 +555,29 @@ pub fn parse(source: &str) -> Result<Places, Vec<String>> {
             }))
         },
     );
+    let starts: Vec<_> = raw
+        .gate
+        .iter()
+        .map(|gate| (gate.get_ref().id.clone(), gate.span().start))
+        .collect();
+    places.gates = reader.all(
+        "gate",
+        raw.gate,
+        |gate| &gate.id,
+        |gate| {
+            if !arrives {
+                return Err("only a lobby has gates, and this file has no spawn".into());
+            }
+            gate.place().map(Some)
+        },
+    );
+    // Whoever came out in a gate would be sent on for ever.
+    let into = |gate: &&Gate| places.gates.iter().any(|g| g.touches(gate.leads.at));
+    if let Some(gate) = places.gates.iter().find(into) {
+        let start = starts.iter().find(|(id, _)| *id == gate.id);
+        let what = format!("gate {}: it leads into a gate", gate.id);
+        reader.say(start.map_or(0, |(_, start)| *start), what);
+    }
     if reader.wrong.is_empty() {
         Ok(places)
     } else {
@@ -646,6 +725,17 @@ impl Places {
                 quoted(&text.id),
                 array(text.at),
                 list(&text.lines)
+            ));
+        }
+        for gate in &self.gates {
+            let corner = |pos: BlockPos| format!("[{}, {}, {}]", pos.x, pos.y, pos.z);
+            out.push_str(&format!(
+                "\n[[gate]]\nid = {}\nfrom = {}\nto = {}\nleads = {{ at = {}, yaw = {} }}\n",
+                quoted(&gate.id),
+                corner(gate.blocks.min),
+                corner(gate.blocks.max),
+                array(gate.leads.at),
+                gate.leads.yaw
             ));
         }
         out

@@ -53,6 +53,13 @@ id = "wins"
 at = [-8.5, 65.5, -8.5]
 shows = "wins"
 places = 10
+
+# Only in a lobby: whoever walks into these blocks comes out somewhere else.
+[[gate]]
+id = "ruins"
+from = [-28, 120, -16]
+to = [-28, 123, -10]
+leads = { at = [0.5, 126, -97.5], yaw = 180 }
 ```
 
 | Line | Means |
@@ -65,6 +72,8 @@ places = 10
 | `click` | What a right click does, see below. Without it, nothing |
 | `shows` | `wins`, `final_kills`, `level`, `beds` or `kills`: the best players. `own`: the numbers of whoever looks |
 | `places` | How many players a board lists, 1 to 20 |
+| `from`, `to` | Two opposite corners of the blocks of a gate, both included. Whole numbers |
+| `leads` | Where a gate puts players, and which way they look. Not into a gate |
 
 | `click =` | Does |
 | --- | --- |
@@ -119,6 +128,7 @@ map of the match you are in. Comments in the file stay.
 - **Skins** of players are looked up at Mojang once and then kept in the file. If
   that fails, the character keeps the skin it had and you are told. A name that you
   write into the file yourself is looked up when the file is read.
+- Gates have no command: write them into the file, then `/reload`.
 - In the console the commands work on the lobby, except those that need a place to
   stand.
 

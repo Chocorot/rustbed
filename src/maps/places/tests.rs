@@ -29,6 +29,12 @@ lines = ["&6Welcome"]
 id = "best"
 at = [-8.5, 65, -8.5]
 shows = "final_kills"
+
+[[gate]]
+id = "ruins"
+from = [9, 67, -4]
+to = [9, 65, 2]
+leads = { at = [20.5, 70, 0.5], yaw = 90 }
 "#;
 
 fn included_lobby() -> Places {
@@ -58,6 +64,19 @@ fn a_file_is_read_as_it_is_meant() {
         (places.boards[0].shows, places.boards[0].places),
         (Shows::FinalKills, 10)
     );
+    let gate = &places.gates[0];
+    assert_eq!(gate.blocks.min, BlockPos::new(9, 65, -4));
+    assert_eq!(gate.blocks.max, BlockPos::new(9, 67, 2));
+    assert_eq!(gate.leads.yaw, 90.0);
+    for (x, y, z, touches) in [
+        (8.6, 65.0, 0.0, false),
+        (8.8, 65.0, 0.0, true),
+        (10.2, 67.9, 3.2, true),
+        (9.5, 68.0, 0.0, false),
+        (9.5, 65.0, 3.4, false),
+    ] {
+        assert_eq!(gate.touches(DVec3::new(x, y, z)), touches, "{x} {y} {z}");
+    }
     // Nothing at all is fine too.
     assert_eq!(parse("").unwrap(), Places::default());
 }
@@ -78,6 +97,16 @@ fn every_mistake_is_named_with_its_line() {
     assert!(wrong("[[text]]\nid = \"A b\"\nat = [0, 65, 0]\nlines = []").contains("small letters"));
     let twice = "[[text]]\nid = \"a\"\nat = [0, 65, 0]\nlines = []\n".repeat(2);
     assert!(wrong(&twice).contains("line 5: there are two"));
+    let gate = |start: &str, x: i32| {
+        wrong(&format!(
+            "{start}\n[[gate]]\nid = \"a\"\nfrom = [0, 65, 0]\nto = [0, 67, 0]\n\
+             leads = {{ at = [{x}, 65, 0] }}\n"
+        ))
+    };
+    let lobby = "spawn = { at = [9, 65, 9] }";
+    assert!(gate("", 5).contains("line 2: gate a: only a lobby"));
+    assert!(gate(lobby, 0).contains("line 2: gate a: it leads into a gate"));
+    assert!(gate(lobby, 40_000).contains("line 2: gate a: leads: at is too far"));
     // All of them at once.
     let both = "[[npc]]\nid = \"a\"\n[[npc]]\nid = \"b\"\n";
     assert_eq!(parse(both).unwrap_err().len(), 2);

@@ -84,6 +84,10 @@ pub fn build(
         let what = format!("the character {}", npc.id);
         findings.stands(&source.blocks, npc.spot.at.into(), &what, false);
     }
+    for gate in &places.gates {
+        let what = format!("where the gate {} leads", gate.id);
+        findings.stands(&source.blocks, gate.leads.at.into(), &what, false);
+    }
     let mut lobby = Lobby {
         name: name.into(),
         spawn: spawn.at.into(),
