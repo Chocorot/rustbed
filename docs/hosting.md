@@ -172,6 +172,7 @@ who walk and swing but do not fight, build or shop. There were no bots.
 | 512 in Solo matches | 1 | 600 to 850 MB | 25 Mbit/s |
 
 - All of these ran at full speed. Real matches cost more, so leave room.
+  [Load tests](load-tests.md) has all numbers, up to 995 players.
 - The upload of your line is the first limit, and a full lobby needs the most:
   everyone there is shown everyone else. With more than 30 players in the lobby,
   their moves are therefore sent less often. Matches are not changed.

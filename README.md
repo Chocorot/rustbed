@@ -23,6 +23,7 @@ with 1.8-style combat, many arenas, and Hypixel-style commands.
 | [Making it yours](docs/customize.md) | Change characters, texts and boards |
 | [Maps](docs/maps.md) | Build your own maps |
 | [Architecture](docs/architecture.md) | Change the code |
+| [Load tests](docs/load-tests.md) | See how many players it holds, and why |
 | [Bots](docs/bots.md) | See how the bots work and what each level can do |
 | [Training](docs/training.md) | Train the bots |
 | [Roadmap](docs/roadmap.md) | See what is planned: ranks and trained bots |
