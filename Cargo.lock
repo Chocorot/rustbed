@@ -1558,6 +1558,7 @@ dependencies = [
  "reqwest",
  "ring",
  "rsa",
+ "rustc-hash",
  "serde",
  "serde_json",
  "sha1",
