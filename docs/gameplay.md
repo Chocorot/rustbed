@@ -55,8 +55,8 @@ goes. What was there is replaced, and an item that was on the page already moves
 A red pane marks an empty place. The page is saved with your profile.
 
 An item you can pay for has a green name, the others a red one. Blocks fill stacks
-you already have. A new sword goes where your sword is in the hotbar, or to the first
-slot; the old ones, the wooden one too, move to a free slot and stay yours.
+you already have. A bought sword takes the place of the wooden one, which is gone.
+Other swords stay yours, and the new one goes to a free slot.
 
 Where two prices are given, they are for Solo and Doubles, then for 3s, 4s and
 4v4.
@@ -109,8 +109,9 @@ bridge eggs behave.
   leggings and boots, and is kept for the match.
 - Shears, pickaxe and axe are kept too. A death lowers each tool one tier, never
   below the first. A new match starts from nothing.
-- Armor cannot be taken off. Every life starts with a wooden sword. It, shears and
-  tools cannot be dropped or put in chests.
+- Armor cannot be taken off. Every life starts with a wooden sword, and you get it
+  back when you have no other sword. It, shears and tools cannot be dropped or put
+  in chests.
 
 ## Team upgrades
 

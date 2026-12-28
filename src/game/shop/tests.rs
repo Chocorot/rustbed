@@ -205,52 +205,48 @@ fn two_purchases_in_a_tick_cannot_spend_the_same_iron() {
 }
 
 #[test]
-fn a_bought_sword_takes_the_first_place_and_the_old_ones_stay() {
+fn a_bought_sword_replaces_the_wooden_one_and_no_other() {
     let mut app = setup(true);
     let [(first, mut client, base), _] = solo(&mut app);
     move_player(&mut app, first, arena::feet(base.shop));
     give(&mut app, first, 9, ItemKind::IronIngot, 10);
     buy(&mut app, first, "stone_sword");
     tick(&mut app, 2);
-    assert_eq!(item(&app, first, 36), (ItemKind::StoneSword, 1));
-    let swords = |app: &App| {
+    let count = |app: &App, sword| {
         let inventory = app.world().get::<Inventory>(first).unwrap();
-        items::balance(inventory, ItemKind::WoodenSword)
+        items::balance(inventory, sword)
     };
-    assert_eq!(swords(&app), 1);
-    assert_eq!(item(&app, first, 37), (ItemKind::WoodenSword, 1));
+    assert_eq!(item(&app, first, 36), (ItemKind::StoneSword, 1));
+    assert_eq!(count(&app, ItemKind::WoodenSword), 0);
     give(&mut app, first, 9, ItemKind::GoldIngot, 7);
     buy(&mut app, first, "iron_sword");
     tick(&mut app, 2);
-    assert_eq!(item(&app, first, 36), (ItemKind::IronSword, 1));
-    let inventory = app.world().get::<Inventory>(first).unwrap();
-    assert_eq!(items::balance(inventory, ItemKind::StoneSword), 1);
-    assert_eq!(swords(&app), 1);
-    // The bought sword can be thrown away.
-    client.send(&PlayerActionC2s {
-        action: PlayerAction::DropItem,
-        position: BlockPos::new(0, 0, 0),
-        direction: Direction::Down,
-        sequence: VarInt(0),
-    });
-    tick(&mut app, 2);
-    assert_eq!(swords(&app), 1);
-    assert_eq!(thrown(&mut app).len(), 1);
-    // The wooden sword itself cannot be thrown away.
-    let held = app.world().get::<Inventory>(first).unwrap();
-    let slot = (36..45)
-        .find(|&slot| held.slot(slot).item == ItemKind::WoodenSword)
-        .unwrap();
-    client.send(&UpdateSelectedSlotC2s { slot: slot - 36 });
-    client.send(&PlayerActionC2s {
-        action: PlayerAction::DropItem,
-        position: BlockPos::new(0, 0, 0),
-        direction: Direction::Down,
-        sequence: VarInt(0),
-    });
-    tick(&mut app, 3);
-    assert_eq!(swords(&app), 1);
-    assert_eq!(thrown(&mut app).len(), 1);
+    assert_eq!(item(&app, first, 36), (ItemKind::StoneSword, 1));
+    assert_eq!(count(&app, ItemKind::IronSword), 1);
+    assert_eq!(count(&app, ItemKind::WoodenSword), 0);
+
+    // Without any other sword the wooden one is back, and it cannot be thrown away.
+    let drop_held = |app: &mut App, client: &mut MockClientHelper, slot: u16| {
+        client.send(&UpdateSelectedSlotC2s { slot: slot - 36 });
+        client.send(&PlayerActionC2s {
+            action: PlayerAction::DropItem,
+            position: BlockPos::new(0, 0, 0),
+            direction: Direction::Down,
+            sequence: VarInt(0),
+        });
+        tick(app, 3);
+    };
+    let place = |app: &App, sword| (36..45).find(|&slot| item(app, first, slot).0 == sword);
+    drop_held(&mut app, &mut client, 36);
+    assert_eq!(count(&app, ItemKind::WoodenSword), 0);
+    let iron = place(&app, ItemKind::IronSword).unwrap();
+    drop_held(&mut app, &mut client, iron);
+    assert_eq!(thrown(&mut app).len(), 2);
+    assert_eq!(count(&app, ItemKind::WoodenSword), 1);
+    let wooden = place(&app, ItemKind::WoodenSword).unwrap();
+    drop_held(&mut app, &mut client, wooden);
+    assert_eq!(thrown(&mut app).len(), 2);
+    assert_eq!(count(&app, ItemKind::WoodenSword), 1);
 }
 
 #[test]

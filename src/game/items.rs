@@ -399,10 +399,17 @@ pub fn outfit(
     }
 
     // The bound items that belong outside the armor slots.
-    // The wooden sword stays next to better ones.
-    let mut sword = bind(ItemStack::new(ItemKind::WoodenSword, 1, None));
-    enchant(&mut sword, "sharpness", sharpness);
-    let mut wanted = vec![sword];
+    // The wooden sword is there only while there is no other.
+    let mut wanted = Vec::new();
+    let bought = slots()
+        .map(|slot| inventory.slot(slot))
+        .chain([&*cursor])
+        .any(|stack| !stack.is_empty() && is_sword(stack.item) && !bound(stack));
+    if !bought {
+        let mut sword = bind(ItemStack::new(ItemKind::WoodenSword, 1, None));
+        enchant(&mut sword, "sharpness", sharpness);
+        wanted.push(sword);
+    }
     if gear.pickaxe > 0 {
         wanted.push(tool(&PICKAXES, gear.pickaxe));
     }
