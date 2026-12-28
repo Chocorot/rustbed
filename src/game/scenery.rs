@@ -332,7 +332,10 @@ fn show_own(
     let due = server.current_tick() % UPDATE_TICKS == 0;
     for (mut client, name, player, layer, profile, mut seen) in &mut viewers {
         // Not in the world yet: the client forgets what it gets before that.
-        let there = !matches!(player.life, Life::Arriving(_) | Life::Joining(_));
+        let there = !matches!(
+            player.life,
+            Life::Arriving(_) | Life::Joining(_) | Life::ComingToWatch(_)
+        );
         let here = |text: &Personal| there && text.world == layer.0;
         // Not every client forgets entities when it changes world.
         let gone = |text: &Entity| !texts.get(*text).is_ok_and(|(_, text)| here(text));

@@ -501,6 +501,8 @@ fn general(
                 | "board"
                 | "setspawn"
                 | "setlobby"
+                | "spectate"
+                | "watchbots"
         ) {
             let name = command.sender.player().and_then(|p| online.get(p).ok());
             let by = name.map_or("Console", |name| &name.0);

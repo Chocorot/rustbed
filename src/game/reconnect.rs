@@ -32,13 +32,15 @@ pub(super) struct Leaver<'a> {
     pub inventory: &'a Inventory,
     pub cursor: &'a ItemStack,
     pub gear: items::Gear,
+    /// Whether to keep a place for them.
+    pub returns: bool,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Departures<'w, 's> {
     commands: Commands<'w, 's>,
     gameplay: Res<'w, Gameplay>,
-    matches: Query<'w, 's, &'static mut Match, Without<Despawned>>,
+    pub matches: Query<'w, 's, (Entity, &'static mut Match), Without<Despawned>>,
     reserved: EventWriter<'w, SeatReserved>,
     died: EventWriter<'w, PlayerDied>,
 }
@@ -48,7 +50,7 @@ impl Departures<'_, '_> {
     /// player while their bed stands. Returns the ticks they have to come back.
     pub fn leave(&mut self, leaver: &Leaver, tick: i64) -> Option<i64> {
         let seat = leaver.player.seat()?;
-        let mut game = self.matches.get_mut(seat.id).ok()?;
+        let (_, mut game) = self.matches.get_mut(seat.id).ok()?;
         if !game.playing() || leaver.player.life == Life::Eliminated {
             return None;
         }
@@ -89,7 +91,7 @@ impl Departures<'_, '_> {
             }
         }
         let time = self.gameplay.rounds.rejoin_ticks;
-        if !bed || time <= 0 {
+        if !bed || time <= 0 || !leaver.returns {
             return None;
         }
         game.away.push(Away {
@@ -130,6 +132,7 @@ fn reserve(server: Res<Server>, gone: Query<Gone, Added<Despawned>>, mut departu
             inventory,
             cursor: &cursor.0,
             gear: gear.copied().unwrap_or_default(),
+            returns: true,
         };
         departures.leave(&leaver, server.current_tick());
     }
@@ -204,7 +207,10 @@ fn bring_back(
         match *returning {
             // Someone still on their way to another world arrives there first.
             Returning::Ask(_)
-                if matches!(entry.player.life, Life::Arriving(_) | Life::Joining(_)) => {}
+                if matches!(
+                    entry.player.life,
+                    Life::Arriving(_) | Life::Joining(_) | Life::ComingToWatch(_)
+                ) => {}
             Returning::Ask(timer) if timer.done(tick) => {
                 commands.entity(entity).remove::<Returning>();
                 if entry.player.team.is_some() {

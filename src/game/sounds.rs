@@ -75,7 +75,7 @@ impl Listeners<'_, '_> {
         let Ok(game) = self.matches.get(id) else {
             return;
         };
-        for &player in &game.roster {
+        for player in game.audience() {
             if let Ok((mut client, position, entity_id)) = self.clients.get_mut(player) {
                 hear(player, &mut client, position.0, *entity_id);
             }

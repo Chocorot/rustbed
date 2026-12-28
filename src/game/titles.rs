@@ -74,9 +74,8 @@ impl Everyone<'_, '_> {
         let Ok(game) = self.matches.get(id) else {
             return Vec::new();
         };
-        game.roster
-            .iter()
-            .map(|&entity| {
+        game.audience()
+            .map(|entity| {
                 (
                     entity,
                     self.players.get(entity).ok().and_then(|player| player.team),

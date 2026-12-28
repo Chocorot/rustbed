@@ -39,7 +39,10 @@ pub enum Life {
     Spawning(Timer),
     Alive,
     Respawning(Timer),
+    /// Out for good, or, without a team, only here to watch.
     Eliminated,
+    /// To be placed over a match, to watch it.
+    ComingToWatch(Timer),
 }
 
 /// A player's place in a match that has started.
@@ -108,6 +111,12 @@ impl Player {
     pub fn seat(&self) -> Option<Seat> {
         let id = self.match_id?;
         self.team.map(|team| Seat { id, team })
+    }
+
+    /// Whether the player only watches the match and never had a place in it.
+    pub fn watching(&self) -> bool {
+        let over_it = matches!(self.life, Life::Eliminated | Life::ComingToWatch(_));
+        self.match_id.is_some() && self.team.is_none() && over_it
     }
 
     /// Forgets the fall so far: it starts anew from this height.
@@ -349,6 +358,25 @@ pub fn enter_match(entry: &mut PlayerQueryItem, id: MatchId, tick: i64) {
     set_layer(entry, id);
 }
 
+/// Moves a player over a match, to watch it without a place in it. The match
+/// must list them in `watchers`.
+pub fn watch(
+    commands: &mut Commands,
+    entity: Entity,
+    entry: &mut PlayerQueryItem,
+    id: MatchId,
+    tick: i64,
+) {
+    commands.entity(entity).remove::<OpenInventory>();
+    combat::clear_block(entry);
+    *entry.player = Player {
+        match_id: Some(id),
+        life: Life::ComingToWatch(Timer::after(tick, 1)),
+        ..Player::default()
+    };
+    set_layer(entry, id);
+}
+
 pub fn return_to_lobby(
     commands: &mut Commands,
     entity: Entity,
@@ -458,6 +486,7 @@ pub(super) fn leave_command(
                 inventory: &entry.inventory,
                 cursor: &entry.cursor.0,
                 gear: gear.copied().unwrap_or_default(),
+                returns: true,
             };
             let kept = departures.leave(&leaver, tick);
             return_to_lobby(&mut commands, entity, &mut entry, layers.lobby, tick);
@@ -599,6 +628,14 @@ fn arrive(
                     entry.player.life = Life::Waiting;
                     settle(&mut entry, game.map.waiting_spawn, &gameplay);
                     map_menu::waiting_kit(&mut entry);
+                }
+            }
+            Life::ComingToWatch(timer) if timer.done(tick) => {
+                let id = entry.player.match_id.expect("watching a match");
+                if let Ok(game) = matches.get(id) {
+                    entry.player.life = Life::Eliminated;
+                    settle(&mut entry, game.map.spectator_spawn, &gameplay);
+                    entry.look.pitch = 60.0;
                 }
             }
             _ => {}

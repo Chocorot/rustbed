@@ -45,7 +45,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `effects` | `ApplyEffect`, and the potion effects each player has |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
-| `spectate` | The hidden layer of the dead, and the spectator items |
+| `spectate` | The hidden layer of the dead, the spectator items, and `/spectate` for ops |
 | `reconnect` | Leaving a match, kept seats, `/rejoin` |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
@@ -240,6 +240,9 @@ Learned the hard way:
 - A spectator has the `spectate::Spectator` component, or is
   `Life::Respawning`. Their entity is in another layer: leave them out of
   anything that the living can touch.
+- An op who only watches (`Player::watching`) has no team and is in
+  `Match::watchers`, not in `roster`. Send what everyone in a match sees or hears
+  to `Match::audience()`, which has both; count players with `roster`.
 
 ## Events
 
