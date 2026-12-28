@@ -3,10 +3,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context, Result};
+use getrandom::SysRng;
 use num_bigint::BigInt;
-use rand::rngs::OsRng;
 use rsa::pkcs8::{DecodePublicKey, EncodePublicKey};
-use rsa::{Pkcs1v15Encrypt, Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
+use rsa::{Pkcs1v15Encrypt, Pkcs1v15Sign, PrivateKey, PublicKey};
 use serde::Deserialize;
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
@@ -121,11 +121,11 @@ pub fn skin_of(name: &str) -> Result<Option<Property>> {
 }
 
 /// The key an account signs with, used by clients from 1.19 to 1.19.2.
-pub(super) struct PlayerKey(RsaPublicKey);
+pub(super) struct PlayerKey(PublicKey);
 
 impl PlayerKey {
     pub fn new(der: &[u8]) -> Result<Self> {
-        Ok(Self(RsaPublicKey::from_public_key_der(der)?))
+        Ok(Self(PublicKey::from_public_key_der(der)?))
     }
 }
 
@@ -141,15 +141,15 @@ pub(super) struct Challenge<'a> {
 
 #[derive(Clone)]
 pub(super) struct Online {
-    key: RsaPrivateKey,
+    key: PrivateKey,
     public_key: Vec<u8>,
     http: reqwest::Client,
 }
 
 impl Online {
     pub fn new() -> Result<Self> {
-        let key = RsaPrivateKey::new(&mut OsRng, 1024)?;
-        let public_key = RsaPublicKey::from(&key).to_public_key_der()?.into_vec();
+        let key = PrivateKey::new(&mut SysRng, 1024)?;
+        let public_key = PublicKey::from(&key).to_public_key_der()?.into_vec();
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(6))
             .build()?;
@@ -199,9 +199,10 @@ impl Online {
         let response = read_packet(reader, decoder).await?;
         ensure!(response.id == 1, "expected an encryption response");
         let mut body = response.body.as_ref();
-        let secret =
-            self.key
-                .decrypt_blinded(&mut OsRng, Pkcs1v15Encrypt, <&[u8]>::decode(&mut body)?)?;
+        // What was not encrypted for this key comes out as other bytes and not as an
+        // error, which would help to find the key. The token below tells.
+        let decrypt = |data: &[u8]| self.key.decrypt(Pkcs1v15Encrypt, data);
+        let secret = decrypt(<&[u8]>::decode(&mut body)?)?;
         if challenge.may_be_signed && !bool::decode(&mut body)? {
             let salt = i64::decode(&mut body)?;
             let signature = <&[u8]>::decode(&mut body)?;
@@ -211,14 +212,10 @@ impl Online {
                 .chain_update(salt.to_be_bytes())
                 .finalize();
             key.0
-                .verify(Pkcs1v15Sign::new::<Sha256>(), &digest, signature)
+                .verify(Pkcs1v15Sign::new::<rsa::sha2::Sha256>(), &digest, signature)
                 .context("invalid login signature")?;
         } else {
-            let token = self.key.decrypt_blinded(
-                &mut OsRng,
-                Pkcs1v15Encrypt,
-                <&[u8]>::decode(&mut body)?,
-            )?;
+            let token = decrypt(<&[u8]>::decode(&mut body)?)?;
             ensure!(
                 bool::from(token.as_slice().ct_eq(&verify_token)),
                 "invalid login response"
@@ -261,13 +258,23 @@ impl Online {
 mod tests {
     use super::*;
 
+    /// What a client answers instead of the token it was sent.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Token {
+        Right,
+        Wrong,
+        /// Not encrypted for the key of the server.
+        Broken,
+    }
+    use Token::*;
+
     /// Answers the challenge like a client would. The session server is never
     /// reached: a correct answer ends in encryption and then a closed socket.
     async fn answer(
         challenge: Challenge<'_>,
-        signer: Option<&RsaPrivateKey>,
-        honest: bool,
-    ) -> bool {
+        signer: Option<&PrivateKey>,
+        token_sent: Token,
+    ) -> Result<()> {
         let auth = Online::new().unwrap();
         let (server, mut client) = tokio::io::duplex(1024);
         let (mut reader, mut writer) = tokio::io::split(server);
@@ -281,7 +288,7 @@ mod tests {
                 &mut inbound,
                 &mut outbound,
             );
-            respond.await.is_ok()
+            respond.await.map(|_| ())
         };
         let client = async move {
             let mut decoder = PacketDecoder::new();
@@ -290,7 +297,7 @@ mod tests {
             let mut body = frame.body.as_ref();
             assert_eq!(<&str>::decode(&mut body).unwrap(), "");
             let key = <&[u8]>::decode(&mut body).unwrap();
-            let key = RsaPublicKey::from_public_key_der(key).unwrap();
+            let key = PublicKey::from_public_key_der(key).unwrap();
             let mut token = <&[u8]>::decode(&mut body).unwrap().to_vec();
             assert_eq!(token.len(), 16);
             assert_eq!(
@@ -301,14 +308,17 @@ mod tests {
                     &[]
                 }
             );
-            if !honest {
+            if token_sent == Wrong {
                 token[0] ^= 1;
             }
-            let encrypt = |data: &[u8]| key.encrypt(&mut OsRng, Pkcs1v15Encrypt, data).unwrap();
+            let encrypt = |data: &[u8]| key.encrypt(&mut SysRng, Pkcs1v15Encrypt, data).unwrap();
             send(&mut client, &mut PacketEncoder::new(), 1, |out| {
                 encrypt(&[7; 16]).as_slice().encode(&mut *out)?;
                 if challenge.may_be_signed {
                     signer.is_none().encode(&mut *out)?;
+                }
+                if token_sent == Broken {
+                    return [5; 128].as_slice().encode(out);
                 }
                 let Some(signer) = signer else {
                     return encrypt(&token).as_slice().encode(out);
@@ -318,7 +328,7 @@ mod tests {
                     .chain_update(&token)
                     .chain_update(5i64.to_be_bytes())
                     .finalize();
-                let signature = signer.sign(Pkcs1v15Sign::new::<Sha256>(), &digest)?;
+                let signature = signer.sign(Pkcs1v15Sign::new::<rsa::sha2::Sha256>(), &digest)?;
                 signature.as_slice().encode(out)
             })
             .await
@@ -334,27 +344,42 @@ mod tests {
                 asks_to_authenticate,
                 ..Challenge::default()
             };
-            assert!(answer(challenge, None, true).await);
-            assert!(!answer(challenge, None, false).await);
+            answer(challenge, None, Right).await.unwrap();
+            assert!(answer(challenge, None, Wrong).await.is_err());
+        }
+    }
+
+    /// Who can tell the two apart can use the server to decrypt what others sent.
+    #[tokio::test]
+    async fn a_badly_encrypted_token_is_refused_just_like_a_wrong_one() {
+        for may_be_signed in [false, true] {
+            let challenge = Challenge {
+                may_be_signed,
+                ..Challenge::default()
+            };
+            for token in [Wrong, Broken] {
+                let error = answer(challenge, None, token).await.unwrap_err();
+                assert_eq!(error.to_string(), "invalid login response");
+            }
         }
     }
 
     #[tokio::test]
     async fn online_login_checks_the_signed_token() {
-        let signer = RsaPrivateKey::new(&mut OsRng, 1024).unwrap();
-        let key = PlayerKey(RsaPublicKey::from(&signer));
+        let signer = PrivateKey::new(&mut SysRng, 1024).unwrap();
+        let key = PlayerKey(PublicKey::from(&signer));
         let challenge = Challenge {
             may_be_signed: true,
             key: Some(&key),
             ..Challenge::default()
         };
-        assert!(answer(challenge, Some(&signer), true).await);
-        assert!(!answer(challenge, Some(&signer), false).await);
-        assert!(answer(challenge, None, true).await);
+        answer(challenge, Some(&signer), Right).await.unwrap();
+        assert!(answer(challenge, Some(&signer), Wrong).await.is_err());
+        answer(challenge, None, Right).await.unwrap();
         let unknown = Challenge {
             key: None,
             ..challenge
         };
-        assert!(!answer(unknown, Some(&signer), true).await);
+        assert!(answer(unknown, Some(&signer), Right).await.is_err());
     }
 }

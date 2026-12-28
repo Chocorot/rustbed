@@ -40,7 +40,6 @@ use valence::protocol::{
     Bounded, ByteAngle, ChunkSectionPos, Decode, Encode, FixedBitSet, Packet, PacketDecoder,
     PacketEncoder, RawBytes, VarInt, Velocity, WritePacket,
 };
-use valence::testing::{self, MockClientHelper};
 use valence::CompressionThreshold;
 
 use super::super::{releases, write as frame, Network};
@@ -49,6 +48,7 @@ use super::tables::{In, Out, IN};
 use super::{items, world};
 use crate::arena::{Mode, LOBBY};
 use crate::game::GamePlugin;
+use crate::testing::{self, MockClientHelper};
 
 mod checked;
 mod extra;

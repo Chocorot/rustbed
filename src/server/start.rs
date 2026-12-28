@@ -128,12 +128,7 @@ fn host(dir: DataDir) -> Result<(Closing, Console), String> {
         .insert_resource(gate.clone())
         .insert_resource(console.clone())
         .insert_resource(state)
-        .add_plugins(
-            DefaultPlugins
-                .build()
-                .disable::<valence::network::NetworkPlugin>()
-                .disable::<valence::log::LogPlugin>(),
-        )
+        .add_plugins(DefaultPlugins.build().disable::<valence::log::LogPlugin>())
         .add_plugins(network)
         .add_plugins(game::GamePlugin { development })
         .add_plugins(maps::HostedMaps)

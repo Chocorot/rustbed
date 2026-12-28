@@ -7,6 +7,8 @@ mod maps;
 mod net;
 mod server;
 mod template;
+#[cfg(test)]
+mod testing;
 
 use std::process::ExitCode;
 

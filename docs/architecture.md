@@ -17,6 +17,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `src/game/` | One module for each feature, listed below |
 | `src/bot/` | [Bots](bots.md): clients without a screen, inside the server |
 | `src/net*` | The network and the protocol translators |
+| `src/testing.rs` | Mock clients for the tests |
 | `tools/bots/` | [Trains the bots](training.md) |
 | `tools/release.sh` | Builds the downloads into `dist/` |
 | `.github/workflows/test.yml` | Runs the tests on GitHub, for pushes to `master` and pull requests |
@@ -173,6 +174,9 @@ Learned the hard way:
 
 ### Tab list and characters
 
+- Valence is built without its `network` and `testing`: Rustbed has its own of both.
+  They would bring back `rsa` 0.9, which leaks the key of the login through timing
+  (CVE-2023-49092). `cargo tree -i rsa` must show only 0.10 or newer.
 - Valence's own player list is off (`manage_clients = false`); `tab` sends each
   client the entries of its world only. A client draws no player without an
   entry, so characters are listed with `listed: false`, which `net` turns into

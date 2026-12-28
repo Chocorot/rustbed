@@ -18,7 +18,6 @@ pub(crate) use valence::protocol::packets::play::{
 };
 pub(crate) use valence::protocol::sound::SoundId;
 pub(crate) use valence::protocol::{Bounded, FixedBitSet, Packet, VarInt};
-pub(crate) use valence::testing::{self, MockClientHelper};
 
 pub(crate) use super::matches::{self, Match, MatchId, Phase};
 pub(crate) use super::player::{Life, Player};
@@ -26,6 +25,7 @@ pub(crate) use super::{drops, signals, GamePlugin, Layers};
 pub(crate) use crate::arena::{self, Mode, LOBBY};
 pub(crate) use crate::config::{Gameplay, Settings};
 pub(crate) use crate::map::Base;
+pub(crate) use crate::testing::{self, MockClientHelper};
 
 /// The defaults, in ticks.
 pub const START_DELAY: i64 = 200;
