@@ -48,7 +48,8 @@ Ordinary code only finds ways and clicks through the shop window.
   Each trained version plays against older ones and against the scripted bots.
 - **Built:** scripted bots of all three levels, and [Play with Bots](gameplay.md) in
   the Solo menu, the trainer with drills and whole 1v1 matches, and trained hands that
-  play whole matches for the scripted head. Next, the head learns too.
+  play whole matches for the scripted head. A head that chooses the goals is in training
+  ([how](training.md#the-head)). It learns 1v1 first; 4 and 8 players come next.
 
 ## Order
 
