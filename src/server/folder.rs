@@ -98,6 +98,11 @@ impl DataDir {
         self.data().join("bots").join("hands.bin")
     }
 
+    /// The network that chooses their goals.
+    pub fn trained_head(&self) -> PathBuf {
+        self.data().join("bots").join("head.bin")
+    }
+
     pub fn logs(&self) -> PathBuf {
         self.0.join("logs")
     }
