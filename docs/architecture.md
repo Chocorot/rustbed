@@ -408,3 +408,9 @@ Bots do confirm them: see [bots](bots.md#learned-the-hard-way).
 Run `cargo test --locked --bin rustbed <name>` for one test. The tick time of
 eight full matches, with and without what players see:
 `cargo test --release --locked --bin rustbed -- --ignored --nocapture tick_time`.
+
+On a Mac, a panic in a debug build shows its own file and line, but the rest of
+the backtrace has no line numbers: `split-debuginfo` is off in `Cargo.toml`,
+because each build otherwise leaves 256 object files in `target/` that nothing
+deletes. For a full backtrace, put `CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=unpacked
+RUST_BACKTRACE=1` before the `cargo test` command.
