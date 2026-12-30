@@ -43,6 +43,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `utility`, `tower`, `mobs` | Food and drink, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
+| `equipment` | When Valence tells others what someone wears and holds |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
 | `spectate` | The hidden layer of the dead, the spectator items, and `/spectate` for ops |
@@ -231,6 +232,12 @@ Learned the hard way:
   chunk they stood in went away: two players who change worlds together would not
   see each other. `net/again.rs` holds the player back until the client has done a
   tick, which it proves by answering a question and then moving.
+- Valence leaves open when its `update_equipment` runs, and Bevy sorts what is open anew
+  at each start of the program. Too early, a new entity has no number yet and nobody
+  sees what it wears; too late, a change is thrown away, and a debug build stops with
+  `!self.is_ready`. `game/equipment.rs` gives it its place. A system of ours that writes
+  into an `EntityLayer` in `PostUpdate` needs the same: after `InitEntitiesSet` and before
+  `UpdateLayersPreClientSet`.
 - With a window open, Valence does not send the armor slots. `items::maintain`
   sends the player's own window whole instead.
 - Push a player only through `Hurt::knockback` or an explosion.
