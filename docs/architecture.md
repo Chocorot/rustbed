@@ -43,7 +43,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `utility`, `tower`, `mobs` | Food and drink, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
-| `equipment` | When Valence tells others what someone wears and holds |
+| `equipment` | When Valence tells others what someone wears and holds, also those who stand still |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
 | `spectate` | The hidden layer of the dead, the spectator items, and `/spectate` for ops |
@@ -238,6 +238,13 @@ Learned the hard way:
   `!self.is_ready`. `game/equipment.rs` gives it its place. A system of ours that writes
   into an `EntityLayer` in `PostUpdate` needs the same: after `InitEntitiesSet` and before
   `UpdateLayersPreClientSet`.
+- Valence sends `LoadEntityForClientEvent`, and with it all that an entity wears, only when
+  the client itself moves or changes layers. To a client who stands still, an enemy who
+  walked into view wore and held nothing. `equipment::tell_of_arrivals` sends the event when
+  the entity comes to the client: into view, or into a layer that the client sees. A respawn
+  never needed it: death empties the inventory, so the new outfit is a change that everyone
+  near is told of. Armor hidden by invisibility stays hidden, as `effects` empties the
+  `Equipment` itself.
 - With a window open, Valence does not send the armor slots. `items::maintain`
   sends the player's own window whole instead.
 - Push a player only through `Hurt::knockback` or an explosion.
