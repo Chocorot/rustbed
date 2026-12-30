@@ -2,6 +2,7 @@ use super::Upgrades;
 use crate::game::effects::ApplyEffect;
 use crate::game::signals::{PurchaseRefused, Refusal};
 use crate::game::support::*;
+use valence::inventory::OpenInventory;
 use valence::protocol::status_effects::StatusEffect;
 
 fn upgrades(app: &App, entity: Entity) -> Upgrades {
@@ -40,6 +41,18 @@ fn upgrades_go_level_by_level_and_traps_cost_more_each_time() {
     assert_eq!(diamonds(&app), 64 - 12 - 1 - 2 - 4);
     // It's a Trap!, the Alarm Trap and the Miner Fatigue Trap.
     assert_eq!(upgrades(&app, first).traps, [0, 2, 3].map(Some));
+
+    // The menu shows each of them as itself.
+    visit(&mut app, first, true);
+    let menu = app.world().get::<OpenInventory>(first).unwrap().entity;
+    let menu = app.world().get::<Inventory>(menu).unwrap();
+    let queue = [39, 40, 41].map(|slot| menu.slot(slot).item);
+    let icons = [
+        ItemKind::TripwireHook,
+        ItemKind::RedstoneTorch,
+        ItemKind::IronPickaxe,
+    ];
+    assert_eq!(queue, icons);
 }
 
 #[test]

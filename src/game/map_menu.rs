@@ -541,6 +541,7 @@ fn pick(
                     foes: Foes {
                         level: Level::find(&choice.level),
                         count: choice.count,
+                        watched: false,
                     },
                 });
             }

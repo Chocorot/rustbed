@@ -45,6 +45,11 @@ aes = "0.8"
 cfb8 = "0.8"
 ring = "0.17"
 
+# On a Mac, each debug build otherwise leaves its object files in `target/` for good,
+# about 20 GB in two days. See "Tests" in `docs/architecture.md`.
+[profile.dev]
+split-debuginfo = "off"
+
 # Unoptimized, sending chunks takes most of the time of the tests.
 [profile.dev.package."*"]
 opt-level = 2

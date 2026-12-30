@@ -203,6 +203,8 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `smite <player>` | Lightning: five hearts, whatever the armor (`smite_damage` in `gameplay.toml`) |
 | `kill <player>` | The player dies at once, and respawns if their bed stands |
 | `banlist` | List the bans |
+| `spectate [player]` | In chat only: watch a running match unseen, that of the player, your own or the largest. Also `spec` |
+| `watchbots <level> [count]` | In chat only: a match of bots only, which you watch. Levels as in `/playbots`, 2 to 8 bots, 8 if you give no number |
 | `start` | Start every waiting match now (in chat: your own). One player is enough |
 | `start <mode or number>` | Start a mode (`solo`, `4v4`) or one match (`12`). Also `forcestart` |
 | `reload` | Read all these files, the maps, the bans and the admins again |
@@ -220,6 +222,10 @@ Type them in the server's window. Admins can type them in chat with `/`.
 - `/items` (in chat only) opens a menu with every Bed Wars item and the four
   resources, free, while you are alive in a match. That match then counts for
   nobody's statistics.
+- `/spectate` in your own match gives up your place in it for good: you cannot
+  `/rejoin`. From another match, your place is kept as after `/lobby`. Against bots
+  the match goes on, also with one bot left. `/lobby` ends the watching. A match
+  of bots closes when nobody watches it, and counts for no statistics.
 - `smite` and `kill` work on players who are alive in a running match. The death
   is nobody's kill.
 - `restart` starts the program file that is there now, so replace the file first

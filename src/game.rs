@@ -12,6 +12,7 @@ pub mod commands;
 pub mod dragons;
 pub mod drops;
 pub mod effects;
+pub mod equipment;
 pub mod events;
 pub mod explosions;
 pub mod format;
@@ -166,6 +167,7 @@ impl Plugin for GamePlugin {
             ))
             .add_plugins((
                 motion::plugin,
+                equipment::plugin,
                 explosions::plugin,
                 spectate::plugin,
                 reconnect::plugin,

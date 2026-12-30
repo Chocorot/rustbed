@@ -72,7 +72,7 @@ impl Audience<'_, '_> {
         if text.is_empty() {
             return;
         }
-        for &player in &game.roster {
+        for player in game.audience() {
             if let Ok(mut client) = self.clients.get_mut(player) {
                 client.send_chat_message(text.to_owned());
             }
@@ -183,9 +183,10 @@ fn route(
         let lobby = players.iter().filter(|(_, p)| p.match_id.is_none());
         return (lobby.map(|(entity, _)| entity).collect(), None);
     };
-    let members = || players.iter_many(&game.roster);
+    let everyone = || game.audience().collect::<Vec<_>>();
+    let members = || players.iter_many(game.audience());
     if !matches!(game.phase, Phase::Playing { .. }) {
-        return (game.roster.clone(), None);
+        return (everyone(), None);
     }
     if player.life == Life::Eliminated {
         let watching = members().filter(|(_, p)| p.life == Life::Eliminated);
@@ -195,10 +196,10 @@ fn route(
         );
     }
     if game.mode.team_size() == 1 {
-        return (game.roster.clone(), None);
+        return (everyone(), None);
     }
     if shout {
-        return (game.roster.clone(), Some(Say::ChatTagShout));
+        return (everyone(), Some(Say::ChatTagShout));
     }
     let team = members().filter(|(entity, p)| *entity == speaker || p.team == player.team);
     (

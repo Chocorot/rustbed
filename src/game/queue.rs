@@ -27,7 +27,7 @@ pub struct JoinQueue {
     pub map: Option<String>,
 }
 
-/// A player asks for a match of their own against bots.
+/// A player asks for a match of their own against bots, or of bots only.
 #[derive(Event, Clone, Debug)]
 pub struct PlayBots {
     pub join: JoinQueue,
@@ -137,7 +137,10 @@ fn handle(
         }
         let current = entry.player.match_id;
         let mut group = vec![request.player];
-        if let Some(party) = worlds.parties.of(request.player) {
+        // Who only watches needs no place, and no party.
+        let watched = foes.is_some_and(|foes| foes.watched);
+        let party = worlds.parties.of(request.player).filter(|_| !watched);
+        if let Some(party) = party {
             if !party.leads(request.player) {
                 reply("Only the party leader can start a game. /party leave to play alone.");
                 continue;
@@ -232,7 +235,11 @@ fn handle(
                 let mut game = Match::new(request.mode, map, worlds.store.0.clone());
                 game.unranked = foes.is_some();
                 game.foes = foes.map(|foes| Foes {
-                    count: foes.count.min(request.mode.capacity() - group.len()),
+                    count: foes.count.min(if watched {
+                        request.mode.capacity()
+                    } else {
+                        request.mode.capacity() - group.len()
+                    }),
                     ..foes
                 });
                 fresh.push((id, game));
@@ -255,10 +262,15 @@ fn handle(
             let Ok(mut entry) = players.get_mut(player) else {
                 continue;
             };
+            if watched {
+                game.watchers.push(player);
+                player::watch(&mut commands, player, &mut entry, id, tick);
+                continue;
+            }
             if entry.player.match_id == Some(id) {
                 continue;
             }
-            if entry.player.team.is_some() {
+            if entry.player.team.is_some() || entry.player.watching() {
                 let lobby = worlds.layers.lobby;
                 player::return_to_lobby(&mut commands, player, &mut entry, lobby, tick);
             }

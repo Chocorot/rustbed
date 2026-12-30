@@ -151,7 +151,6 @@ fn sync(client: &mut Client, held: &mut BTreeMap<String, Held>, wanted: BTreeMap
 /// invisible, whose names enemies must not see, and a gray one, listed last, for
 /// all who are out.
 fn team_of(game: &Match, player: &Player, effects: Option<&Effects>) -> Option<(String, Kind)> {
-    let team = player.team?;
     if player.life == Life::Eliminated {
         let kind = Kind {
             prefix: "§7".into(),
@@ -161,6 +160,7 @@ fn team_of(game: &Match, player: &Player, effects: Option<&Effects>) -> Option<(
         };
         return Some((OUT_TEAM.into(), kind));
     }
+    let team = player.team?;
     let color = game.base(team).color;
     let hidden = effects.is_some_and(|e| e.level(StatusEffect::Invisibility) > 0);
     let name = format!("{team}{}{}", color.name(), if hidden { "~" } else { "" });

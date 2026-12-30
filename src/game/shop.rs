@@ -417,14 +417,17 @@ fn place(inventory: &mut Inventory, new: &ItemStack, hotbar: Option<u16>) -> boo
     left.count <= 0 || items::store_around(inventory, &left, Some(slot)) == 0
 }
 
-/// A new sword goes where the player has one in the hotbar, or to the first
-/// slot. What was there moves out of the way: a sword is bought, not improved.
+/// A bought sword takes the place of the wooden one. Other swords stay where
+/// they are: they were paid for.
 fn place_sword(inventory: &mut Inventory, new: ItemStack, hotbar: Option<u16>) -> bool {
-    let held = (items::TOOL_SLOT..=44).find(|&slot| {
+    let wooden = items::storage().find(|&slot| {
         let held = inventory.slot(slot);
-        !held.is_empty() && items::is_sword(held.item)
+        items::bound(held) && items::is_sword(held.item)
     });
-    place(inventory, &new, hotbar.or(held).or(Some(items::TOOL_SLOT)))
+    if let Some(slot) = wooden {
+        inventory.set_slot(slot, ItemStack::EMPTY);
+    }
+    place(inventory, &new, hotbar.or(wooden))
 }
 
 /// A better tool takes the place of the one it improves.

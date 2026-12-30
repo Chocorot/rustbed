@@ -77,6 +77,8 @@ pub struct Match {
     pub phase: Phase,
     /// The players in the match, in the order in which they joined.
     pub roster: Vec<Entity>,
+    /// Ops who watch it without a place in it.
+    pub watchers: Vec<Entity>,
     /// Those who may still come back to it.
     pub away: Vec<Away>,
     /// One for each base of the map.
@@ -102,6 +104,8 @@ pub struct Foes {
     /// `None` for some of each.
     pub level: Option<Level>,
     pub count: usize,
+    /// Whoever wants them only watches, and they play against each other.
+    pub watched: bool,
 }
 
 impl Match {
@@ -113,6 +117,7 @@ impl Match {
             map,
             phase: Phase::Waiting,
             roster: Vec::new(),
+            watchers: Vec::new(),
             away: Vec::new(),
             placed: HashSet::new(),
             time_up: false,
@@ -121,6 +126,11 @@ impl Match {
             unranked: false,
             foes: None,
         }
+    }
+
+    /// All who see and hear what happens in it.
+    pub fn audience(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.roster.iter().chain(&self.watchers).copied()
     }
 
     pub fn playing(&self) -> bool {
@@ -213,11 +223,15 @@ fn prune(
     mut left: EventWriter<PlayerLeft>,
 ) {
     for (id, mut game) in &mut matches {
-        let stays = |player: &Entity| {
+        let here = |player: &Entity, watching: bool| {
             players
                 .get(*player)
-                .is_ok_and(|player| player.match_id == Some(id))
+                .is_ok_and(|player| player.match_id == Some(id) && player.watching() == watching)
         };
+        if !game.watchers.iter().all(|player| here(player, true)) {
+            game.watchers.retain(|player| here(player, true));
+        }
+        let stays = |player: &Entity| here(player, false);
         if game.roster.iter().all(stays) {
             continue;
         }
@@ -428,19 +442,24 @@ fn finish(
 ) {
     let tick = server.current_tick();
     for mut game in &mut matches {
-        let Phase::Results(timer) = game.phase else {
-            continue;
-        };
-        if !timer.done(tick) {
-            continue;
+        let mut leaving = Vec::new();
+        match game.phase {
+            Phase::Results(timer) if timer.done(tick) => {
+                leaving = std::mem::take(&mut game.roster);
+                game.phase = Phase::Closing(Timer::after(tick, CLOSING_TICKS));
+            }
+            // However it came to close, nobody may still watch it.
+            Phase::Closing(_) => {}
+            _ => continue,
         }
-        for &entity in &game.roster {
+        if !game.watchers.is_empty() {
+            leaving.append(&mut game.watchers);
+        }
+        for entity in leaving {
             if let Ok(mut entry) = players.get_mut(entity) {
                 player::return_to_lobby(&mut commands, entity, &mut entry, layers.lobby, tick);
             }
         }
-        game.roster.clear();
-        game.phase = Phase::Closing(Timer::after(tick, CLOSING_TICKS));
     }
 }
 

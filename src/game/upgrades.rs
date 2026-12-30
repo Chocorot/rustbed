@@ -180,7 +180,7 @@ pub fn menu(
         slots[QUEUE_SLOTS + index] = match trap.and_then(|trap| shop.traps.get(trap)) {
             Some(trap) => {
                 let name = format!("Trap #{number}: {}", trap.name);
-                shop::button(ItemKind::TripwireHook, &name, "green")
+                shop::button(trap.icon, &name, "green")
             }
             None => {
                 let mut glass = ItemStack::new(ItemKind::LightGrayStainedGlass, 1, None);

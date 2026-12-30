@@ -141,7 +141,7 @@ fn display(who: &SomeoneItem, matches: &Query<&Match>, texts: &Texts, rewards: &
     });
     let player = &who.name.0;
     let out = who.player.is_some_and(|p| p.life == Life::Eliminated);
-    if out && team.is_some() {
+    if out {
         return texts.say(Say::NameTabOut, &[("player", player)]);
     }
     match team {

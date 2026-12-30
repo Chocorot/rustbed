@@ -43,9 +43,10 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `utility`, `tower`, `mobs` | Food and drink, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
+| `equipment` | When Valence tells others what someone wears and holds, also those who stand still |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
-| `spectate` | The hidden layer of the dead, and the spectator items |
+| `spectate` | The hidden layer of the dead, the spectator items, and `/spectate` for ops |
 | `reconnect` | Leaving a match, kept seats, `/rejoin` |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
@@ -231,6 +232,19 @@ Learned the hard way:
   chunk they stood in went away: two players who change worlds together would not
   see each other. `net/again.rs` holds the player back until the client has done a
   tick, which it proves by answering a question and then moving.
+- Valence leaves open when its `update_equipment` runs, and Bevy sorts what is open anew
+  at each start of the program. Too early, a new entity has no number yet and nobody
+  sees what it wears; too late, a change is thrown away, and a debug build stops with
+  `!self.is_ready`. `game/equipment.rs` gives it its place. A system of ours that writes
+  into an `EntityLayer` in `PostUpdate` needs the same: after `InitEntitiesSet` and before
+  `UpdateLayersPreClientSet`.
+- Valence sends `LoadEntityForClientEvent`, and with it all that an entity wears, only when
+  the client itself moves or changes layers. To a client who stands still, an enemy who
+  walked into view wore and held nothing. `equipment::tell_of_arrivals` sends the event when
+  the entity comes to the client: into view, or into a layer that the client sees. A respawn
+  never needed it: death empties the inventory, so the new outfit is a change that everyone
+  near is told of. Armor hidden by invisibility stays hidden, as `effects` empties the
+  `Equipment` itself.
 - With a window open, Valence does not send the armor slots. `items::maintain`
   sends the player's own window whole instead.
 - Push a player only through `Hurt::knockback` or an explosion.
@@ -240,6 +254,9 @@ Learned the hard way:
 - A spectator has the `spectate::Spectator` component, or is
   `Life::Respawning`. Their entity is in another layer: leave them out of
   anything that the living can touch.
+- An op who only watches (`Player::watching`) has no team and is in
+  `Match::watchers`, not in `roster`. Send what everyone in a match sees or hears
+  to `Match::audience()`, which has both; count players with `roster`.
 
 ## Events
 
@@ -405,3 +422,9 @@ Bots do confirm them: see [bots](bots.md#learned-the-hard-way).
 Run `cargo test --locked --bin rustbed <name>` for one test. The tick time of
 eight full matches, with and without what players see:
 `cargo test --release --locked --bin rustbed -- --ignored --nocapture tick_time`.
+
+On a Mac, a panic in a debug build shows its own file and line, but the rest of
+the backtrace has no line numbers: `split-debuginfo` is off in `Cargo.toml`,
+because each build otherwise leaves 256 object files in `target/` that nothing
+deletes. For a full backtrace, put `CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=unpacked
+RUST_BACKTRACE=1` before the `cargo test` command.
