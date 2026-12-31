@@ -51,8 +51,10 @@ pub struct Spectator {
     menu: Option<Teleporter>,
     /// The team and player that they last went to.
     last: Option<(usize, Entity)>,
-    /// The tick of the last right click or drop, and of the last swing.
+    /// The tick of the last use of an item, of the last click on a player or
+    /// drop, and of the last swing.
     used: i64,
+    other: i64,
     swung: i64,
 }
 
@@ -64,6 +66,7 @@ impl Default for Spectator {
             menu: None,
             last: None,
             used: long_ago,
+            other: long_ago,
             swung: long_ago,
         }
     }
@@ -428,15 +431,21 @@ fn use_items(
             continue;
         };
         let left = press == Press::Left;
-        let last = if left {
-            let held = tick - spectator.swung < HELD_TICKS;
-            spectator.swung = tick;
-            held || tick - spectator.used <= OTHER_TICKS
-        } else {
+        let done = match press {
+            Press::Left => {
+                let held = tick - spectator.swung < HELD_TICKS;
+                spectator.swung = tick;
+                held || tick - spectator.used.max(spectator.other) <= OTHER_TICKS
+            }
             // A click on a block may report the block and the item.
-            std::mem::replace(&mut spectator.used, tick) == tick
+            Press::Right => std::mem::replace(&mut spectator.used, tick) == tick,
+            // A click on a player goes on to use the item.
+            Press::Other => {
+                spectator.other = tick;
+                true
+            }
         };
-        if last || press == Press::Other || entry.player.life != Life::Eliminated {
+        if done || entry.player.life != Life::Eliminated {
             continue;
         }
         let Some(id) = entry.player.match_id else {

@@ -109,6 +109,29 @@ fn a_left_click_with_the_compass_goes_from_player_to_player() {
 }
 
 #[test]
+fn a_right_click_opens_the_menu_also_with_a_player_in_front() {
+    let mut app = setup(true);
+    let [(out, mut client), (second, _), _] = one_out(&mut app);
+    client.send(&UpdateSelectedSlotC2s { slot: 0 });
+    swing(&mut app, &mut client);
+    let went = last_visited(&app, out);
+    tick(&mut app, 6);
+    // As clients do it: the player, then the item, then the arm.
+    client.send(&PlayerInteractEntityC2s {
+        entity_id: VarInt(app.world().get::<EntityId>(second).unwrap().get()),
+        interact: EntityInteraction::Interact(Hand::Main),
+        sneaking: false,
+    });
+    client.send(&PlayerInteractItemC2s {
+        hand: Hand::Main,
+        sequence: VarInt(1),
+    });
+    swing(&mut app, &mut client);
+    assert!(app.world().get::<OpenInventory>(out).is_some());
+    assert_eq!(last_visited(&app, out), went);
+}
+
+#[test]
 fn a_left_click_passes_over_who_is_dead() {
     let mut app = setup(true);
     let [(out, mut client), _, _] = one_out(&mut app);
