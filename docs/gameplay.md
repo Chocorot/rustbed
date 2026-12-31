@@ -1,6 +1,23 @@
 # Gameplay
 
-Pick a mode from the lobby guides or use a [queue command](../README.md#play).
+| Mode | Teams × players | Command |
+| --- | ---: | --- |
+| Solo | 8 × 1 | `/play solo` |
+| Doubles | 8 × 2 | `/play doubles` |
+| 3s | 4 × 3 | `/play 3s` |
+| 4s | 4 × 4 | `/play 4s` |
+| 4v4 | 2 × 4 | `/play 4v4` |
+
+- Collect iron and gold at your base. Right-click a shopkeeper to buy supplies
+  or upgrades.
+- Bridge to side islands for diamonds and to mid for emeralds. Defend your
+  bed, destroy enemy beds, and be the last surviving team.
+- `/lobby` (or `/l`) leaves a queue or a match. The match goes on.
+- Left or disconnected? Use `/rejoin` within three minutes, while your bed stands.
+
+## Joining a match
+
+Pick a mode from the lobby guides or use its command.
 You join the open match of that mode, or a new one, and wait on a platform above
 its arena. You cannot fall from it for good: you are put back. `/lobby` or the
 bed item leaves.
@@ -10,9 +27,9 @@ one in the Map Selector, or to rejoin the match you left. The selector shows how
 many wait on each map; right-click one to make it a favorite.
 See [maps](maps.md) for the maps and how to make your own.
 
-**Play with Bots** has a guide of its own, in front of the others. Choose a level (Noob, Pro,
-YouTuber or a mix), how many bots, and a map; your last choice is kept. The match is
-yours and your party's: nobody from the queue gets into it, it starts after 5
+**Play with Bots** has a guide of its own, in front of the others. Choose a level
+(Noob, Pro, YouTuber or a mix), how many bots, and a map; your last choice is kept. Or
+type `/playbots noob`, `pro` or `youtuber`. The match is yours and your party's: nobody from the queue gets into it, it starts after 5
 seconds, and it changes no statistics. Bots carry **[BOT]** in the list of players.
 A bot leaves as soon as it is out for good, and all do when the last person does,
 without a line in chat. See [bots](bots.md) for what each level can do.
@@ -23,9 +40,9 @@ everyone in the match is sent to their base. Several matches of a mode can run a
 once. A match that is full or has started takes no one else; the next player
 starts a new one.
 
-Solo and Doubles use eight-base maps: Amber Orchard and Dune Ruins. 3s and 4s
-use four-base maps: Frost Harbor and Glowcap Hollow. 4v4 uses Sky Temple and
-Neon District. All have a central island and diamond side islands.
+Solo and Doubles use maps with eight bases, 3s and 4s with four, and 4v4 with two:
+see [the included maps](maps.md#the-included-maps). All have a central island and
+diamond side islands.
 
 ## Resources
 

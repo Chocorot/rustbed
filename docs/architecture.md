@@ -319,7 +319,7 @@ in `places`.
 - Blocks in `waiting_area` are removed at the start.
 - `arena::MAX_VIEW` is the view distance limit that the adapters use.
 - New blocks and items also need an entry in the protocol tables (see
-  [Add a Minecraft release](../README.md#add-a-minecraft-release)).
+  [Add a Minecraft release](versions.md#add-a-minecraft-release)).
 - A match is made with its map and keeps it.
 
 ## Configuration
