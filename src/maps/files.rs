@@ -235,12 +235,21 @@ fn digest_of(folder: &Path, names: &BTreeMap<String, Vec<u8>>) -> Option<String>
 }
 
 /// Writes the files of a map into a new folder. Leaves an existing one alone,
-/// unless it is still just as an earlier release wrote it: one of `earlier`.
+/// unless it is still just as an earlier release wrote it: one of `earlier`. One
+/// that differs only in a `places.toml` that nobody changed gets the new one.
 pub fn unpack(files: &BTreeMap<String, Vec<u8>>, folder: &Path, earlier: &[&str]) -> Result<()> {
     if let Ok(found) = fs::symlink_metadata(folder) {
-        let known = found.is_dir() && !earlier.is_empty();
-        let digest = known.then(|| digest_of(folder, files)).flatten();
-        if !digest.is_some_and(|digest| earlier.contains(&digest.as_str())) {
+        let places = files.get(places::NAME);
+        let known = found.is_dir() && (!earlier.is_empty() || places.is_some());
+        let there = known.then(|| digest_of(folder, files)).flatten();
+        if let Some(new) = places.filter(|_| there.as_ref() == Some(&digest(files))) {
+            let path = folder.join(places::NAME);
+            if fs::read(&path).ok().as_ref() != Some(new) {
+                crate::server::save::write_atomic(&path, new)?;
+            }
+            return Ok(());
+        }
+        if !there.is_some_and(|digest| earlier.contains(&digest.as_str())) {
             return Ok(());
         }
     }

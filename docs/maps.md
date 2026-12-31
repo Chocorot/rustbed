@@ -183,7 +183,8 @@ Rustbed brings 23 maps and the lobby, and writes each into `maps/` if its
 folder is not there. A newer Rustbed replaces them only if they are still exactly
 as it wrote them, so you can open them in Minecraft and change them, or change
 their `map.toml` or `places.toml`. Delete a
-folder to get the original back at the next start.
+folder to get the original back at the next start. A `places.toml` that nobody changed
+is replaced also when the blocks stay the same, so new guides of the lobby appear.
 
 A new line for every map goes into `src/maps/settings.toml`, which the server and
 the tools add to a new `map.toml`.

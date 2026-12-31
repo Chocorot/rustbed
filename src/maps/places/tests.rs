@@ -221,6 +221,30 @@ fn an_update_replaces_a_map_only_if_its_places_were_not_changed() {
 }
 
 #[test]
+fn new_guides_reach_a_lobby_whose_blocks_stay_the_same() {
+    let folder = crate::game::support::Folder::new("places-only");
+    let (name, bundle) = INCLUDED[0];
+    let new = files::unbundle(bundle).unwrap();
+    let mut old = new.clone();
+    old.insert(NAME.into(), seal(FILE.into()).into_bytes());
+    let map = folder.0.join(name);
+    let places = || std::fs::read(map.join(NAME)).unwrap();
+    files::unpack(&old, &map, &[]).unwrap();
+    files::unpack(&new, &map, &[]).unwrap();
+    assert_eq!(&places(), &new[NAME]);
+
+    // Not over a host's own file, nor into a world of their own.
+    let own = seal(FILE.into()).replace("welcome", "hello").into_bytes();
+    std::fs::write(map.join(NAME), &own).unwrap();
+    files::unpack(&new, &map, &[]).unwrap();
+    assert_eq!(places(), own);
+    std::fs::write(map.join(NAME), &old[NAME]).unwrap();
+    std::fs::write(map.join("level.dat"), "their own").unwrap();
+    files::unpack(&new, &map, &[]).unwrap();
+    assert_eq!(&places(), &old[NAME]);
+}
+
+#[test]
 fn a_lobby_whose_file_has_a_mistake_still_loads() {
     let mut files = files::unbundle(INCLUDED[0].1).unwrap();
     files.insert(NAME.into(), FILE.as_bytes().to_vec());
