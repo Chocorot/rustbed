@@ -358,6 +358,7 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
         ("items", gameplay.items.ranges()),
         ("chat", gameplay.chat.ranges()),
         ("social", gameplay.social.ranges()),
+        ("spectating", gameplay.spectating.ranges()),
     ] {
         for (name, value, low, high) in ranges {
             file.range(&format!("{table}.{name}"), value, low, high);

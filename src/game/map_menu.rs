@@ -178,8 +178,8 @@ impl Contents<'_, '_> {
             }
             Does::Start => Choice::StartBots,
             Does::Command(line) => Choice::Command(line.clone()),
-            // `of` places the maps.
-            Does::Map => return None,
+            // `of` places the maps. The rest is of other menus.
+            Does::Map | Does::Player | Does::Teleporter | Does::Speed | Does::Again => return None,
         };
         Some((choice, false))
     }

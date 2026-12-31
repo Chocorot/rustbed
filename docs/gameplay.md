@@ -399,8 +399,12 @@ you (a fireball or TNT jump). The fall after it does half damage.
   killer they drop where you died, or are lost in the void. A hit within the
   last ten seconds counts, even if your own TNT or fireball finishes you.
 - After your bed is gone a death is final. You can then fly over the match,
-  unseen and unable to touch anything. Your items: a teleporter to a player, a
-  flying speed setting, play again, and back to the lobby.
+  unseen and unable to touch anything. Blocks stop you, players do not; only on 1.8
+  a player can still push you a little.
+- Your items then: a teleporter, a flying speed setting, play again, and back to the
+  lobby. **Left-click with the teleporter** to go to the next living player, team by
+  team; right-click to choose one from a menu with everyone's team, health and bed.
+  You arrive behind the player, looking at them.
 - If you leave (`/lobby` or a disconnection) while your bed stands, the
   match goes on and you have three minutes to come back with `/rejoin`, or by
   joining the server again. You then respawn as after a death. You keep your

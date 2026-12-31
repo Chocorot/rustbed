@@ -263,6 +263,8 @@ click = "play"
 | `maps` | The Map Selector | `map`, `random`, `favorite`, `previous`, `next`, `back`, `close` |
 | `bots` | A match against bots | `level pro`, `count 3`, `count most`, `maps`, `start`, `back`, `close` |
 | `waiting` | The hotbar while you wait for a match, slots 0 to 8 | `leave` |
+| `spectator` | The hotbar of who is out or only watches, slots 0 to 8 | `teleporter`, `speed`, `again`, `leave` |
+| `teleporter` | The living players whom a spectator can go to | `player`, `previous`, `next`, `close` |
 
 - `click = "command stats"` works in all of them. It runs as the player who clicked,
   with that player's rights. `{player}` works in it.
@@ -275,6 +277,9 @@ click = "play"
   what the player chose: a favorite map, the level and the number of bots.
 - A line whose only values are empty is left out, such as the author of a map without
   one.
+- `click = "teleporter"` opens the menu with a right click, and goes to the next player
+  with a left click. How far behind a player one arrives is `[spectating]` in
+  [`gameplay.toml`](hosting.md#gameplaytoml).
 - The shops are in [`shop.toml`](#shoptoml).
 
 ## sounds.toml

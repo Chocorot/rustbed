@@ -128,7 +128,8 @@ with the file, the line and what is wrong.
   strong and how fast they are; `[items]` magic milk, water, golden apples and what a
   punch stores in a chest.
 - `[chat]` longest message, how many at once, time between shouts; `[social]` how big
-  a party is, how many friends, how long invites last.
+  a party is, how many friends, how long invites last; `[spectating]` how far behind
+  and above a player a spectator arrives.
 - `[healing]` how fast health comes back; `[projectiles]` thrown items, arrows,
   fireballs, TNT and explosions; `[speeds]` flying and attack speed.
 - After a `reload` these rules count at once, also in matches that are being played.

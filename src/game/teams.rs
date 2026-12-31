@@ -156,7 +156,8 @@ fn team_of(game: &Match, player: &Player, effects: Option<&Effects>) -> Option<(
             prefix: "§7".into(),
             color: TeamColor::Gray,
             visibility: NameTagVisibility::Always,
-            collision: CollisionRule::Always,
+            // They fly through players. 1.8 has no such rule and still pushes.
+            collision: CollisionRule::Never,
         };
         return Some((OUT_TEAM.into(), kind));
     }

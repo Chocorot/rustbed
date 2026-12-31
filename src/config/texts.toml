@@ -170,6 +170,8 @@ tracking = "&fTracking: &a{player} &f- {distance}m"
 tracked_team = "&fNearest player: &a{distance}m"
 tracked_nobody = "&cNobody of that team is left to track."
 no_building = "&cYou cannot build here!"
+# {color} {team} {player} {health}: whom a spectator has just gone to.
+watching = "{color}{team} &7- &f{player} &7- &c{health} ❤"
 
 # The bar at the top of the screen.
 [boss_bar]

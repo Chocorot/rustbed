@@ -46,7 +46,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `equipment` | When Valence tells others what someone wears and holds, also those who stand still |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
-| `spectate` | The hidden layer of the dead, the spectator items, and `/spectate` for ops |
+| `spectate` | The hidden layer of the dead, the spectator items and the way to a player, and `/spectate` for ops |
 | `reconnect` | Leaving a match, kept seats, `/rejoin` |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
@@ -259,6 +259,9 @@ Learned the hard way:
 - A spectator has the `spectate::Spectator` component, or is
   `Life::Respawning`. Their entity is in another layer: leave them out of
   anything that the living can touch.
+- No client says "left click with this item": it swings the arm, and does so for some
+  right clicks, for a drop, and all the time while the button is down.
+  `spectate::use_items` tells these apart.
 - An op who only watches (`Player::watching`) has no team and is in
   `Match::watchers`, not in `roster`. Send what everyone in a match sees or hears
   to `Match::audience()`, which has both; count players with `roster`.

@@ -262,6 +262,32 @@ impl Chat {
     }
 }
 
+/// Where those who watch a match arrive when they go to a player.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Spectating {
+    pub behind: f64,
+    pub above: f64,
+}
+
+impl Default for Spectating {
+    fn default() -> Self {
+        Self {
+            behind: 3.0,
+            above: 1.0,
+        }
+    }
+}
+
+impl Spectating {
+    pub fn ranges(&self) -> Vec<Range> {
+        vec![
+            ("behind", self.behind, 0.0, 16.0),
+            ("above", self.above, 0.0, 16.0),
+        ]
+    }
+}
+
 /// Parties and friends.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

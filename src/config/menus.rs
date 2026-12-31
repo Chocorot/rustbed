@@ -42,8 +42,16 @@ pub enum Does {
     Count(Option<usize>),
     /// Starts the match against bots.
     Start,
-    /// Leaves the waiting area.
+    /// Leaves the waiting area, or the match that is watched.
     Leave,
+    /// One of the living, for each slot.
+    Player,
+    /// Opens the menu of the living. A left click goes to the next of them.
+    Teleporter,
+    /// The next flying speed.
+    Speed,
+    /// Another match of the same mode.
+    Again,
     Command(Template),
 }
 
@@ -89,6 +97,8 @@ pub struct Menus {
     pub maps: Menu,
     pub bots: Menu,
     pub waiting: Menu,
+    pub spectator: Menu,
+    pub teleporter: Menu,
 }
 
 /// `menus.toml` as it is written.
@@ -99,6 +109,8 @@ pub struct MenusFile {
     maps: Option<RawMenu>,
     bots: Option<RawMenu>,
     waiting: Option<RawMenu>,
+    spectator: Option<RawMenu>,
+    teleporter: Option<RawMenu>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -180,6 +192,21 @@ const WAITING: Kind = Kind {
     hotbar: true,
 };
 
+const SPECTATOR: Kind = Kind {
+    key: "spectator",
+    values: &["speed"],
+    clicks: &["teleporter", "speed", "again", "leave", "command"],
+    hotbar: true,
+};
+const TELEPORTER: Kind = Kind {
+    key: "teleporter",
+    values: &[
+        "mode", "page", "pages", "color", "team", "player", "health", "most", "bed", "distance",
+    ],
+    clicks: &["player", "previous", "next", "close", "command"],
+    hotbar: false,
+};
+
 struct Builder<'a> {
     kind: &'a Kind,
     errors: &'a mut Mistakes,
@@ -244,6 +271,10 @@ impl Builder<'_> {
             ("next", "") => Some(Does::Next),
             ("start", "") => Some(Does::Start),
             ("leave", "") => Some(Does::Leave),
+            ("player", "") => Some(Does::Player),
+            ("teleporter", "") => Some(Does::Teleporter),
+            ("speed", "") => Some(Does::Speed),
+            ("again", "") => Some(Does::Again),
             ("level", "mixed") => Some(Does::Level(None)),
             ("level", level) => Level::find(level).map(|level| Does::Level(Some(level))),
             ("count", "most") => Some(Does::Count(None)),
@@ -366,6 +397,8 @@ impl Menus {
             maps: menu(&MAPS, file.maps, default.maps),
             bots: menu(&BOTS, file.bots, default.bots),
             waiting: menu(&WAITING, file.waiting, default.waiting),
+            spectator: menu(&SPECTATOR, file.spectator, default.spectator),
+            teleporter: menu(&TELEPORTER, file.teleporter, default.teleporter),
         }
     }
 }

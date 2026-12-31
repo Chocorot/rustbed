@@ -1,9 +1,12 @@
 use valence::abilities::FlyingSpeed;
 use valence::inventory::OpenInventory;
+use valence::protocol::packets::play::HandSwingC2s;
 
-use super::Ghosts;
+use super::{beside, Ghosts, Spectator};
+use crate::config::Spectating;
 use crate::game::combat::{Cause, Hurt};
 use crate::game::support::*;
+use crate::game::ui::ShowActionBar;
 
 /// Three in a solo match, of which the first is out for good.
 fn one_out(app: &mut App) -> [(Entity, MockClientHelper); 3] {
@@ -30,6 +33,161 @@ fn use_slot(app: &mut App, client: &mut MockClientHelper, slot: u16) {
         sequence: VarInt(1),
     });
     tick(app, 2);
+}
+
+/// The living of the match, team by team.
+fn living(app: &App) -> Vec<Entity> {
+    let mut all = round(app, Mode::Solo).roster.clone();
+    all.retain(|&entity| player(app, entity).life != Life::Eliminated);
+    all.sort_by_key(|&entity| player(app, entity).team);
+    all
+}
+
+/// The spectator is close to the target and looks at them.
+fn assert_watches(app: &App, spectator: Entity, target: Entity) {
+    let world = app.world();
+    let from = world.get::<Position>(spectator).unwrap().0;
+    let to = world.get::<Position>(target).unwrap().0;
+    let distance = from.distance(to);
+    assert!((1.0..4.0).contains(&distance), "{distance} from {to}");
+    let look = world.get::<Look>(spectator).unwrap();
+    let way = (to + DVec3::Y * 1.2 - from - DVec3::Y * 1.62).normalize();
+    assert!(look.vec().as_dvec3().dot(way) > 0.99, "{look:?} {way}");
+}
+
+fn swing(app: &mut App, client: &mut MockClientHelper) {
+    client.send(&HandSwingC2s { hand: Hand::Main });
+    tick(app, 1);
+}
+
+fn last_visited(app: &App, spectator: Entity) -> Option<Entity> {
+    let spectator = app.world().get::<Spectator>(spectator).unwrap();
+    spectator.last.map(|(_, entity)| entity)
+}
+
+#[test]
+fn a_left_click_with_the_compass_goes_from_player_to_player() {
+    let mut app = setup(true);
+    record::<ShowActionBar>(&mut app);
+    let [(out, mut client), _, _] = one_out(&mut app);
+    let living = living(&app);
+    assert_eq!(living.len(), 2);
+    client.send(&UpdateSelectedSlotC2s { slot: 0 });
+    for target in [living[0], living[1], living[0]] {
+        swing(&mut app, &mut client);
+        assert_eq!(last_visited(&app, out), Some(target));
+        assert_watches(&app, out, target);
+        // Clients go on swinging while the button is down.
+        for _ in 0..6 {
+            swing(&mut app, &mut client);
+        }
+        assert_eq!(last_visited(&app, out), Some(target));
+        tick(&mut app, 6);
+    }
+    let name = app.world().get::<Username>(living[0]).unwrap().0.clone();
+    let line = &recorded::<ShowActionBar>(&app).last().unwrap().text;
+    assert!(line.contains(&name) && line.contains("20"), "{line}");
+
+    // The arm also swings for a drop and for a right click.
+    client.send(&PlayerActionC2s {
+        action: PlayerAction::DropItem,
+        position: BlockPos::new(0, 0, 0),
+        direction: Direction::Down,
+        sequence: VarInt(0),
+    });
+    swing(&mut app, &mut client);
+    tick(&mut app, 6);
+    use_slot(&mut app, &mut client, 0);
+    swing(&mut app, &mut client);
+    assert!(app.world().get::<OpenInventory>(out).is_some());
+    tick(&mut app, 6);
+    // Another item does nothing.
+    client.send(&UpdateSelectedSlotC2s { slot: 8 });
+    swing(&mut app, &mut client);
+    assert_eq!(player(&app, out).life, Life::Eliminated);
+    assert_eq!(last_visited(&app, out), Some(living[0]));
+}
+
+#[test]
+fn a_left_click_passes_over_who_is_dead() {
+    let mut app = setup(true);
+    let [(out, mut client), _, _] = one_out(&mut app);
+    let living = living(&app);
+    let mut gone = app.world_mut().get_mut::<Player>(living[0]).unwrap();
+    gone.life = Life::Respawning(crate::game::timer::Timer::after(0, 100_000));
+    client.send(&UpdateSelectedSlotC2s { slot: 0 });
+    for _ in 0..2 {
+        swing(&mut app, &mut client);
+        assert_eq!(last_visited(&app, out), Some(living[1]));
+        tick(&mut app, 6);
+    }
+}
+
+#[test]
+fn the_menu_of_the_living_tells_team_health_and_bed() {
+    let mut app = setup(true);
+    let [(out, mut client), _, _] = one_out(&mut app);
+    let living = living(&app);
+    use_slot(&mut app, &mut client, 0);
+    let window = app.world().get::<OpenInventory>(out).unwrap().entity;
+    let head = |app: &App, slot| {
+        let stack = app.world().get::<Inventory>(window).unwrap().slot(slot);
+        format!("{:?} {:?}", stack.item, stack.nbt)
+    };
+    for (slot, &entity) in living.iter().enumerate() {
+        let shown = head(&app, slot as u16);
+        let team = player(&app, entity).team.unwrap();
+        let team = round(&app, Mode::Solo).base(team).color.name();
+        let name = &app.world().get::<Username>(entity).unwrap().0;
+        for part in ["PlayerHead", "SkullOwner", name, team, "20/20", "✔"] {
+            assert!(shown.contains(part), "{part}: {shown}");
+        }
+    }
+
+    let id = match_of(&app, Mode::Solo);
+    let team = player(&app, living[0]).team.unwrap();
+    app.world_mut().get_mut::<Match>(id).unwrap().teams[team].bed = false;
+    let mut hurt = app.world_mut().get_mut::<Player>(living[0]).unwrap();
+    hurt.health = 6.5;
+    tick(&mut app, 11);
+    let shown = head(&app, 0);
+    assert!(shown.contains("7/20") && !shown.contains('✔'), "{shown}");
+
+    // Who dies leaves a gap, and the others keep their places.
+    let mut gone = app.world_mut().get_mut::<Player>(living[0]).unwrap();
+    gone.life = Life::Respawning(crate::game::timer::Timer::after(0, 100_000));
+    tick(&mut app, 11);
+    assert!(!head(&app, 0).contains("PlayerHead"));
+    assert!(head(&app, 1).contains("PlayerHead"));
+    client.send(&click(&app, out, 1, 0, ClickMode::Click));
+    tick(&mut app, 2);
+    assert_watches(&app, out, living[1]);
+}
+
+#[test]
+fn a_spectator_arrives_where_there_is_room() {
+    use crate::game::physics::{self, Solids};
+    let mut app = setup(true);
+    let [_first, _second] = solo(&mut app);
+    let feet = DVec3::new(0.5, 65.0, 9.5);
+    let wanted = Spectating::default();
+    let place = |app: &App| beside(arena_layer(app, Mode::Solo), feet, 0.0, &wanted);
+    // The player looks south, so behind is north.
+    let behind = feet + DVec3::new(0.0, 1.0, -3.0);
+    assert!(place(&app).distance(behind) < 1e-9);
+    for x in -4..=4 {
+        for y in 65..70 {
+            let wall = BlockPos::new(x, y, 8);
+            set_block(&mut app, Mode::Solo, wall, BlockState::STONE);
+        }
+    }
+    let side = place(&app);
+    assert!(side.z > 9.0 && side.distance(feet) > 2.0, "{side}");
+    fn free(world: &impl Solids, at: DVec3) -> bool {
+        let still = physics::collide(world, physics::body(at, false), DVec3::Y * -0.01);
+        still.offset.y < 0.0
+    }
+    assert!(free(arena_layer(&app, Mode::Solo), side));
 }
 
 #[test]
@@ -67,14 +225,12 @@ fn spectator_items_fly_faster_travel_and_leave() {
     move_player(&mut app, second, DVec3::new(0.5, 65.0, 9.5));
     use_slot(&mut app, &mut client, 0);
     assert!(app.world().get::<OpenInventory>(out).is_some());
-    // The first head is the first of the living in the match.
-    let roster = round(&app, Mode::Solo).roster.clone();
-    let chosen = roster.into_iter().find(|&p| p != out).unwrap();
-    let chosen = app.world().get::<Position>(chosen).unwrap().0;
+    // The first head is the living player of the first team.
+    let chosen = living(&app)[0];
     client.send(&click(&app, out, 0, 0, ClickMode::Click));
     tick(&mut app, 2);
-    let feet = app.world().get::<Position>(out).unwrap().0;
-    assert_eq!(feet, chosen + DVec3::Y);
+    assert!(app.world().get::<OpenInventory>(out).is_none());
+    assert_watches(&app, out, chosen);
 
     use_slot(&mut app, &mut client, 8);
     tick(&mut app, 2);
@@ -136,7 +292,7 @@ fn an_op_watches_a_match_unseen_and_takes_no_place_in_it() {
     assert_eq!(game.watchers, [boss]);
     assert_eq!(game.roster, [first, second]);
     assert!(player(&app, boss).watching());
-    assert_eq!(app.world().get::<Position>(boss).unwrap().0, at + DVec3::Y);
+    assert_watches(&app, boss, second);
     let ghosts = app.world().get::<Ghosts>(id).unwrap().0;
     assert_eq!(app.world().get::<EntityLayerId>(boss).unwrap().0, ghosts);
     assert_eq!(item(&app, boss, 36).0, ItemKind::Compass);

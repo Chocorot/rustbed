@@ -107,6 +107,7 @@ texts! {
     HotbarTrackedTeam "hotbar.tracked_team" One ["distance"];
     HotbarTrackedNobody "hotbar.tracked_nobody" One [];
     HotbarNoBuilding "hotbar.no_building" One [];
+    HotbarWatching "hotbar.watching" One ["color" "team" "player" "health"];
     BossSuddenDeath "boss_bar.sudden_death" One ["time"];
     HoloTier "holograms.tier" One ["tier"];
     HoloDiamond "holograms.diamond" One [];

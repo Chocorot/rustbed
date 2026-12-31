@@ -143,6 +143,7 @@ pub struct Gameplay {
     pub items: Items,
     pub chat: Chat,
     pub social: Social,
+    pub spectating: Spectating,
     /// Prices from before `shop.toml`, so that an old file can still be read.
     #[serde(skip_serializing)]
     pub prices: BTreeMap<String, OldPrice>,
@@ -772,6 +773,12 @@ party_away_ticks = 6000
 friends = 200
 friend_requests = 10
 friend_request_ticks = 6000
+
+[spectating]
+# A spectator who goes to a player arrives this many blocks behind and above
+# them, or closer where blocks are in the way.
+behind = 3.0
+above = 1.0
 
 # What happens in a match and when, in seconds after its start. Listing any
 # replaces the whole list. A match without "time_up" can go on for ever.

@@ -25,9 +25,10 @@ pub const REWARDS_NAME: &str = "rewards.toml";
 /// The `fingerprint`s of default files that older versions wrote. One that is
 /// still like that takes the new defaults. Add the last one of a file here when
 /// its defaults change after a release.
-const FORMER: [(&str, u64); 3] = [
+const FORMER: [(&str, u64); 4] = [
     (TEXTS_NAME, 0xd1dd_c2d7_2f7e_9113),
     (TEXTS_NAME, 0xbfa5_af89_3eec_c39e),
+    (TEXTS_NAME, 0xe056_e52b_6608_2170),
     (SOUNDS_NAME, 0xc9a4_888f_4248_ad41),
 ];
 

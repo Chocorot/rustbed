@@ -290,3 +290,79 @@ icon = "red_bed"
 name = "&cReturn to Lobby"
 lines = ["&7Right-click to leave."]
 click = "leave"
+
+# What a player holds who is out for good, or who only watches. Slots 0 to 8.
+# {speed}: the flying speed, 1 to 5.
+# click: teleporter (a right click opens the menu below, a left click goes to the
+# next player), speed, again (only for those who played), leave
+[spectator]
+
+[[spectator.item]]
+slot = 0
+icon = "compass"
+name = "&aTeleporter"
+lines = ["&7Left-click: next player", "&7Right-click: choose a player"]
+click = "teleporter"
+
+[[spectator.item]]
+slot = 4
+icon = "comparator"
+name = "&aFlying speed: &f{speed}"
+lines = ["&7Right-click to change."]
+click = "speed"
+
+[[spectator.item]]
+slot = 7
+icon = "paper"
+name = "&aPlay again"
+lines = ["&7Right-click for another match."]
+click = "again"
+
+[[spectator.item]]
+slot = 8
+icon = "red_bed"
+name = "&cReturn to Lobby"
+lines = ["&7Right-click to leave."]
+click = "leave"
+
+# The players whom a spectator can go to, team by team.
+# {mode} {page} {pages}, and for a player: {color} {team} {player} {health}
+# {most}: health at the most. {distance}: in blocks. {bed}: the marks of
+# `sidebar.team_bed` and `sidebar.team_out` in texts.toml.
+# click: player (one for each slot; the head shows the player's skin if the icon
+# is "player_head"), previous, next, close
+[teleporter]
+title = "Teleporter"
+rows = 6
+shrink = true
+
+[[teleporter.item]]
+slot = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
+]
+icon = "player_head"
+name = "{color}{player}"
+lines = [
+    "&7Team: {color}{team}",
+    "&7Health: &c{health}/{most} ❤",
+    "&7Bed: {bed}",
+    "&7Distance: &f{distance}m",
+    "",
+    "&eClick to watch!",
+]
+click = "player"
+
+[[teleporter.item]]
+slot = 45
+icon = "arrow"
+name = "&aPrevious Page"
+lines = ["&7Page {page} of {pages}"]
+click = "previous"
+
+[[teleporter.item]]
+slot = 53
+icon = "arrow"
+name = "&aNext Page"
+lines = ["&7Page {page} of {pages}"]
+click = "next"
