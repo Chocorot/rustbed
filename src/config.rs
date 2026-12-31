@@ -58,6 +58,10 @@ pub struct Bots {
     pub enabled: bool,
     /// On the whole server, because each costs time in every tick.
     pub most: usize,
+    /// Until a match against bots starts.
+    pub countdown_seconds: u32,
+    /// The same for a match of bots only.
+    pub watch_countdown_seconds: u32,
 }
 
 impl Default for Bots {
@@ -65,6 +69,8 @@ impl Default for Bots {
         Self {
             enabled: true,
             most: 28,
+            countdown_seconds: 5,
+            watch_countdown_seconds: 0,
         }
     }
 }
@@ -123,6 +129,10 @@ admins = []
 enabled = true
 # Most bots at once on the whole server, from 1 to 200. More need a faster computer.
 most = 28
+# Seconds until a match against bots starts, once they are there.
+countdown_seconds = 5
+# The same for a match of bots only, /watchbots. 0 starts it at once.
+watch_countdown_seconds = 0
 "#;
 
 /// The rules of a match, `gameplay.toml`. Times are in ticks, 20 to a second,

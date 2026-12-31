@@ -242,6 +242,15 @@ fn check_settings(file: &mut File, settings: &Settings, modes: Option<&[ModeSpec
         3600.0,
     );
     file.range("bots.most", settings.bots.most as f64, 1.0, 200.0);
+    for (key, seconds) in [
+        ("bots.countdown_seconds", settings.bots.countdown_seconds),
+        (
+            "bots.watch_countdown_seconds",
+            settings.bots.watch_countdown_seconds,
+        ),
+    ] {
+        file.range(key, f64::from(seconds), 0.0, 3600.0);
+    }
     // With a mistake in the modes, nobody knows which there are.
     let Some(modes) = modes else {
         return;

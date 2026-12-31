@@ -101,6 +101,8 @@ with the file, the line and what is wrong.
 | `[minimum_players]` | empty | Players needed to start, by the `id` of the mode such as `solo`, at least 2, in at least two teams. A mode left out waits for a full roster |
 | `[bots]` `enabled` | `true` | Whether players can start matches against [bots](bots.md) |
 | `[bots]` `most` | `28` | Most bots at once on the whole server, 1 to 200. Each costs time in every tick |
+| `[bots]` `countdown_seconds` | `5` | Until a match against bots starts |
+| `[bots]` `watch_countdown_seconds` | `0` | The same for a match of bots only, `watchbots` |
 
 **Who can join**
 
@@ -206,7 +208,7 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `kill <player>` | The player dies at once, and respawns if their bed stands |
 | `banlist` | List the bans |
 | `spectate [player]` | In chat only: watch a running match unseen, that of the player, your own or the largest. Also `spec` |
-| `watchbots <level> [count]` | In chat only: a match of bots only, which you watch. Levels as in `/playbots`, 2 to 8 bots, 8 if you give no number |
+| `watchbots <level> [count]` | In chat only: a match of bots only, which you watch. It starts at once. Levels as in `/playbots`, 2 to 8 bots, 8 if you give no number |
 | `start` | Start every waiting match now (in chat: your own). One player is enough |
 | `start <mode or number>` | Start a mode (`solo`, `4v4`) or one match (`12`). Also `forcestart` |
 | `reload` | Read all these files, the maps, the bans and the admins again |
