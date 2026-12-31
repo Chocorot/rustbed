@@ -47,7 +47,7 @@ fn a_guide_queues_and_counts_its_players() {
     click_on(&mut client, id);
     tick(&mut app, 3);
     // "Play" in its menu.
-    client.send(&click(&app, first, 12, 0, ClickMode::Click));
+    client.send(&click(&app, first, 11, 0, ClickMode::Click));
     tick(&mut app, 22);
     assert_eq!(player(&app, first).life, Life::Waiting);
     let mut signs = app.world_mut().query::<&Hologram>();
@@ -118,12 +118,12 @@ fn characters_and_their_text_leave_with_their_match() {
         (npcs, signs)
     };
     let before = count(&mut app);
-    assert_eq!(before.0, 5);
+    assert_eq!(before.0, 6);
     for _ in 0..3 {
         queue(&mut first, Mode::Solo);
         queue(&mut second, Mode::Solo);
         tick(&mut app, START_DELAY + 5);
-        assert_eq!(count(&mut app).0, 5 + 16);
+        assert_eq!(count(&mut app).0, 6 + 16);
         command(&mut first, "lobby");
         tick(&mut app, RESET_DELAY + 8);
         command(&mut second, "lobby");

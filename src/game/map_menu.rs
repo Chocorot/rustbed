@@ -1,44 +1,34 @@
-//! Choosing a map: the menu at a lobby guide, and the leave item in the waiting
-//! area.
+//! Choosing a map: the menus at a lobby guide, and the items in the waiting area.
+//! How they look is in `menus.toml`.
 
 use std::collections::HashSet;
 
 use valence::interact_block::InteractBlockEvent;
 use valence::interact_item::InteractItemEvent;
-use valence::inventory::{ClickSlotEvent, DropItemStackEvent, InventoryKind, OpenInventory};
+use valence::inventory::{ClickSlotEvent, DropItemStackEvent, OpenInventory};
 use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 
-use super::commands::{CommandInvoked, Reply, Sender};
+use super::commands::{CommandInvoked, ConsoleCommand, Reply, Sender};
 use super::matches::{Foes, Maps, Match};
 use super::player::{self, Life, Player, PlayerQuery, PlayerQueryItem};
 use super::queue::{JoinQueue, PlayBots};
 use super::stats::{BotChoice, Profile};
-use super::{items, shop, GameSet, Layers};
+use super::{items, menu, shop, GameSet, Layers};
 use crate::arena::Mode;
 use crate::bot::card::Level;
 use crate::bot::play;
-use crate::config::Settings;
-
-const LEAVE: &str = "leave";
-const LEAVE_SLOT: u16 = 44;
-/// Where the maps of a page are shown: three rows of seven.
-const MAP_SLOTS: [u16; 21] = [
-    10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34,
-];
-/// The row below them.
-const BEFORE_SLOT: u16 = 45;
-const RANDOM_SLOT: u16 = 47;
-const LAST_SLOT: u16 = 49;
-const FAVORITE_SLOT: u16 = 51;
-const NEXT_SLOT: u16 = 53;
+use crate::config::{Does, Menu, Menus, Settings};
+use crate::template::Template;
 
 /// Opens a map menu for a player.
-#[derive(Event, Clone, Copy, Debug)]
+#[derive(Event, Clone, Debug)]
 pub struct ChooseMap {
     pub player: Entity,
     pub mode: Mode,
     pub purpose: Purpose,
+    /// The menus that led to it, for the way back.
+    pub trail: Vec<Purpose>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,12 +43,23 @@ pub enum Purpose {
     BotMaps,
 }
 
+impl Purpose {
+    fn menu(self, menus: &Menus) -> &Menu {
+        match self {
+            Self::Guide => &menus.play,
+            Self::Select | Self::BotMaps => &menus.maps,
+            Self::Bots => &menus.bots,
+        }
+    }
+}
+
 /// An open map menu. The entity also holds its `Inventory`.
 #[derive(Component)]
 pub struct MapMenu {
     pub player: Entity,
     pub mode: Mode,
     pub purpose: Purpose,
+    trail: Vec<Purpose>,
     page: usize,
     /// The names of the maps, in the order in which they were first shown. A
     /// new favorite moves nothing while the menu is open.
@@ -66,14 +67,16 @@ pub struct MapMenu {
 }
 
 /// What a slot of a menu does.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
+    Nothing,
     /// Joins any map of the mode.
     Play,
     Map(String),
     AnyFavorite,
-    /// Opens the maps, or goes back to the small menu.
     Open(Purpose),
+    /// To the menu before this one.
+    Back,
     Page(usize),
     Rejoin,
     Close,
@@ -83,11 +86,13 @@ pub enum Choice {
     /// Any map for the match against bots.
     AnyMap,
     StartBots,
+    Command(Template),
 }
 
 /// All that a menu shows.
 #[derive(bevy_ecs::system::SystemParam)]
 struct Contents<'w, 's> {
+    menus: Res<'w, Menus>,
     maps: Res<'w, Maps>,
     settings: Res<'w, Settings>,
     matches: Query<'w, 's, &'static Match, Without<Despawned>>,
@@ -126,75 +131,6 @@ impl Contents<'_, '_> {
         waiting.or_else(any).map(|name| (*name).clone())
     }
 
-    /// What is in a menu now.
-    fn of(&self, menu: &MapMenu) -> Shown {
-        match menu.purpose {
-            Purpose::Guide => self.guide(menu),
-            Purpose::Select | Purpose::BotMaps => self.list(menu),
-            Purpose::Bots => self.bots(menu),
-        }
-    }
-
-    fn guide(&self, menu: &MapMenu) -> Shown {
-        let mode = menu.mode.name();
-        let lines = |lines: &[&str]| {
-            lines
-                .iter()
-                .map(|&line| line.to_owned())
-                .collect::<Vec<_>>()
-        };
-        let mut shown = vec![
-            (
-                12,
-                Choice::Play,
-                named(
-                    ItemStack::new(ItemKind::RedBed, 1, None),
-                    &format!("§aPlay Online ({mode})"),
-                    &lines(&[
-                        "§7Join a game against other",
-                        "§7players, on any map.",
-                        "",
-                        "§eClick to play!",
-                    ]),
-                ),
-            ),
-            (
-                14,
-                Choice::Open(Purpose::Select),
-                named(
-                    ItemStack::new(ItemKind::OakSign, 1, None),
-                    &format!("§aMap Selector ({mode})"),
-                    &lines(&["§7Pick the map you want to play.", "", "§eClick to browse!"]),
-                ),
-            ),
-            (
-                31,
-                Choice::Close,
-                shop::button(ItemKind::Barrier, "Close", "red"),
-            ),
-        ];
-        if play::possible(&self.settings, menu.mode) {
-            let text = lines(&[
-                "§7Your own game against",
-                "§7computer players: §aNoob§7,",
-                "§6Pro §7or §cYouTuber§7.",
-                "",
-                "§eClick to choose!",
-            ]);
-            let head = ItemStack::new(ItemKind::IronSword, 1, None);
-            let name = format!("§aPlay with Bots ({mode})");
-            let icon = named(head, &name, &text);
-            shown.push((13, Choice::Open(Purpose::Bots), icon));
-        }
-        let found = self.players.get(menu.player);
-        if found.is_ok_and(|(name, ..)| self.matches.iter().any(|game| game.keeps(&name.0))) {
-            let pearl = ItemStack::new(ItemKind::EnderPearl, 1, None);
-            let text = lines(&["§7Your match still goes on.", "", "§eClick to rejoin!"]);
-            shown.push((35, Choice::Rejoin, named(pearl, "§aRejoin", &text)));
-        }
-        shown
-    }
-
     /// What a player chose the last time.
     fn choice(&self, player: Entity) -> BotChoice {
         let profile = self.players.get(player).ok().and_then(|found| found.2);
@@ -203,86 +139,89 @@ impl Contents<'_, '_> {
             .unwrap_or_default()
     }
 
-    fn bots(&self, menu: &MapMenu) -> Shown {
-        let choice = self.choice(menu.player);
-        let level = Level::find(&choice.level);
-        let mark = |chosen: bool, name: &str, text: &[&str]| {
-            let mut lines: Vec<_> = text.iter().map(|line| format!("§7{line}")).collect();
-            lines.push(String::new());
-            lines.push(
-                if chosen {
-                    "§aChosen"
-                } else {
-                    "§eClick to choose!"
-                }
-                .into(),
-            );
-            (
-                format!("{}{name}", if chosen { "§a✔ " } else { "§7" }),
-                lines,
-            )
+    /// What an item does in a menu now, and whether that is what the player
+    /// chose. `None` if there is nothing for it to do.
+    fn does(&self, menu: &MapMenu, does: &Does, pages: usize) -> Option<(Choice, bool)> {
+        let for_bots = menu.purpose == Purpose::BotMaps;
+        let choice = match does {
+            Does::Nothing | Does::Leave => Choice::Nothing,
+            Does::Play => Choice::Play,
+            Does::Maps if menu.purpose == Purpose::Bots => Choice::Open(Purpose::BotMaps),
+            Does::Maps => Choice::Open(Purpose::Select),
+            Does::Bots => {
+                play::possible(&self.settings, menu.mode).then_some(Choice::Open(Purpose::Bots))?
+            }
+            Does::Rejoin => {
+                let (name, ..) = self.players.get(menu.player).ok()?;
+                let mut games = self.matches.iter();
+                games
+                    .any(|game| game.keeps(&name.0))
+                    .then_some(Choice::Rejoin)?
+            }
+            Does::Back => (!menu.trail.is_empty()).then_some(Choice::Back)?,
+            Does::Close => Choice::Close,
+            Does::Random if for_bots => Choice::AnyMap,
+            Does::Random => Choice::Play,
+            Does::Favorite => (!for_bots).then_some(Choice::AnyFavorite)?,
+            Does::Previous => Choice::Page(menu.page.checked_sub(1)?),
+            Does::Next => (menu.page + 1 < pages).then_some(Choice::Page(menu.page + 1))?,
+            Does::Level(level) => {
+                let chosen = Level::find(&self.choice(menu.player).level) == *level;
+                return Some((Choice::Level(*level), chosen));
+            }
+            Does::Count(count) => {
+                let most = play::most(menu.mode);
+                // A number that is not less than the most is the same as it.
+                let count = count.map_or(Some(most), |count| (count < most).then_some(count))?;
+                let chosen = self.choice(menu.player).count.min(most) == count;
+                return Some((Choice::Count(count), chosen));
+            }
+            Does::Start => Choice::StartBots,
+            Does::Command(line) => Choice::Command(line.clone()),
+            // `of` places the maps. The rest is of other menus.
+            Does::Map | Does::Player | Does::Teleporter | Does::Speed | Does::Again => return None,
         };
-        let mut shown = Vec::new();
-        let levels = [
-            (
-                Some(Level::Noob),
-                ItemKind::WoodenSword,
-                &["Knows no tricks, but is not stupid."][..],
-            ),
-            (
-                Some(Level::Pro),
-                ItemKind::IronSword,
-                &["Bridges fast, rushes, and", "W-taps most of the time."],
-            ),
-            (
-                Some(Level::YouTuber),
-                ItemKind::DiamondSword,
-                &["Knows all there is to know."],
-            ),
-            (None, ItemKind::NetherStar, &["Some of each."]),
-        ];
-        for (slot, (value, icon, text)) in (10..).zip(levels) {
-            let name = value.map_or("Mixed", Level::name);
-            let (name, lines) = mark(value == level, name, text);
-            let icon = named(ItemStack::new(icon, 1, None), &name, &lines);
-            shown.push((slot, Choice::Level(value), icon));
-        }
-        for (slot, count) in (14..).zip(play::counts(menu.mode)) {
-            let name = format!("{count} {}", if count == 1 { "bot" } else { "bots" });
-            let (name, lines) = mark(choice.count == count, &name, &[]);
-            let icon = ItemStack::new(ItemKind::PlayerHead, count as i8, None);
-            shown.push((slot, Choice::Count(count), named(icon, &name, &lines)));
-        }
-        let map = choice.map.as_ref();
-        let map = map.and_then(|name| self.maps.find(&self.settings, menu.mode, Some(name)));
-        let map = map.map_or_else(|| "Any".to_owned(), |map| map.title.clone());
-        let sign = ItemStack::new(ItemKind::OakSign, 1, None);
-        let lines = [String::new(), "§eClick to change!".into()];
-        let icon = named(sign, &format!("§aMap: §f{map}"), &lines);
-        shown.push((29, Choice::Open(Purpose::BotMaps), icon));
-        let start = ItemStack::new(ItemKind::EmeraldBlock, 1, None);
-        let lines = [
-            "§7Only your party comes along.".into(),
-            "§7It does not count for statistics.".into(),
-        ];
-        shown.push((31, Choice::StartBots, named(start, "§a§lStart", &lines)));
-        shown.push((33, Choice::Open(Purpose::Guide), shop::back_button()));
-        shown
+        Some((choice, false))
     }
 
-    fn list(&self, menu: &MapMenu) -> Shown {
-        let found = self.players.get(menu.player).ok();
-        let profile = found.and_then(|found| found.2);
+    /// A value for the texts of a menu, but for those of a map on the list.
+    fn value(&self, menu: &MapMenu, name: &str, count: Option<usize>, pages: usize) -> String {
+        match name {
+            "mode" => menu.mode.name().to_owned(),
+            "players" => {
+                let games = self.matches.iter().filter(|game| game.mode == menu.mode);
+                let games = games.filter(|game| game.foes.is_none());
+                games
+                    .map(|game| game.roster.len())
+                    .sum::<usize>()
+                    .to_string()
+            }
+            "page" => (menu.page + 1).to_string(),
+            "pages" => pages.to_string(),
+            "bots" => match count.unwrap_or_else(|| self.choice(menu.player).count) {
+                1 => "1 bot".to_owned(),
+                count => format!("{count} bots"),
+            },
+            "map" if menu.purpose == Purpose::Bots => {
+                let map = self.choice(menu.player).map;
+                let find = |name| self.maps.find(&self.settings, menu.mode, Some(name));
+                let map = map.as_deref().and_then(find);
+                map.map_or_else(|| "Any".to_owned(), |map| map.title.clone())
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// What is in a menu now.
+    fn of(&self, menu: &MapMenu) -> Shown {
+        let spec = menu.purpose.menu(&self.menus);
         let find = |name: &String| self.maps.find(&self.settings, menu.mode, Some(name));
         let maps: Vec<_> = menu.order.iter().filter_map(find).collect();
-        let mut shown = Vec::new();
-        let on_page = maps.iter().skip(menu.page * MAP_SLOTS.len());
-        for (map, slot) in on_page.zip(MAP_SLOTS) {
-            let favorite = self.favorites(menu.player).contains(&map.name);
-            let mut lines = vec![format!("§8{}", menu.mode.name()), String::new()];
-            if !map.author.is_empty() {
-                lines.push(format!("§7By: §f{}", map.author));
-            }
+        let on_page = spec.many(&Does::Map).count().max(1);
+        let pages = maps.len().div_ceil(on_page).max(1);
+        let mut shown = Shown::new();
+        let page = maps.iter().skip(menu.page * on_page);
+        for (map, (slot, item)) in page.zip(spec.many(&Does::Map)) {
             let games = self
                 .matches
                 .iter()
@@ -290,71 +229,49 @@ impl Contents<'_, '_> {
             let (games, waiting) = games.fold((0, 0), |(games, waiting), game| {
                 (games + 1, waiting + game.roster.len())
             });
-            lines.push(format!("§7Open Games: §a{games}"));
-            lines.push(format!("§7Players Waiting: §a{waiting}"));
+            let profile = self.players.get(menu.player).ok().and_then(|found| found.2);
             let played = profile.and_then(|profile| profile.maps_played.get(&map.name));
-            lines.push(format!("§7Times Played: §a{}", played.unwrap_or(&0)));
-            lines.push(String::new());
-            lines.push("§eClick to play!".into());
-            lines.push("§eRight-click to toggle favorite!".into());
-            let star = if favorite { "§6✯ " } else { "" };
             // Map names come from strangers. `Map::title` has no color codes.
-            let name = format!("{star}§a{}", map.title);
-            let icon = if favorite {
-                ItemKind::FilledMap
-            } else {
-                ItemKind::Paper
+            let value = |name: &str| match name {
+                "map" => map.title.clone(),
+                "author" => map.author.clone(),
+                "games" => games.to_string(),
+                "waiting" => waiting.to_string(),
+                "played" => played.unwrap_or(&0).to_string(),
+                name => self.value(menu, name, None, pages),
             };
-            let icon = named(ItemStack::new(icon, 1, None), &name, &lines);
-            shown.push((slot, Choice::Map(map.name.clone()), icon));
+            let favorite = self.favorites(menu.player).contains(&map.name);
+            let stack = menu::stack(item, favorite, &value);
+            shown.push((slot, Choice::Map(map.name.clone()), stack));
         }
-        let arrow = |name| shop::button(ItemKind::Arrow, name, "green");
-        if menu.page > 0 {
-            shown.push((
-                BEFORE_SLOT,
-                Choice::Page(menu.page - 1),
-                arrow("Previous Page"),
-            ));
+        for item in &spec.items {
+            let Some((choice, chosen)) = self.does(menu, &item.does, pages) else {
+                continue;
+            };
+            let count = match choice {
+                Choice::Count(count) => Some(count),
+                _ => None,
+            };
+            let value = |name: &str| self.value(menu, name, count, pages);
+            let stack = menu::stack(item, chosen, &value);
+            for &slot in &item.slots {
+                if shown.iter().all(|(taken, ..)| *taken != slot) {
+                    shown.push((slot, choice.clone(), stack.clone()));
+                }
+            }
         }
-        if maps.len() > (menu.page + 1) * MAP_SLOTS.len() {
-            shown.push((NEXT_SLOT, Choice::Page(menu.page + 1), arrow("Next Page")));
-        }
-        let for_bots = menu.purpose == Purpose::BotMaps;
-        let icon = shop::button(ItemKind::Compass, "Random Map", "green");
-        let any = if for_bots {
-            Choice::AnyMap
-        } else {
-            Choice::Play
-        };
-        shown.push((RANDOM_SLOT, any, icon));
-        if !for_bots {
-            let icon = shop::button(ItemKind::Diamond, "Random Favorite", "green");
-            shown.push((FAVORITE_SLOT, Choice::AnyFavorite, icon));
-        }
-        let back = Choice::Open(if for_bots {
-            Purpose::Bots
-        } else {
-            Purpose::Guide
-        });
-        shown.push((LAST_SLOT, back, shop::back_button()));
         shown
     }
 }
 
-fn named(mut stack: ItemStack, name: &str, lore: &[String]) -> ItemStack {
-    shop::describe(&mut stack, name, "white", lore);
-    stack
-}
-
-/// The item that a player waits with.
-pub fn waiting_kit(entry: &mut PlayerQueryItem) {
-    let leave = items::tagged(ItemKind::RedBed, 1, LEAVE);
-    let leave = named(
-        leave,
-        "§cReturn to Lobby",
-        &["§7Right-click to leave.".into()],
-    );
-    entry.inventory.set_slot(LEAVE_SLOT, leave);
+/// The items that a player waits with.
+pub fn waiting_kit(entry: &mut PlayerQueryItem, menus: &Menus) {
+    for item in &menus.waiting.items {
+        let stack = menu::stack(item, false, &|_| String::new());
+        for slot in &item.slots {
+            entry.inventory.set_slot(menu::HOTBAR + slot, stack.clone());
+        }
+    }
 }
 
 /// Keeps what the open menus show up to date.
@@ -363,15 +280,9 @@ fn draw(contents: Contents, mut menus: Query<(&mut MapMenu, &mut Inventory), Wit
         if menu.order.is_empty() {
             menu.order = contents.sorted(&menu);
         }
-        let mut slots = vec![ItemStack::EMPTY; usize::from(window.slot_count())];
-        for (slot, _, stack) in contents.of(&menu) {
-            slots[usize::from(slot)] = stack;
-        }
-        for (slot, stack) in (0..).zip(slots) {
-            if *window.slot(slot) != stack {
-                window.set_slot(slot, stack);
-            }
-        }
+        let shown = contents.of(&menu).into_iter();
+        let shown = shown.map(|(slot, _, stack)| (slot, stack));
+        menu::fill(menu.purpose.menu(&contents.menus), &mut window, shown);
     }
 }
 
@@ -386,6 +297,7 @@ pub(super) fn clicked(event: &ClickSlotEvent) -> Option<usize> {
 /// Opens the menus that were asked for. `draw` fills them in the same tick.
 fn choose(
     mut commands: Commands,
+    menus: Res<Menus>,
     mut wanted: EventReader<ChooseMap>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
 ) {
@@ -393,20 +305,15 @@ fn choose(
         let Ok(mut entry) = players.get_mut(request.player) else {
             continue;
         };
-        let mode = request.mode.name();
-        let (kind, title) = match request.purpose {
-            Purpose::Guide => (InventoryKind::Generic9x4, format!("Play Bed Wars {mode}")),
-            Purpose::Select | Purpose::BotMaps => {
-                (InventoryKind::Generic9x6, format!("Bed Wars {mode}: Maps"))
-            }
-            Purpose::Bots => (InventoryKind::Generic9x4, format!("Bots: Bed Wars {mode}")),
-        };
-        let mut inventory = Inventory::with_title(kind, title);
-        inventory.readonly = true;
+        let spec = request.purpose.menu(&menus);
+        // The mode is the only value of a title.
+        let title = spec.title.fill(|_| request.mode.name().to_owned());
+        let inventory = menu::window(spec, title, u16::MAX);
         let menu = MapMenu {
             player: request.player,
             mode: request.mode,
             purpose: request.purpose,
+            trail: request.trail.clone(),
             page: 0,
             order: Vec::new(),
         };
@@ -415,9 +322,13 @@ fn choose(
     }
 }
 
-/// Leaves the waiting area with the item for it.
+/// The items of the waiting area, of which one leaves it.
+#[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn use_items(
     mut commands: Commands,
+    menus: Res<Menus>,
+    names: Query<&Username>,
+    mut typed: EventWriter<ConsoleCommand>,
     server: Res<Server>,
     layers: Res<Layers>,
     mut used: EventReader<InteractItemEvent>,
@@ -441,10 +352,23 @@ fn use_items(
         if entry.player.life != Life::Waiting {
             continue;
         }
-        let held = entry.inventory.slot(entry.held.slot());
-        if items::tag(held) == Some(LEAVE) {
-            let tick = server.current_tick();
-            player::return_to_lobby(&mut commands, player, &mut entry, layers.lobby, tick);
+        let held = entry.held.slot() - menu::HOTBAR;
+        let mut items = menus.waiting.items.iter();
+        match items
+            .find(|item| item.slots.contains(&held))
+            .map(|item| &item.does)
+        {
+            Some(Does::Leave) => {
+                let tick = server.current_tick();
+                player::return_to_lobby(&mut commands, player, &mut entry, layers.lobby, tick);
+            }
+            Some(Does::Command(line)) => {
+                typed.send(ConsoleCommand {
+                    sender: Sender::Player(player),
+                    text: line.fill(|_| names.get(player).map_or("", |name| &name.0).to_owned()),
+                });
+            }
+            _ => {}
         }
     }
 }
@@ -456,6 +380,7 @@ struct Answers<'w> {
     bots: EventWriter<'w, PlayBots>,
     menus: EventWriter<'w, ChooseMap>,
     commands: EventWriter<'w, CommandInvoked>,
+    typed: EventWriter<'w, ConsoleCommand>,
     replies: EventWriter<'w, Reply>,
 }
 
@@ -491,12 +416,17 @@ fn pick(
                 to(&mut profile.bots);
             }
         };
-        let bots = ChooseMap {
-            player,
-            mode,
-            purpose: Purpose::Bots,
+        let back = || {
+            let mut trail = menu.trail.clone();
+            ChooseMap {
+                player,
+                mode,
+                purpose: trail.pop().unwrap_or(Purpose::Bots),
+                trail,
+            }
         };
         match choice {
+            Choice::Nothing => continue,
             Choice::Map(name) if event.button == 1 => {
                 if let Ok(mut profile) = set.p1().get_mut(player) {
                     let favorites = &mut profile.favorite_maps;
@@ -521,11 +451,11 @@ fn pick(
             }
             Choice::AnyMap => {
                 change(&|bots| bots.map = None);
-                answers.menus.send(bots);
+                answers.menus.send(back());
             }
             Choice::Map(name) if menu.purpose == Purpose::BotMaps => {
                 change(&|bots| bots.map = Some(name.clone()));
-                answers.menus.send(bots);
+                answers.menus.send(back());
             }
             Choice::StartBots => {
                 let choice = set.p0().choice(player);
@@ -557,10 +487,22 @@ fn pick(
                 answers.queue.send(join(Some(map)));
             }
             Choice::Open(purpose) => {
+                let mut trail = menu.trail.clone();
+                trail.push(menu.purpose);
                 answers.menus.send(ChooseMap {
                     player,
                     mode,
                     purpose,
+                    trail,
+                });
+            }
+            Choice::Back => drop(answers.menus.send(back())),
+            Choice::Command(line) => {
+                let contents = set.p0();
+                let name = contents.players.get(player).map(|found| found.0 .0.clone());
+                answers.typed.send(ConsoleCommand {
+                    sender: Sender::Player(player),
+                    text: line.fill(|_| name.clone().unwrap_or_default()),
                 });
             }
             Choice::Rejoin => {
@@ -579,6 +521,7 @@ fn pick(
 
 /// Puts the waiting item back where it was: it cannot be moved or thrown away.
 fn keep_items(
+    menus: Res<Menus>,
     mut clicks: EventReader<ClickSlotEvent>,
     mut drops: EventReader<DropItemStackEvent>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
@@ -586,14 +529,17 @@ fn keep_items(
     // Also in a menu, whose window holds the player's own slots.
     let clicked = clicks.read().map(|e| e.client);
     let dropped = drops.read().map(|e| e.client);
-    let touched: HashSet<_> = clicked.chain(dropped).collect();
+    let mut touched: HashSet<_> = clicked.chain(dropped).collect();
+    if menus.is_changed() {
+        touched.extend(players.iter().map(|entry| entry.entity));
+    }
     for player in touched {
         let Ok(mut entry) = players.get_mut(player) else {
             continue;
         };
         if entry.player.life == Life::Waiting {
             items::clear(&mut entry);
-            waiting_kit(&mut entry);
+            waiting_kit(&mut entry, &menus);
         }
     }
 }

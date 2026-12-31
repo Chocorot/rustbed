@@ -8,8 +8,8 @@ PICOLIMBO       checkout of Quozul/PicoLimbo
 REPORTS         directory with one official report folder per release that
                 minecraft-data does not cover, such as REPORTS/26.4.1/packets.json
 
-See src/net/versions/data/README.md for the revisions in use, and the main
-README.md for how to add a release.
+See src/net/versions/data/README.md for the revisions in use, and
+docs/versions.md for how to add a release.
 """
 
 import json

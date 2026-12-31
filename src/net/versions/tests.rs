@@ -2156,8 +2156,8 @@ fn join(server: &mut Server, peer: &mut Peer, name: &str) -> Result<Entity> {
             .filter(|line| line.starts_with("spawn ") && line.contains(kind))
             .count()
     };
-    // The other player and the five lobby guides, who look like players.
-    ensure!(spawns(" player ") == 6, "a player or a guide is missing");
+    // The other player and the six lobby guides, who look like players.
+    ensure!(spawns(" player ") == 7, "a player or a guide is missing");
     for (from, line) in [
         // The commands of the game come first, then those of other features.
         (V1_13, "commands help solo doubles "),

@@ -502,11 +502,14 @@ fn register(app: &mut App) {
             Mode::all().iter().map(|mode| mode.short()).collect(),
         )
     };
+    let alone = Mode::all().iter().filter(|mode| mode.team_size() == 1);
+    let alone = Args::OneOf("mode", alone.map(|mode| mode.short()).collect());
     let clicks = Args::Words(
         vec![
             ("none", Args::Nothing),
             ("play", modes()),
             ("maps", modes()),
+            ("bots", alone),
             ("command", Args::Text("command")),
             ("message", Args::Text("message")),
             ("shop", Args::Nothing),

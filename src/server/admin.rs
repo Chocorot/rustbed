@@ -16,7 +16,7 @@ use super::gate::{Ban, Closing, Gate};
 use super::save::{self, Saver};
 use super::stop::{self, Shutdown, StopRequest};
 use crate::arena::Mode;
-use crate::config::{Gameplay, Rewards, Say, Settings, Sounds, Store, Texts, Visuals};
+use crate::config::{Gameplay, Menus, Rewards, Say, Settings, Sounds, Store, Texts, Visuals};
 use crate::game::commands::{
     Args, CommandAppExt, CommandInvoked, CommandSpec, ConsoleCommand, Permission, Reply, Sender,
 };
@@ -347,6 +347,7 @@ struct Configuration<'w> {
     settings: ResMut<'w, Settings>,
     gameplay: ResMut<'w, Gameplay>,
     store: ResMut<'w, Store>,
+    menus: ResMut<'w, Menus>,
     texts: ResMut<'w, Texts>,
     sounds: ResMut<'w, Sounds>,
     visuals: ResMut<'w, Visuals>,
@@ -387,6 +388,7 @@ impl Configuration<'_> {
         *self.gameplay = config.gameplay;
         self.store.0 = Arc::new(config.shop);
         self.gate.rename(config.texts.say(Say::Name, &[]));
+        *self.menus = config.menus;
         *self.texts = config.texts;
         *self.sounds = config.sounds;
         *self.visuals = config.visuals;

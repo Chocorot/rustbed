@@ -65,7 +65,7 @@ fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     let scratch = Scratch::new("first");
     let dir = scratch.dir();
     let made = dir.prepare().unwrap();
-    assert_eq!(made.len(), 12, "{made:?}");
+    assert_eq!(made.len(), 13, "{made:?}");
     for folder in [dir.maps(), dir.players(), dir.matches(), dir.logs()] {
         assert!(folder.is_dir());
     }
@@ -200,6 +200,11 @@ fn mistakes_name_the_file_and_the_line() {
         ),
         ("sounds.toml", "\nwin = \"loud\"", "line 2: win"),
         ("effects.toml", "\nbed = [\"loud\"]", "line 2: bed"),
+        (
+            "menus.toml",
+            "[play]\nrows = 1\n[[play.item]]\nslot = 9\nicon = \"dirt\"\nname = \"a\"",
+            "line 4: play.item.0.slot",
+        ),
         (
             "rewards.toml",
             "[xp]\nkill = 5\nbead = 3",

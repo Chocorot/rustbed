@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
 mod effects;
+mod menus;
 mod modes;
 mod rewards;
 mod rules;
@@ -14,6 +15,7 @@ mod shop;
 mod sounds;
 mod texts;
 pub use effects::*;
+pub use menus::*;
 pub use modes::*;
 pub use rewards::*;
 pub use rules::*;
@@ -56,6 +58,10 @@ pub struct Bots {
     pub enabled: bool,
     /// On the whole server, because each costs time in every tick.
     pub most: usize,
+    /// Until a match against bots starts.
+    pub countdown_seconds: u32,
+    /// The same for a match of bots only.
+    pub watch_countdown_seconds: u32,
 }
 
 impl Default for Bots {
@@ -63,6 +69,8 @@ impl Default for Bots {
         Self {
             enabled: true,
             most: 28,
+            countdown_seconds: 5,
+            watch_countdown_seconds: 0,
         }
     }
 }
@@ -116,11 +124,15 @@ admins = []
 # 4s = 16
 # 4v4 = 8
 
-# "Play with Bots" in the Solo menu, and /playbots.
+# Matches against bots: the guide in the lobby, and /playbots.
 [bots]
 enabled = true
 # Most bots at once on the whole server, from 1 to 200. More need a faster computer.
 most = 28
+# Seconds until a match against bots starts, once they are there.
+countdown_seconds = 5
+# The same for a match of bots only, /watchbots. 0 starts it at once.
+watch_countdown_seconds = 0
 "#;
 
 /// The rules of a match, `gameplay.toml`. Times are in ticks, 20 to a second,
@@ -141,6 +153,7 @@ pub struct Gameplay {
     pub items: Items,
     pub chat: Chat,
     pub social: Social,
+    pub spectating: Spectating,
     /// Prices from before `shop.toml`, so that an old file can still be read.
     #[serde(skip_serializing)]
     pub prices: BTreeMap<String, OldPrice>,
@@ -770,6 +783,12 @@ party_away_ticks = 6000
 friends = 200
 friend_requests = 10
 friend_request_ticks = 6000
+
+[spectating]
+# A spectator who goes to a player arrives this many blocks behind and above
+# them, or closer where blocks are in the way.
+behind = 3.0
+above = 1.0
 
 # What happens in a match and when, in seconds after its start. Listing any
 # replaces the whole list. A match without "time_up" can go on for ever.

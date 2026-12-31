@@ -59,6 +59,7 @@ from a source you trust.
 | `shop.toml` | What is sold and for how much, upgrades, traps. See [Making it yours](customize.md#shoptoml) |
 | `modes.toml` | Game modes: teams, players, prices. Needs a restart. See [Making it yours](customize.md#modestoml) |
 | `texts.toml` | What players read: the name on F3, sidebar, titles, chat. See [Making it yours](customize.md#textstoml) |
+| `menus.toml` | What the menus show and what a click does. See [Making it yours](customize.md#menustoml) |
 | `sounds.toml` | What players hear. See [Making it yours](customize.md#soundstoml) |
 | `effects.toml` | What players see of a final kill, a destroyed bed, a win. See [Making it yours](customize.md#effectstoml) |
 | `rewards.toml` | Experience, levels, titles, daily challenges. See [Making it yours](customize.md#rewardstoml) |
@@ -100,6 +101,8 @@ with the file, the line and what is wrong.
 | `[minimum_players]` | empty | Players needed to start, by the `id` of the mode such as `solo`, at least 2, in at least two teams. A mode left out waits for a full roster |
 | `[bots]` `enabled` | `true` | Whether players can start matches against [bots](bots.md) |
 | `[bots]` `most` | `28` | Most bots at once on the whole server, 1 to 200. Each costs time in every tick |
+| `[bots]` `countdown_seconds` | `5` | Until a match against bots starts |
+| `[bots]` `watch_countdown_seconds` | `0` | The same for a match of bots only, `watchbots` |
 
 **Who can join**
 
@@ -127,7 +130,8 @@ with the file, the line and what is wrong.
   strong and how fast they are; `[items]` magic milk, water, golden apples and what a
   punch stores in a chest.
 - `[chat]` longest message, how many at once, time between shouts; `[social]` how big
-  a party is, how many friends, how long invites last.
+  a party is, how many friends, how long invites last; `[spectating]` how far behind
+  and above a player a spectator arrives.
 - `[healing]` how fast health comes back; `[projectiles]` thrown items, arrows,
   fireballs, TNT and explosions; `[speeds]` flying and attack speed.
 - After a `reload` these rules count at once, also in matches that are being played.
@@ -204,7 +208,7 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | `kill <player>` | The player dies at once, and respawns if their bed stands |
 | `banlist` | List the bans |
 | `spectate [player]` | In chat only: watch a running match unseen, that of the player, your own or the largest. Also `spec` |
-| `watchbots <level> [count]` | In chat only: a match of bots only, which you watch. Levels as in `/playbots`, 2 to 8 bots, 8 if you give no number |
+| `watchbots <level> [count]` | In chat only: a match of bots only, which you watch. It starts at once. Levels as in `/playbots`, 2 to 8 bots, 8 if you give no number |
 | `start` | Start every waiting match now (in chat: your own). One player is enough |
 | `start <mode or number>` | Start a mode (`solo`, `4v4`) or one match (`12`). Also `forcestart` |
 | `reload` | Read all these files, the maps, the bans and the admins again |

@@ -17,7 +17,7 @@ fn only_those_in_the_same_world_are_listed() {
         assert_eq!(names(&app, player), ["First", "Second", "Third"]);
     }
     // The guides have entries that nobody sees, or clients would not draw them.
-    assert_eq!(app.world().get::<TabList>(third).unwrap().len(), 3 + 5);
+    assert_eq!(app.world().get::<TabList>(third).unwrap().len(), 3 + 6);
 
     queue(&mut a, Mode::Solo);
     queue(&mut b, Mode::Solo);

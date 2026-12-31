@@ -396,6 +396,7 @@ pub fn lobby() -> Lobby {
         let at = place((index - first) * 4, -3);
         NpcPlace::guide(mode, at, 0.0)
     });
+    let bots = NpcPlace::for_bots(Mode::Solo, place(0, -6), 0.0);
     let boards = [
         (Shows::Wins, -8, -8),
         (Shows::FinalKills, 0, -8),
@@ -413,7 +414,7 @@ pub fn lobby() -> Lobby {
                 at: LOBBY.into(),
                 yaw: 0.0,
             }),
-            npcs: guides.collect(),
+            npcs: guides.chain([bots]).collect(),
             boards: boards.to_vec(),
             ..Default::default()
         },

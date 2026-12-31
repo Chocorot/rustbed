@@ -46,7 +46,7 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `equipment` | When Valence tells others what someone wears and holds, also those who stand still |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
-| `spectate` | The hidden layer of the dead, the spectator items, and `/spectate` for ops |
+| `spectate` | The hidden layer of the dead, the spectator items and the way to a player, and `/spectate` for ops |
 | `reconnect` | Leaving a match, kept seats, `/rejoin` |
 | `events` | The match timeline |
 | `signals` | The typed events of what happened |
@@ -58,7 +58,8 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `lobby` | The world of the lobby, and changing it while people play |
 | `scenery` | Puts up what `places.toml` says: characters, texts, boards, keepers |
 | `npc` | Characters: their skins, clicks and where they look |
-| `map_menu` | Map chooser, leave item |
+| `map_menu` | Menus of the lobby guides: modes, maps, bots; the items of the waiting area |
+| `menu` | Draws what `menus.toml` says; the module whose menu it is says what a click does |
 | `hologram`, `leaderboard` | Floating text; the lobby boards |
 | `dragons` | Sudden death dragons and their boss bar |
 | `format` | Color codes, cleaning of names and text, clock and date |
@@ -119,6 +120,10 @@ they are placed at once.
   that can be sold is in `items::placed_block`: every release must have it, and
   `mining` must know its hardness, or clients dig faster than the server allows.
 - Every player has a menu entity of their own (`shop::Menu`), filled each tick.
+- Slots, icons and words of the other menus are data: `config::Menus`, from
+  `src/config/menus.toml`. Each item says what a click does (`Does`). For a new one,
+  add it to `Does`, to the list of its menu in `config/menus.rs`, and to the module
+  that owns the menu, which also says when it has nothing to do.
 - Gear is not handed out at spawn by a call: `items` repairs the inventory of
   every living player each tick. Bound items carry the `rustbed:"bound"` tag.
 - Move items with `items::store_stack`, which keeps their data.
@@ -254,6 +259,9 @@ Learned the hard way:
 - A spectator has the `spectate::Spectator` component, or is
   `Life::Respawning`. Their entity is in another layer: leave them out of
   anything that the living can touch.
+- No client says "left click with this item": it swings the arm, and does so for some
+  right clicks, for a drop, and all the time while the button is down.
+  `spectate::use_items` tells these apart.
 - An op who only watches (`Player::watching`) has no team and is in
   `Match::watchers`, not in `roster`. Send what everyone in a match sees or hears
   to `Match::audience()`, which has both; count players with `roster`.
@@ -311,7 +319,7 @@ in `places`.
 - Blocks in `waiting_area` are removed at the start.
 - `arena::MAX_VIEW` is the view distance limit that the adapters use.
 - New blocks and items also need an entry in the protocol tables (see
-  [Add a Minecraft release](../README.md#add-a-minecraft-release)).
+  [Add a Minecraft release](versions.md#add-a-minecraft-release)).
 - A match is made with its map and keeps it.
 
 ## Configuration
@@ -321,9 +329,9 @@ them; do not add constants for anything a host may want to change. When you add
 a field, add it to the commented file in `config.rs` (a test compares them) and,
 if some values would break the game, a range in `server/config_file.rs`. The sections
 of `config/rules.rs` have their ranges beside them. What stays in the code protects the
-server or the clients, such as packet limits, or belongs to the look of a menu.
+server or the clients, such as packet limits, or belongs to the look of the shop.
 
-`Store`, `Texts`, `Sounds`, `Visuals` and `Rewards` hold the other files. The modes are not a
+`Store`, `Menus`, `Texts`, `Sounds`, `Visuals` and `Rewards` hold the other files. The modes are not a
 resource: `arena::Mode` is a small value that points to one, and `Mode::all()` has
 those of `modes.toml` from the start to the end of the program. `Mode::Solo` and the
 others are the included ones, for tests. Compare with `==`, not in a `match`.

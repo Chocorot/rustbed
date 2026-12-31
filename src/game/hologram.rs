@@ -1,7 +1,8 @@
-//! Floating text, as invisible armor stands: over keepers, generators and beds.
+//! Floating text, as invisible armor stands: over keepers, generators and chests.
+//! Nothing may stand over a bed: the text shows through walls.
 //!
 //! `spawn` makes a hologram in a world; change its `lines` to change the text,
-//! and `remove` it when done. Those in a match go with the match. `personal`
+//! and insert `Despawned` when done. Those in a match go with the match. `personal`
 //! is for text that only one client sees.
 
 use valence::entity::armor_stand::{ArmorStandEntityBundle, ArmorStandFlags};
@@ -9,15 +10,17 @@ use valence::entity::{entity, HeadYaw};
 use valence::equipment::Equipment;
 use valence::prelude::*;
 
-use super::format;
 use super::generators::Sites;
 use super::matches::{Match, MatchId, MatchScoped};
 use super::signals::MatchStarted;
 use crate::arena;
 use crate::config::{Say, Texts};
+use crate::map::Base;
 
 /// The gap between two lines.
 pub const LINE: f64 = 0.28;
+/// Chests nearer to each other than this share a text.
+const NEXT_TO: f64 = 3.0;
 /// An armor stand that takes no room and cannot be hit.
 const MARKER: i8 = 0x10;
 
@@ -45,10 +48,6 @@ pub fn spawn(commands: &mut Commands, layer: Entity, bottom: DVec3, lines: Vec<S
             MatchScoped(layer),
         ))
         .id()
-}
-
-pub fn remove(commands: &mut Commands, hologram: Entity) {
-    commands.entity(hologram).insert(Despawned);
 }
 
 fn stand(layer: Entity, position: DVec3) -> ArmorStandEntityBundle {
@@ -137,10 +136,15 @@ struct GeneratorSign {
 #[derive(Component)]
 struct Spinner;
 
-#[derive(Component)]
-struct BedSign {
-    id: MatchId,
-    team: usize,
+/// Where the text over the chests of a base stands: over each, or between them
+/// if two texts would run into each other.
+fn over_chests(base: &Base) -> Vec<DVec3> {
+    let [team, ender] = [base.team_chest, base.ender_chest].map(arena::feet);
+    if team.distance(ender) < NEXT_TO {
+        vec![(team + ender) * 0.5]
+    } else {
+        vec![team, ender]
+    }
 }
 
 fn raise(
@@ -172,29 +176,21 @@ fn raise(
             // The head of a stand is well above its feet.
             commands.spawn((stand(event.id, at + DVec3::Y * 0.6), worn, Spinner));
         }
-        for base in &game.map.bases {
-            if !game.teams[base.index].bed {
-                continue;
-            }
-            let at = (arena::feet(base.bed.foot) + arena::feet(base.bed.head)) * 0.5;
-            let color = format::color(base.color);
-            let lines = vec![texts.say(Say::HoloBed, &[("color", &color), ("team", &base.name())])];
-            let sign = spawn(&mut commands, event.id, at + DVec3::Y * 1.2, lines);
-            commands.entity(sign).insert(BedSign {
-                id: event.id,
-                team: base.index,
-            });
+        let lines = texts.lines(Say::HoloChest, &[]);
+        if lines.iter().all(String::is_empty) {
+            continue;
+        }
+        for at in game.map.bases.iter().flat_map(over_chests) {
+            spawn(&mut commands, event.id, at + DVec3::Y * 1.1, lines.clone());
         }
     }
 }
 
 fn update(
-    mut commands: Commands,
     server: Res<Server>,
     texts: Res<Texts>,
     matches: Query<(&Match, Option<&Sites>), Without<Despawned>>,
     mut generators: Query<(&GeneratorSign, &mut Hologram), Without<Despawned>>,
-    beds: Query<(Entity, &BedSign), Without<Despawned>>,
 ) {
     let tick = server.current_tick();
     for (sign, mut hologram) in &mut generators {
@@ -208,14 +204,6 @@ fn update(
         let new = generator_lines(&texts, site.item, site.tier, site.next - tick);
         if hologram.lines != new {
             hologram.lines = new;
-        }
-    }
-    for (entity, sign) in &beds {
-        if matches
-            .get(sign.id)
-            .is_ok_and(|(game, _)| game.playing() && !game.teams[sign.team].bed)
-        {
-            remove(&mut commands, entity);
         }
     }
 }

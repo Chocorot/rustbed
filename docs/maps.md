@@ -127,6 +127,7 @@ open the **Map Selector**.
 - Click a map to play it. Right-click it to make it a favorite: favorites have a
   star and come first the next time the menu opens.
 - Below the maps are a random map, a random favorite, and arrows for more pages.
+- A host can change these menus in [`menus.toml`](customize.md#menustoml).
 
 A match keeps its map from the moment it is made. In the waiting area the bed item
 leaves; it cannot be moved or thrown away.
@@ -157,6 +158,9 @@ the ruins leads back to the start. They are the `[[gate]]` entries of its
 python3 -I tools/pack_lobby.py Asterfall-Java.zip
 ```
 
+Without a world, `python3 -I tools/pack_lobby.py` keeps the blocks that are packed and
+takes only `tools/lobby/` again.
+
 Data packs of a world do nothing in Rustbed, so the packer leaves them out. It also
 puts the world 32 blocks lower, so heights are 32 less than in Asterfall's own
 guide: old releases draw their clouds at height 128, before the eyes of whoever
@@ -179,7 +183,8 @@ Rustbed brings 23 maps and the lobby, and writes each into `maps/` if its
 folder is not there. A newer Rustbed replaces them only if they are still exactly
 as it wrote them, so you can open them in Minecraft and change them, or change
 their `map.toml` or `places.toml`. Delete a
-folder to get the original back at the next start.
+folder to get the original back at the next start. A `places.toml` that nobody changed
+is replaced also when the blocks stay the same, so new guides of the lobby appear.
 
 A new line for every map goes into `src/maps/settings.toml`, which the server and
 the tools add to a new `map.toml`.

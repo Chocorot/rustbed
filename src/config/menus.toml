@@ -1,0 +1,361 @@
+# Rustbed menus: what stands where, how it looks and what a click does. The
+# `reload` command reads this again; menus that are open keep their size.
+#
+# A menu that you leave out is as in the included file. One that you write
+# replaces the whole included one, so list all of its items.
+#
+# title   What stands over it. Its only value is {mode}.
+# rows    1 to 6, of nine slots each.
+# shrink  true: rows at the bottom with nothing in them are left out.
+# fill    An item for the empty slots, such as "black_stained_glass_pane".
+#
+# An item:
+#
+# slot    Where it is. 0 is the first of the top row, 9 the first of the second.
+#         A list such as [10, 11, 12] for what there are many of, or for the same
+#         item in several places. If two items share a slot, the first one that
+#         has something to do is shown.
+# icon    An item of Minecraft, such as "red_bed".
+# amount  The number on it, 1 to 64.
+# name    What it is called.
+# lines   What is under the name. A line goes away when it has a value and that
+#         value is empty, such as {author} for a map without one.
+# click   What it does, see each menu. Left out, nothing. "command stats" runs a
+#         command as the player who clicked, with that player's rights.
+# chosen  The same item while it is what the player chose: icon, name and lines.
+#         What you leave out of it stays the same.
+#
+# &     starts a color: &a green, &b aqua, &c red, &e yellow, &7 gray, &l bold.
+# {}    is a value. Each menu names its own.
+
+# The menu of a mode, from a guide in the lobby.
+# {mode} {players}: players in that mode.
+# click: play (any map), maps, bots (the menu of a match against bots, for a mode
+# without teams), rejoin (only while there is a match to go back to), back, close
+[play]
+title = "Play Bed Wars {mode}"
+rows = 3
+
+[[play.item]]
+slot = 11
+icon = "red_bed"
+name = "&aPlay Bed Wars ({mode})"
+lines = ["&7Join a game against other", "&7players, on any map.", "", "&7In this mode: &a{players}", "", "&eClick to play!"]
+click = "play"
+
+[[play.item]]
+slot = 13
+icon = "ender_pearl"
+name = "&aRejoin"
+lines = ["&7Your match still goes on.", "", "&eClick to rejoin!"]
+click = "rejoin"
+
+[[play.item]]
+slot = 15
+icon = "oak_sign"
+name = "&aMap Selector ({mode})"
+lines = ["&7Pick the map you want to play.", "", "&eClick to browse!"]
+click = "maps"
+
+[[play.item]]
+slot = 26
+icon = "barrier"
+name = "&cClose"
+click = "close"
+
+# The maps of a mode, a player's favorites first.
+# {mode} {page} {pages}, and for a map: {map} {author} {games} {waiting}
+# {played}: how often this player was on it.
+# click: map (one map for each slot, a right click makes it a favorite, which is
+# `chosen`), random, favorite (any favorite), previous, next, back, close
+[maps]
+title = "Bed Wars {mode}: Maps"
+rows = 6
+
+[[maps.item]]
+slot = [10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34]
+icon = "paper"
+name = "&a{map}"
+lines = [
+    "&8{mode}",
+    "",
+    "&7By: &f{author}",
+    "&7Open Games: &a{games}",
+    "&7Players Waiting: &a{waiting}",
+    "&7Times Played: &a{played}",
+    "",
+    "&eClick to play!",
+    "&eRight-click to toggle favorite!",
+]
+click = "map"
+chosen = { icon = "filled_map", name = "&6✯ &a{map}" }
+
+[[maps.item]]
+slot = 45
+icon = "arrow"
+name = "&aGo Back"
+click = "back"
+
+[[maps.item]]
+slot = 47
+icon = "arrow"
+name = "&aPrevious Page"
+lines = ["&7Page {page} of {pages}"]
+click = "previous"
+
+[[maps.item]]
+slot = 48
+icon = "compass"
+name = "&aRandom Map"
+click = "random"
+
+[[maps.item]]
+slot = 50
+icon = "diamond"
+name = "&aRandom Favorite"
+click = "favorite"
+
+[[maps.item]]
+slot = 51
+icon = "arrow"
+name = "&aNext Page"
+lines = ["&7Page {page} of {pages}"]
+click = "next"
+
+[[maps.item]]
+slot = 53
+icon = "barrier"
+name = "&cClose"
+click = "close"
+
+# A match against bots. Only modes with one player in a team have it.
+# {mode} {map}: the chosen map. {bots}: "3 bots", those of the item or else the
+# chosen ones.
+# click: level noob, level pro, level youtuber, level mixed, count 3 (any number;
+# one that is too high for the mode is not shown), count most, maps, start, back,
+# close
+[bots]
+title = "Play with Bots ({mode})"
+rows = 6
+
+[[bots.item]]
+slot = 10
+icon = "wooden_sword"
+name = "&7Noob"
+lines = ["&7Knows no tricks, but is not stupid.", "", "&eClick to choose!"]
+click = "level noob"
+chosen = { name = "&a✔ Noob", lines = ["&7Knows no tricks, but is not stupid.", "", "&aChosen"] }
+
+[[bots.item]]
+slot = 12
+icon = "iron_sword"
+name = "&6Pro"
+lines = ["&7Bridges fast, rushes, and", "&7W-taps most of the time.", "", "&eClick to choose!"]
+click = "level pro"
+chosen = { name = "&a✔ Pro", lines = ["&7Bridges fast, rushes, and", "&7W-taps most of the time.", "", "&aChosen"] }
+
+[[bots.item]]
+slot = 14
+icon = "diamond_sword"
+name = "&cYouTuber"
+lines = ["&7Knows all there is to know.", "", "&eClick to choose!"]
+click = "level youtuber"
+chosen = { name = "&a✔ YouTuber", lines = ["&7Knows all there is to know.", "", "&aChosen"] }
+
+[[bots.item]]
+slot = 16
+icon = "nether_star"
+name = "&bMixed"
+lines = ["&7Some of each.", "", "&eClick to choose!"]
+click = "level mixed"
+chosen = { name = "&a✔ Mixed", lines = ["&7Some of each.", "", "&aChosen"] }
+
+# The panes under them show the choice from afar.
+[[bots.item]]
+slot = 19
+icon = "gray_stained_glass_pane"
+name = "&7Noob"
+click = "level noob"
+chosen = { icon = "lime_stained_glass_pane", name = "&a✔ Noob" }
+
+[[bots.item]]
+slot = 21
+icon = "gray_stained_glass_pane"
+name = "&6Pro"
+click = "level pro"
+chosen = { icon = "lime_stained_glass_pane", name = "&a✔ Pro" }
+
+[[bots.item]]
+slot = 23
+icon = "gray_stained_glass_pane"
+name = "&cYouTuber"
+click = "level youtuber"
+chosen = { icon = "lime_stained_glass_pane", name = "&a✔ YouTuber" }
+
+[[bots.item]]
+slot = 25
+icon = "gray_stained_glass_pane"
+name = "&bMixed"
+click = "level mixed"
+chosen = { icon = "lime_stained_glass_pane", name = "&a✔ Mixed" }
+
+[[bots.item]]
+slot = 29
+icon = "player_head"
+name = "&f{bots}"
+lines = ["&eClick to choose!"]
+click = "count 1"
+chosen = { name = "&a✔ {bots}", lines = ["&aChosen"] }
+
+[[bots.item]]
+slot = 31
+icon = "player_head"
+amount = 3
+name = "&f{bots}"
+lines = ["&eClick to choose!"]
+click = "count 3"
+chosen = { name = "&a✔ {bots}", lines = ["&aChosen"] }
+
+[[bots.item]]
+slot = 33
+icon = "player_head"
+amount = 7
+name = "&f{bots}"
+lines = ["&7As many as the mode has room for.", "", "&eClick to choose!"]
+click = "count most"
+chosen = { name = "&a✔ {bots}", lines = ["&7As many as the mode has room for.", "", "&aChosen"] }
+
+[[bots.item]]
+slot = 38
+icon = "gray_stained_glass_pane"
+name = "&f{bots}"
+click = "count 1"
+chosen = { icon = "lime_stained_glass_pane", name = "&a✔ {bots}" }
+
+[[bots.item]]
+slot = 40
+icon = "gray_stained_glass_pane"
+name = "&f{bots}"
+click = "count 3"
+chosen = { icon = "lime_stained_glass_pane", name = "&a✔ {bots}" }
+
+[[bots.item]]
+slot = 42
+icon = "gray_stained_glass_pane"
+name = "&f{bots}"
+click = "count most"
+chosen = { icon = "lime_stained_glass_pane", name = "&a✔ {bots}" }
+
+[[bots.item]]
+slot = 45
+icon = "arrow"
+name = "&aGo Back"
+click = "back"
+
+[[bots.item]]
+slot = 47
+icon = "oak_sign"
+name = "&aMap: &f{map}"
+lines = ["", "&eClick to change!"]
+click = "maps"
+
+[[bots.item]]
+slot = 49
+icon = "emerald_block"
+name = "&a&lStart"
+lines = ["&7Only your party comes along.", "&7It does not count for statistics.", "", "&eClick to play!"]
+click = "start"
+
+[[bots.item]]
+slot = 53
+icon = "barrier"
+name = "&cClose"
+click = "close"
+
+# What a player waits with. The slots are those of the hotbar, 0 to 8. A right
+# click uses an item.
+# click: leave
+[waiting]
+
+[[waiting.item]]
+slot = 8
+icon = "red_bed"
+name = "&cReturn to Lobby"
+lines = ["&7Right-click to leave."]
+click = "leave"
+
+# What a player holds who is out for good, or who only watches. Slots 0 to 8.
+# {speed}: the flying speed, 1 to 5.
+# click: teleporter (a right click opens the menu below, a left click goes to the
+# next player), speed, again (only for those who played), leave
+[spectator]
+
+[[spectator.item]]
+slot = 0
+icon = "compass"
+name = "&aTeleporter"
+lines = ["&7Left-click: next player", "&7Right-click: choose a player"]
+click = "teleporter"
+
+[[spectator.item]]
+slot = 4
+icon = "comparator"
+name = "&aFlying speed: &f{speed}"
+lines = ["&7Right-click to change."]
+click = "speed"
+
+[[spectator.item]]
+slot = 7
+icon = "paper"
+name = "&aPlay again"
+lines = ["&7Right-click for another match."]
+click = "again"
+
+[[spectator.item]]
+slot = 8
+icon = "red_bed"
+name = "&cReturn to Lobby"
+lines = ["&7Right-click to leave."]
+click = "leave"
+
+# The players whom a spectator can go to, team by team.
+# {mode} {page} {pages}, and for a player: {color} {team} {player} {health}
+# {most}: health at the most. {distance}: in blocks. {bed}: the marks of
+# `sidebar.team_bed` and `sidebar.team_out` in texts.toml.
+# click: player (one for each slot; the head shows the player's skin if the icon
+# is "player_head"), previous, next, close
+[teleporter]
+title = "Teleporter"
+rows = 6
+shrink = true
+
+[[teleporter.item]]
+slot = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
+]
+icon = "player_head"
+name = "{color}{player}"
+lines = [
+    "&7Team: {color}{team}",
+    "&7Health: &c{health}/{most} ❤",
+    "&7Bed: {bed}",
+    "&7Distance: &f{distance}m",
+    "",
+    "&eClick to watch!",
+]
+click = "player"
+
+[[teleporter.item]]
+slot = 45
+icon = "arrow"
+name = "&aPrevious Page"
+lines = ["&7Page {page} of {pages}"]
+click = "previous"
+
+[[teleporter.item]]
+slot = 53
+icon = "arrow"
+name = "&aNext Page"
+lines = ["&7Page {page} of {pages}"]
+click = "next"

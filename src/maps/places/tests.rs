@@ -68,6 +68,20 @@ fn the_trapdoors_of_the_included_lobby_lie_against_a_block() {
 }
 
 #[test]
+fn a_click_for_bots_is_for_a_mode_without_teams() {
+    let file = |mode| FILE.replace("{ play = \"solo\" }", &format!("{{ bots = \"{mode}\" }}"));
+    let places = parse(&file("solo")).unwrap();
+    assert_eq!(places.npcs[0].click, Click::Bots(Mode::Solo));
+    // As it is written, it can be read again.
+    assert_eq!(parse(&places.write()).unwrap().npcs[0], places.npcs[0]);
+    let wrong = parse(&file("doubles")).unwrap_err().join("\n");
+    assert!(
+        wrong.contains("npc solo") && wrong.contains("alone"),
+        "{wrong}"
+    );
+}
+
+#[test]
 fn a_file_is_read_as_it_is_meant() {
     let places = parse(FILE).unwrap();
     assert_eq!(places.spawn.unwrap().yaw, 180.0);
@@ -204,6 +218,30 @@ fn an_update_replaces_a_map_only_if_its_places_were_not_changed() {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(untouched(&text), !touched);
     }
+}
+
+#[test]
+fn new_guides_reach_a_lobby_whose_blocks_stay_the_same() {
+    let folder = crate::game::support::Folder::new("places-only");
+    let (name, bundle) = INCLUDED[0];
+    let new = files::unbundle(bundle).unwrap();
+    let mut old = new.clone();
+    old.insert(NAME.into(), seal(FILE.into()).into_bytes());
+    let map = folder.0.join(name);
+    let places = || std::fs::read(map.join(NAME)).unwrap();
+    files::unpack(&old, &map, &[]).unwrap();
+    files::unpack(&new, &map, &[]).unwrap();
+    assert_eq!(&places(), &new[NAME]);
+
+    // Not over a host's own file, nor into a world of their own.
+    let own = seal(FILE.into()).replace("welcome", "hello").into_bytes();
+    std::fs::write(map.join(NAME), &own).unwrap();
+    files::unpack(&new, &map, &[]).unwrap();
+    assert_eq!(places(), own);
+    std::fs::write(map.join(NAME), &old[NAME]).unwrap();
+    std::fs::write(map.join("level.dat"), "their own").unwrap();
+    files::unpack(&new, &map, &[]).unwrap();
+    assert_eq!(&places(), &old[NAME]);
 }
 
 #[test]

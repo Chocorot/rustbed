@@ -42,3 +42,18 @@ fn names_take_team_colors_and_hearts_follow_health() {
     assert_eq!(teams(&app, first).of("First"), None);
     assert_eq!(teams(&app, first).health("Second"), None);
 }
+
+#[test]
+fn only_who_is_out_passes_through_players() {
+    use valence::protocol::packets::play::team_s2c::CollisionRule;
+    let mut app = setup(true);
+    let [(first, _client, _), (second, _other, _)] = solo(&mut app);
+    app.world_mut().get_mut::<Player>(second).unwrap().life = Life::Eliminated;
+    tick(&mut app, 1);
+    for viewer in [first, second] {
+        let teams = teams(&app, viewer);
+        let rule = |name| teams.teams[teams.of(name).unwrap()].kind.collision;
+        assert_eq!(rule("First"), CollisionRule::Always);
+        assert_eq!(rule("Second"), CollisionRule::Never);
+    }
+}

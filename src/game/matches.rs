@@ -288,7 +288,8 @@ fn countdown(
         let enough =
             game.roster.len() >= needed && (needed == 1 || places().iter().any(|&team| team != 0));
         match game.phase {
-            Phase::Waiting if enough => {
+            // With bots it starts once they are there, see `bot::play`.
+            Phase::Waiting if enough && game.foes.is_none() => {
                 let seconds = i64::from(settings.countdown_seconds);
                 game.phase = Phase::Countdown(Timer::after(tick, seconds * 20));
                 events.started.send(CountdownStarted { id, seconds });

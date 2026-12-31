@@ -107,12 +107,13 @@ texts! {
     HotbarTrackedTeam "hotbar.tracked_team" One ["distance"];
     HotbarTrackedNobody "hotbar.tracked_nobody" One [];
     HotbarNoBuilding "hotbar.no_building" One [];
+    HotbarWatching "hotbar.watching" One ["color" "team" "player" "health"];
     BossSuddenDeath "boss_bar.sudden_death" One ["time"];
     HoloTier "holograms.tier" One ["tier"];
     HoloDiamond "holograms.diamond" One [];
     HoloEmerald "holograms.emerald" One [];
     HoloSpawns "holograms.spawns" One ["seconds"];
-    HoloBed "holograms.bed" One ["color" "team"];
+    HoloChest "holograms.chest" Lines [];
     BoardWins "boards.wins" One [];
     BoardFinalKills "boards.final_kills" One [];
     BoardLevel "boards.level" One [];
@@ -189,10 +190,11 @@ texts! {
 }
 
 /// Texts that are gone. An older file may still have them.
-const RETIRED: [&str; 3] = [
+const RETIRED: [&str; 4] = [
     "titles.start",
     "titles.final_kill",
     "titles.team_eliminated",
+    "holograms.bed",
 ];
 
 /// Values for the braces of a text.

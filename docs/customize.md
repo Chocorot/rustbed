@@ -5,6 +5,7 @@
 | The lobby, NPCs, floating texts, leaderboards | [`places.toml`](#placestoml), or the [commands](#in-game) |
 | What is sold, prices, upgrades, traps | [`shop.toml`](#shoptoml) |
 | The server's name, sidebar, titles, chat | [`texts.toml`](#textstoml) |
+| What menus show and where, the items of the waiting area | [`menus.toml`](#menustoml) |
 | Sounds | [`sounds.toml`](#soundstoml) |
 | Lightning, fireworks, particles | [`effects.toml`](#effectstoml) |
 | Experience, levels, titles, challenges | [`rewards.toml`](#rewardstoml) |
@@ -79,6 +80,7 @@ leads = { at = [0.5, 94, -97.5], yaw = 180 }
 | --- | --- |
 | `{ play = "solo" }` | Opens the menu of a mode |
 | `{ maps = "solo" }` | Opens the Map Selector of a mode |
+| `{ bots = "solo" }` | Opens the menu of a match against bots. Only a mode without teams has them |
 | `{ command = "stats" }` | Runs a command as the player who clicked, with that player's rights. `{player}` works |
 | `{ message = "&eHello, {player}!" }` | Says something to that player |
 | `"shop"`, `"upgrades"` | Opens the shop, in a match |
@@ -88,7 +90,8 @@ leads = { at = [0.5, 94, -97.5], yaw = 180 }
 | `{player}` | The name of whoever looks |
 | `{level}`, `{wins}`, `{kills}`, `{final_kills}`, `{beds}` | Their numbers |
 | `{online}` | Players on the server |
-| `{players}`, `{players:solo}` | Players in all matches, or in those of a mode |
+| `{players}`, `{players:solo}` | Players in all matches, or in those of a mode, not counting matches against bots |
+| `{players:bots}` | Players who play against bots |
 | `{map}` | The map, in a match |
 
 **Shopkeepers.** In a match map, signs say where they stand. An `[[npc]]` with the
@@ -115,7 +118,7 @@ map of the match you are in. Comments in the file stay.
 | `/npc create <id>` | Makes a character where you stand, looking where you look |
 | `/npc skin <id> <player>` | Gives it a player's skin, or one of the game's own: `default:3` |
 | `/npc line <id> <number> <text>` | Changes a line of its text. The number after the last adds one; `-` as the text takes one away |
-| `/npc click <id> <action>` | `play <mode>`, `maps <mode>`, `command <command>`, `message <text>`, `shop`, `upgrades` or `none` |
+| `/npc click <id> <action>` | `play <mode>`, `maps <mode>`, `bots <mode>`, `command <command>`, `message <text>`, `shop`, `upgrades` or `none` |
 | `/text create <id> <text>` | Makes a floating text |
 | `/text line <id> <number> <text>` | Changes a line of it, as above |
 | `/board create <id> <what>` | Makes a leaderboard: `wins`, `final_kills`, `level`, `beds`, `kills` or `own` |
@@ -138,6 +141,10 @@ map of the match you are in. Comments in the file stay.
 2. `/setlobby my_lobby`. Everyone in the old lobby comes along; matches go on.
 3. Stand where players should arrive and use `/setspawn`. Then add guides:
    `/npc create solo`, `/npc click solo play solo`.
+
+An older lobby whose file you changed keeps it, so it has no guide to the bots yet.
+Stand where it should be: `/npc create bots`, `/npc click bots bots solo`, and
+`/npc line bots 1 &bPlay with Bots`.
 
 The choice is kept in `config.toml` (`lobby`). A match map can be the lobby too; it
 is not played while it is. `/setlobby lobby` goes back to the included one.
@@ -223,7 +230,7 @@ joined_lobby = ""             # says nothing
 | `tab` | Above and below the list of players |
 | `names` | How names look in the lobby, chat and the list, also of those who are out, and the mark of a bot |
 | `titles` | The big words: always two texts, the second is the smaller one |
-| `hotbar`, `boss_bar`, `holograms` | Above the hotbar, the bar at the top, over generators and beds |
+| `hotbar`, `boss_bar`, `holograms` | Above the hotbar, the bar at the top, over generators and chests |
 | `boards` | The leaderboards that `places.toml` puts up |
 | `chat` | How messages of players look, and why one was refused |
 | `messages`, `results`, `rewards` | Who comes and goes, beds, purchases, the end of a match, what it gave |
@@ -234,8 +241,54 @@ joined_lobby = ""             # says nothing
 - Clients from 1.8 show 40 letters of a sidebar line, colors included.
 - `reload` changes everything at once. The name on F3 changes when a player joins
   again.
-- Not in this file: the words in menus, the answers to commands, and what parties and
-  friends are told.
+- Not in this file: the menus, which have a [file of their own](#menustoml), the answers
+  to commands, and what parties and friends are told.
+
+## menus.toml
+
+What the menus show, where, and what a click does. The file has each menu as it is
+now, so change it there:
+
+```toml
+[play]
+title = "Play {mode}"
+rows = 3
+fill = "black_stained_glass_pane"      # in the empty slots
+
+[[play.item]]
+slot = 13                              # 0 is the first slot of the top row
+icon = "red_bed"
+name = "&aPlay"
+lines = ["&7Now playing: &a{players}", "", "&eClick to play!"]
+click = "play"
+```
+
+| Menu | Is | `click` |
+| --- | --- | --- |
+| `play` | The menu of a mode | `play`, `maps`, `bots`, `rejoin`, `back`, `close` |
+| `maps` | The Map Selector | `map`, `random`, `favorite`, `previous`, `next`, `back`, `close` |
+| `bots` | A match against bots | `level pro`, `count 3`, `count most`, `maps`, `start`, `back`, `close` |
+| `waiting` | The hotbar while you wait for a match, slots 0 to 8 | `leave` |
+| `spectator` | The hotbar of who is out or only watches, slots 0 to 8 | `teleporter`, `speed`, `again`, `leave` |
+| `teleporter` | The living players whom a spectator can go to | `player`, `previous`, `next`, `close` |
+
+- `click = "command stats"` works in all of them. It runs as the player who clicked,
+  with that player's rights. `{player}` works in it.
+- **A menu that you write replaces the whole included one.** List all of its items. A
+  menu that you leave out stays as it is.
+- `click = "bots"` in the menu of a mode is a second way to the bots, beside their own
+  guide.
+- An item that has nothing to do is not there: `rejoin` without a match to go back to,
+  `next` on the last page, `bots` in a mode with teams. Another item can have the same
+  slot and shows then.
+- `chosen = { icon = "lime_dye", name = "&a✔ Pro" }` is how an item looks while it is
+  what the player chose: a favorite map, the level and the number of bots.
+- A line whose only values are empty is left out, such as the author of a map without
+  one.
+- `click = "teleporter"` opens the menu with a right click, and goes to the next player
+  with a left click. How far behind a player one arrives is `[spectating]` in
+  [`gameplay.toml`](hosting.md#gameplaytoml).
+- The shops are in [`shop.toml`](#shoptoml).
 
 ## sounds.toml
 

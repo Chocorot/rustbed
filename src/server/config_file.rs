@@ -9,12 +9,12 @@ use toml_edit::{ImDocument, Item};
 use valence::prelude::ItemKind;
 
 use super::folder::{
-    DataDir, EFFECTS_NAME, GAMEPLAY_NAME, MODES_NAME, REWARDS_NAME, SETTINGS_NAME, SHOP_NAME,
-    SOUNDS_NAME, TEXTS_NAME,
+    DataDir, EFFECTS_NAME, GAMEPLAY_NAME, MENUS_NAME, MODES_NAME, REWARDS_NAME, SETTINGS_NAME,
+    SHOP_NAME, SOUNDS_NAME, TEXTS_NAME,
 };
 use crate::config::{
-    build_modes, Gameplay, Mistakes, ModeSpec, ModesFile, Rewards, RewardsFile, Settings, Shop,
-    ShopFile, Sounds, Texts, Visuals,
+    build_modes, Gameplay, Menus, MenusFile, Mistakes, ModeSpec, ModesFile, Rewards, RewardsFile,
+    Settings, Shop, ShopFile, Sounds, Texts, Visuals,
 };
 
 const MAX_TICKS: f64 = crate::config::MAX_TICKS as f64;
@@ -25,6 +25,7 @@ pub struct Config {
     pub modes: Vec<ModeSpec>,
     pub gameplay: Gameplay,
     pub shop: Shop,
+    pub menus: Menus,
     pub texts: Texts,
     pub sounds: Sounds,
     pub visuals: Visuals,
@@ -89,6 +90,12 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
         }
         shop
     });
+    let menus = reading.file(dir, MENUS_NAME, |file, raw: MenusFile| {
+        let mut errors = Vec::new();
+        let menus = Menus::build(raw, &mut errors);
+        file.errors(errors);
+        menus
+    });
     let texts = reading.file(dir, TEXTS_NAME, |file, raw: toml::Table| {
         let mut errors = Vec::new();
         let texts = Texts::build(&raw, &mut errors);
@@ -120,6 +127,7 @@ pub fn read(dir: &DataDir) -> Result<Config, Vec<String>> {
             modes: modes?,
             gameplay: gameplay?,
             shop: shop?,
+            menus: menus?,
             texts: texts?,
             sounds: sounds?,
             visuals: visuals?,
@@ -234,6 +242,15 @@ fn check_settings(file: &mut File, settings: &Settings, modes: Option<&[ModeSpec
         3600.0,
     );
     file.range("bots.most", settings.bots.most as f64, 1.0, 200.0);
+    for (key, seconds) in [
+        ("bots.countdown_seconds", settings.bots.countdown_seconds),
+        (
+            "bots.watch_countdown_seconds",
+            settings.bots.watch_countdown_seconds,
+        ),
+    ] {
+        file.range(key, f64::from(seconds), 0.0, 3600.0);
+    }
     // With a mistake in the modes, nobody knows which there are.
     let Some(modes) = modes else {
         return;
@@ -350,6 +367,7 @@ fn check_gameplay(file: &mut File, gameplay: &Gameplay) {
         ("items", gameplay.items.ranges()),
         ("chat", gameplay.chat.ranges()),
         ("social", gameplay.social.ranges()),
+        ("spectating", gameplay.spectating.ranges()),
     ] {
         for (name, value, low, high) in ranges {
             file.range(&format!("{table}.{name}"), value, low, high);

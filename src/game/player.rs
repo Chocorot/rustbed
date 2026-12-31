@@ -22,7 +22,7 @@ use super::reconnect::{Departures, Leaver};
 use super::signals::{ItemPickedUp, PlayerDied, PlayerRespawned, RespawnCountdown};
 use super::timer::Timer;
 use super::{drops, items, physics, GameSet, Layers};
-use crate::config::{Currency, Gameplay, Say, Texts};
+use crate::config::{Currency, Gameplay, Menus, Say, Texts};
 use crate::map::Base;
 use crate::maps::Lobby;
 
@@ -608,6 +608,7 @@ fn fall(entry: &mut PlayerQueryItem, gameplay: &Gameplay, jump: u8, tick: i64) -
 
 fn arrive(
     server: Res<Server>,
+    menus: Res<Menus>,
     gameplay: Res<Gameplay>,
     lobby: Res<Lobby>,
     matches: Query<&Match, Without<Despawned>>,
@@ -627,7 +628,7 @@ fn arrive(
                 if let Ok(game) = matches.get(id) {
                     entry.player.life = Life::Waiting;
                     settle(&mut entry, game.map.waiting_spawn, &gameplay);
-                    map_menu::waiting_kit(&mut entry);
+                    map_menu::waiting_kit(&mut entry, &menus);
                 }
             }
             Life::ComingToWatch(timer) if timer.done(tick) => {

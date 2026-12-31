@@ -86,7 +86,7 @@ fn every_included_map_passes_the_check_without_findings() {
         }
     }
     let lobby = reports[0].lobby.as_ref().unwrap();
-    assert_eq!((lobby.places.npcs.len(), lobby.places.boards.len()), (5, 4));
+    assert_eq!((lobby.places.npcs.len(), lobby.places.boards.len()), (6, 4));
     assert_eq!(lobby.places.gates.len(), 5);
 }
 

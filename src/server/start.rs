@@ -119,6 +119,7 @@ fn host(dir: DataDir) -> Result<(Closing, Console), String> {
         .insert_resource(settings)
         .insert_resource(config.gameplay)
         .insert_resource(crate::config::Store(std::sync::Arc::new(config.shop)))
+        .insert_resource(config.menus)
         .insert_resource(config.texts)
         .insert_resource(config.sounds)
         .insert_resource(config.visuals)

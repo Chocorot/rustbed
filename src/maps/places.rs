@@ -26,7 +26,7 @@ pub const LIFT: f64 = 0.5;
 
 /// The values that a floating text may have: those that are the same for all
 /// who see it, and those of the player who looks.
-pub const SHARED: &[&str] = &["online", "players", "players:", "map"];
+pub const SHARED: &[&str] = &["online", "players", "players:", "players:bots", "map"];
 pub const PERSONAL: &[&str] = &["player", "level", "wins", "final_kills", "beds", "kills"];
 /// The values in what a click says or runs.
 const CLICKED: &[&str] = &["player"];
@@ -68,6 +68,8 @@ pub enum Click {
     Play(Mode),
     /// Opens the maps of a mode.
     Maps(Mode),
+    /// Opens the menu of a match against bots.
+    Bots(Mode),
     /// Runs a command as the player who clicked, with their rights.
     Command(Template),
     Message(Template),
@@ -195,6 +197,21 @@ impl NpcPlace {
             click: Click::Play(mode),
         }
     }
+
+    /// The guide to matches against bots.
+    pub fn for_bots(mode: Mode, at: DVec3, yaw: f32) -> Self {
+        Self {
+            id: "bots".into(),
+            spot: Spot { at, yaw },
+            skin: Skin::Default(2),
+            lines: vec![
+                text("&e&lCLICK TO PLAY"),
+                text("&bPlay with Bots"),
+                text("&e{players:bots} Players"),
+            ],
+            click: Click::Bots(mode),
+        }
+    }
 }
 
 impl BoardPlace {
@@ -268,6 +285,7 @@ struct RawTexture {
 enum RawClick {
     Play(String),
     Maps(String),
+    Bots(String),
     Command(String),
     Message(String),
     Shop,
@@ -383,6 +401,10 @@ fn click(raw: RawClick) -> Result<Click, String> {
     Ok(match raw {
         RawClick::Play(word) => Click::Play(mode(&word)?),
         RawClick::Maps(word) => Click::Maps(mode(&word)?),
+        RawClick::Bots(word) => match mode(&word)? {
+            mode if mode.team_size() == 1 => Click::Bots(mode),
+            _ => return Err(format!("{word} has teams, and bots only play alone")),
+        },
         RawClick::Command(line) => {
             let line = line.trim().trim_start_matches('/');
             if line.is_empty() {
@@ -606,7 +628,7 @@ const HEADER: &str = "\
 # at    x, y and z, as F3 shows them. For a text or a board: its lowest line.
 # &     starts a color: &a green, &b aqua, &c red, &e yellow, &7 gray, &l bold.
 # {}    is a value: {player} {level} {wins} {kills} {final_kills} {beds}
-#       {online} {players} {players:solo} {map}
+#       {online} {players} {players:solo} {players:bots} {map}
 ";
 
 const EXAMPLE: &str = "\
@@ -619,8 +641,8 @@ const EXAMPLE: &str = "\
 # lines = [\"&e&lRULES\", \"&7RIGHT CLICK\"]
 # click = { message = \"&eBe nice, {player}.\" }
 #
-# click can also be { play = \"solo\" }, { maps = \"solo\" }, { command = \"stats\" },
-# or in a match \"shop\" or \"upgrades\".
+# click can also be { play = \"solo\" }, { maps = \"solo\" }, { bots = \"solo\" },
+# { command = \"stats\" }, or in a match \"shop\" or \"upgrades\".
 #
 # [[text]]
 # id = \"welcome\"
@@ -676,6 +698,7 @@ impl Click {
             Self::Nothing => None,
             Self::Play(mode) => table("play", mode.short()),
             Self::Maps(mode) => table("maps", mode.short()),
+            Self::Bots(mode) => table("bots", mode.short()),
             Self::Command(line) => table("command", line.source()),
             Self::Message(line) => table("message", line.source()),
             Self::Shop => Some(quoted("shop")),
