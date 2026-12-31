@@ -124,7 +124,7 @@ admins = []
 # 4s = 16
 # 4v4 = 8
 
-# "Play with Bots" in the Solo menu, and /playbots.
+# Matches against bots: the guide in the lobby, and /playbots.
 [bots]
 enabled = true
 # Most bots at once on the whole server, from 1 to 200. More need a faster computer.

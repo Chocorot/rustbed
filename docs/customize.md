@@ -80,6 +80,7 @@ leads = { at = [0.5, 94, -97.5], yaw = 180 }
 | --- | --- |
 | `{ play = "solo" }` | Opens the menu of a mode |
 | `{ maps = "solo" }` | Opens the Map Selector of a mode |
+| `{ bots = "solo" }` | Opens the menu of a match against bots. Only a mode without teams has them |
 | `{ command = "stats" }` | Runs a command as the player who clicked, with that player's rights. `{player}` works |
 | `{ message = "&eHello, {player}!" }` | Says something to that player |
 | `"shop"`, `"upgrades"` | Opens the shop, in a match |
@@ -89,7 +90,8 @@ leads = { at = [0.5, 94, -97.5], yaw = 180 }
 | `{player}` | The name of whoever looks |
 | `{level}`, `{wins}`, `{kills}`, `{final_kills}`, `{beds}` | Their numbers |
 | `{online}` | Players on the server |
-| `{players}`, `{players:solo}` | Players in all matches, or in those of a mode |
+| `{players}`, `{players:solo}` | Players in all matches, or in those of a mode, not counting matches against bots |
+| `{players:bots}` | Players who play against bots |
 | `{map}` | The map, in a match |
 
 **Shopkeepers.** In a match map, signs say where they stand. An `[[npc]]` with the
@@ -116,7 +118,7 @@ map of the match you are in. Comments in the file stay.
 | `/npc create <id>` | Makes a character where you stand, looking where you look |
 | `/npc skin <id> <player>` | Gives it a player's skin, or one of the game's own: `default:3` |
 | `/npc line <id> <number> <text>` | Changes a line of its text. The number after the last adds one; `-` as the text takes one away |
-| `/npc click <id> <action>` | `play <mode>`, `maps <mode>`, `command <command>`, `message <text>`, `shop`, `upgrades` or `none` |
+| `/npc click <id> <action>` | `play <mode>`, `maps <mode>`, `bots <mode>`, `command <command>`, `message <text>`, `shop`, `upgrades` or `none` |
 | `/text create <id> <text>` | Makes a floating text |
 | `/text line <id> <number> <text>` | Changes a line of it, as above |
 | `/board create <id> <what>` | Makes a leaderboard: `wins`, `final_kills`, `level`, `beds`, `kills` or `own` |
@@ -139,6 +141,10 @@ map of the match you are in. Comments in the file stay.
 2. `/setlobby my_lobby`. Everyone in the old lobby comes along; matches go on.
 3. Stand where players should arrive and use `/setspawn`. Then add guides:
    `/npc create solo`, `/npc click solo play solo`.
+
+An older lobby whose file you changed keeps it, so it has no guide to the bots yet.
+Stand where it should be: `/npc create bots`, `/npc click bots bots solo`, and
+`/npc line bots 1 &bPlay with Bots`.
 
 The choice is kept in `config.toml` (`lobby`). A match map can be the lobby too; it
 is not played while it is. `/setlobby lobby` goes back to the included one.
@@ -270,6 +276,8 @@ click = "play"
   with that player's rights. `{player}` works in it.
 - **A menu that you write replaces the whole included one.** List all of its items. A
   menu that you leave out stays as it is.
+- `click = "bots"` in the menu of a mode is a second way to the bots, beside their own
+  guide.
 - An item that has nothing to do is not there: `rejoin` without a match to go back to,
   `next` on the last page, `bots` in a mode with teams. Another item can have the same
   slot and shows then.

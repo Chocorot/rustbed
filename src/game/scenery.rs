@@ -16,6 +16,7 @@ use super::signals::MatchCreated;
 use super::stats::Profile;
 use super::{leaderboard, Layers};
 use crate::arena::{self, Mode};
+use crate::bot::Bot;
 use crate::config::{Rewards, Say, Texts};
 use crate::maps::places::{Click, Places, Shows, Skin, Spot, PERSONAL};
 use crate::maps::Lobby;
@@ -234,24 +235,30 @@ pub(super) fn arrange(
 struct Values<'w, 's> {
     matches: Query<'w, 's, (Entity, &'static Match), Without<Despawned>>,
     online: Query<'w, 's, (), With<Client>>,
+    bots: Query<'w, 's, (), With<Bot>>,
 }
 
 impl Values<'_, '_> {
     fn of(&self, world: Entity, name: &str) -> String {
-        let players = |mode: Option<Mode>| {
+        // Bots are no players, wherever they are.
+        let players = |meant: &dyn Fn(&Match) -> bool| {
             let games = self.matches.iter().map(|(_, game)| game);
-            let games = games.filter(|game| mode.is_none_or(|mode| game.mode == mode));
-            games.map(|game| game.roster.len()).sum::<usize>()
+            let people = games
+                .filter(|game| meant(game))
+                .flat_map(|game| &game.roster);
+            let people = people.filter(|player| !self.bots.contains(**player));
+            people.count().to_string()
         };
         match name {
             "online" => self.online.iter().count().to_string(),
-            "players" => players(None).to_string(),
+            "players" => players(&|_| true),
+            "players:bots" => players(&|game| game.foes.is_some()),
             "map" => match self.matches.get(world) {
                 Ok((_, game)) => game.map.title.clone(),
                 Err(_) => "Lobby".into(),
             },
             _ => match name.strip_prefix("players:").map(Mode::find) {
-                Some(Some(mode)) => players(Some(mode)).to_string(),
+                Some(Some(mode)) => players(&|game| game.mode == mode && game.foes.is_none()),
                 _ => String::new(),
             },
         }

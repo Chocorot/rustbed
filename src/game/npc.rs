@@ -22,6 +22,8 @@ use super::map_menu::{ChooseMap, Purpose};
 use super::player::Player;
 use super::shop::OpenShop;
 use super::GameSet;
+use crate::bot::play;
+use crate::config::Settings;
 use crate::maps::places::{Click, Skin, Spot};
 
 /// How near a player must be for a character to look at them.
@@ -106,6 +108,7 @@ struct Answers<'w> {
 /// A right click on a character.
 #[allow(clippy::type_complexity)] // A system asks for all that it uses.
 fn interact(
+    settings: Res<Settings>,
     mut events: EventReader<InteractEntityEvent>,
     npcs: Query<(&Npc, &Position, &EntityLayerId, &EntityId), Without<Despawned>>,
     players: Query<(&Position, &EntityLayerId, &Username), (With<Player>, Without<Despawned>)>,
@@ -138,9 +141,15 @@ fn interact(
         let name = |_: &str| name.0.clone();
         match &npc.click {
             Click::Nothing => {}
-            Click::Play(mode) | Click::Maps(mode) => {
+            Click::Bots(mode) if !play::possible(&settings, *mode) => {
+                let text = "There are no bots here.";
+                let to = Sender::Player(player);
+                answers.replies.send(Reply::error(to, text));
+            }
+            Click::Play(mode) | Click::Maps(mode) | Click::Bots(mode) => {
                 let purpose = match npc.click {
                     Click::Play(_) => Purpose::Guide,
+                    Click::Bots(_) => Purpose::Bots,
                     _ => Purpose::Select,
                 };
                 let mode = *mode;

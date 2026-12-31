@@ -6,7 +6,7 @@
 # at    x, y and z, as F3 shows them. For a text or a board: its lowest line.
 # &     starts a color: &a green, &b aqua, &c red, &e yellow, &7 gray, &l bold.
 # {}    is a value: {player} {level} {wins} {kills} {final_kills} {beds}
-#       {online} {players} {players:solo} {map}
+#       {online} {players} {players:solo} {players:bots} {map}
 #
 # [[npc]]
 # id = "rules"
@@ -16,8 +16,8 @@
 # lines = ["&e&lRULES", "&7RIGHT CLICK"]
 # click = { message = "&eBe nice, {player}." }
 #
-# click can also be { play = "solo" }, { maps = "solo" }, { command = "stats" },
-# or in a match "shop" or "upgrades".
+# click can also be { play = "solo" }, { maps = "solo" }, { bots = "solo" },
+# { command = "stats" }, or in a match "shop" or "upgrades".
 #
 # [[text]]
 # id = "welcome"
@@ -34,8 +34,16 @@
 spawn = { at = [0.5, 88, 31.5], yaw = 180 }
 
 [[npc]]
+id = "bots"
+at = [0.5, 88, 17.5]
+yaw = 0
+skin = "default:2"
+lines = ["&e&lCLICK TO PLAY", "&bPlay with Bots", "&e{players:bots} Players"]
+click = { bots = "solo" }
+
+[[npc]]
 id = "solo"
-at = [-5.5, 88, 13.5]
+at = [-6.8, 88, 13.5]
 yaw = 0
 skin = "default:10"
 lines = ["&e&lCLICK TO PLAY", "&bBed Wars Solo", "&e{players:solo} Players"]
@@ -43,7 +51,7 @@ click = { play = "solo" }
 
 [[npc]]
 id = "doubles"
-at = [-2.5, 88, 12.5]
+at = [-4.5, 88, 13]
 yaw = 0
 skin = "default:12"
 lines = ["&e&lCLICK TO PLAY", "&bBed Wars Doubles", "&e{players:doubles} Players"]
@@ -51,7 +59,7 @@ click = { play = "doubles" }
 
 [[npc]]
 id = "3s"
-at = [0.5, 88, 12.5]
+at = [-2.2, 88, 12.5]
 yaw = 0
 skin = "default:14"
 lines = ["&e&lCLICK TO PLAY", "&bBed Wars 3v3v3v3", "&e{players:3s} Players"]
@@ -59,7 +67,7 @@ click = { play = "3s" }
 
 [[npc]]
 id = "4s"
-at = [3.5, 88, 12.5]
+at = [3.2, 88, 12.5]
 yaw = 0
 skin = "default:16"
 lines = ["&e&lCLICK TO PLAY", "&bBed Wars 4v4v4v4", "&e{players:4s} Players"]
@@ -67,7 +75,7 @@ click = { play = "4s" }
 
 [[npc]]
 id = "4v4"
-at = [6.5, 88, 13.5]
+at = [5.5, 88, 13]
 yaw = 0
 skin = "default:10"
 lines = ["&e&lCLICK TO PLAY", "&bBed Wars 4v4", "&e{players:4v4} Players"]

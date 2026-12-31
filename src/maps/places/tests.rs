@@ -68,6 +68,20 @@ fn the_trapdoors_of_the_included_lobby_lie_against_a_block() {
 }
 
 #[test]
+fn a_click_for_bots_is_for_a_mode_without_teams() {
+    let file = |mode| FILE.replace("{ play = \"solo\" }", &format!("{{ bots = \"{mode}\" }}"));
+    let places = parse(&file("solo")).unwrap();
+    assert_eq!(places.npcs[0].click, Click::Bots(Mode::Solo));
+    // As it is written, it can be read again.
+    assert_eq!(parse(&places.write()).unwrap().npcs[0], places.npcs[0]);
+    let wrong = parse(&file("doubles")).unwrap_err().join("\n");
+    assert!(
+        wrong.contains("npc solo") && wrong.contains("alone"),
+        "{wrong}"
+    );
+}
+
+#[test]
 fn a_file_is_read_as_it_is_meant() {
     let places = parse(FILE).unwrap();
     assert_eq!(places.spawn.unwrap().yaw, 180.0);

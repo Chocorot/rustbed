@@ -2,7 +2,9 @@
 """Packs a world as the lobby that comes with Rustbed.
 
     python3 -I tools/pack_lobby.py Asterfall-Java.zip
+    python3 -I tools/pack_lobby.py
 
+Without a world it keeps the one that is packed, for a change of what stands in it.
 Takes only the level and the blocks of the zipped world folder: Rustbed runs no
 data packs. The world becomes 32 blocks lower, because the clouds of releases
 before 1.17 are at height 128, right before the eyes of whoever stands at 120.
@@ -100,16 +102,32 @@ def sealed(text):
     return f"{text}{SEAL}{hashlib.sha256(text.encode()).hexdigest()[:16]}\n"
 
 
+def packed():
+    """The files that are in the bundle now."""
+    data = gzip.decompress(BUNDLE.read_bytes())
+    files, at = {}, 0
+    while at < len(data):
+        size = struct.unpack_from(">H", data, at)[0]
+        name = data[at + 2:at + 2 + size].decode()
+        at += 2 + size
+        size = struct.unpack_from(">I", data, at)[0]
+        files[name] = data[at + 4:at + 4 + size]
+        at += 4 + size
+    return files
+
+
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) > 2:
         sys.exit(__doc__)
-    files = {"map.toml": (TOOLS / "lobby/map.toml").read_bytes()}
+    files = {} if len(sys.argv) == 2 else packed()
+    files["map.toml"] = (TOOLS / "lobby/map.toml").read_bytes()
     files["places.toml"] = sealed((TOOLS / "lobby/places.toml").read_text()).encode()
-    with zipfile.ZipFile(sys.argv[1]) as world:
-        for name in world.namelist():
-            if found := WANTED.fullmatch(name):
-                lower = lower_level if found[1] == "level.dat" else lower_region
-                files[found[1]] = lower(world.read(name))
+    for path in sys.argv[1:]:
+        with zipfile.ZipFile(path) as world:
+            for name in world.namelist():
+                if found := WANTED.fullmatch(name):
+                    lower = lower_level if found[1] == "level.dat" else lower_region
+                    files[found[1]] = lower(world.read(name))
     if "level.dat" not in files or len(files) < 4:
         sys.exit("no world folder in this file")
     data = java.bundle(files)

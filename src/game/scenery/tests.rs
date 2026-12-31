@@ -165,3 +165,21 @@ fn a_match_has_what_its_map_says() {
     );
     assert!(shown.contains(&format!("on {title}")));
 }
+
+#[test]
+fn who_plays_against_bots_is_counted_apart_and_bots_are_not() {
+    let mut app = setup(true);
+    furnish(
+        &mut app,
+        "[[text]]\nid = \"a\"\nat = [0, 70, 0]\n\
+         lines = [\"{players} {players:solo} {players:bots}\"]",
+    );
+    let (_, mut first) = connect(&mut app, "First");
+    let (_, mut second) = connect(&mut app, "Second");
+    tick(&mut app, 3);
+    command(&mut first, "playbots noob 2");
+    queue(&mut second, Mode::Solo);
+    tick(&mut app, 30);
+    let found = texts(&mut app);
+    assert!(found.contains(&"2 1 1".to_owned()), "{found:?}");
+}

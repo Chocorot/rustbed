@@ -30,8 +30,8 @@
 
 # The menu of a mode, from a guide in the lobby.
 # {mode} {players}: players in that mode.
-# click: play (any map), maps, bots, rejoin (only while there is a match to go
-# back to), back, close
+# click: play (any map), maps, bots (the menu of a match against bots, for a mode
+# without teams), rejoin (only while there is a match to go back to), back, close
 [play]
 title = "Play Bed Wars {mode}"
 rows = 3
@@ -49,13 +49,6 @@ icon = "ender_pearl"
 name = "&aRejoin"
 lines = ["&7Your match still goes on.", "", "&eClick to rejoin!"]
 click = "rejoin"
-
-[[play.item]]
-slot = 13
-icon = "iron_sword"
-name = "&aPlay with Bots ({mode})"
-lines = ["&7Your own game against", "&7computer players.", "", "&eClick to choose!"]
-click = "bots"
 
 [[play.item]]
 slot = 15

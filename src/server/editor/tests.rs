@@ -333,5 +333,5 @@ fn another_map_becomes_the_lobby_while_people_play() {
     // Back again: the map can be played once more.
     say(&mut app, &mut client, "setlobby lobby");
     assert!(maps(&app));
-    assert_eq!(shown(&mut app, "§e§lCLICK TO PLAY"), 5);
+    assert_eq!(shown(&mut app, "§e§lCLICK TO PLAY"), 6);
 }

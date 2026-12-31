@@ -158,6 +158,9 @@ the ruins leads back to the start. They are the `[[gate]]` entries of its
 python3 -I tools/pack_lobby.py Asterfall-Java.zip
 ```
 
+Without a world, `python3 -I tools/pack_lobby.py` keeps the blocks that are packed and
+takes only `tools/lobby/` again.
+
 Data packs of a world do nothing in Rustbed, so the packer leaves them out. It also
 puts the world 32 blocks lower, so heights are 32 less than in Asterfall's own
 guide: old releases draw their clouds at height 128, before the eyes of whoever

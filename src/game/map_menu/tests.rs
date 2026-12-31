@@ -72,15 +72,18 @@ fn the_leave_item_returns_to_the_lobby_and_waiting_items_stay_put() {
 
 /// Right-clicks the lobby guide of a mode.
 fn ask_guide(app: &mut App, player: Entity, client: &mut MockClientHelper, mode: Mode) {
+    ask(app, player, client, &Click::Play(mode));
+}
+
+/// Right-clicks the character that does this.
+fn ask(app: &mut App, player: Entity, client: &mut MockClientHelper, wanted: &Click) {
     let world = app.world_mut();
     let mut guides = world.query::<(&Npc, &EntityId, &Position)>();
     let (id, position) = guides
         .iter(world)
-        .find_map(|(npc, id, position)| match npc.click {
-            Click::Play(found) if found == mode => Some((id.get(), position.0)),
-            _ => None,
-        })
-        .expect("a guide for the mode");
+        .find(|(npc, ..)| npc.click == *wanted)
+        .map(|(_, id, position)| (id.get(), position.0))
+        .expect("a guide for it");
     move_player(app, player, position + DVec3::Z);
     client.send(&PlayerInteractEntityC2s {
         entity_id: VarInt(id),
@@ -264,11 +267,10 @@ fn a_match_against_bots_is_set_up_in_the_menu_and_the_choice_is_kept() {
     tick(&mut app, 1);
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 2);
-    ask_guide(&mut app, first, &mut client, Mode::Solo);
-    assert!(shown(&app, first, 11).contains("Play Bed Wars"));
-    assert!(shown(&app, first, 13).contains("Play with Bots"));
-    choose(&mut app, first, &mut client, 13);
+    ask(&mut app, first, &mut client, &Click::Bots(Mode::Solo));
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
+    // Nothing was open before it.
+    assert!(!shown(&app, first, 45).contains("Go Back"));
     // A Noob, until someone chooses.
     let green = |app: &App, slot| shown(app, first, slot).contains("LimeStainedGlassPane");
     assert!(shown(&app, first, 10).contains("✔") && green(&app, 19));
@@ -285,11 +287,6 @@ fn a_match_against_bots_is_set_up_in_the_menu_and_the_choice_is_kept() {
     choose(&mut app, first, &mut client, 10);
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
     assert!(shown(&app, first, 47).contains("quoted"));
-    // Back leads all the way, also after the maps.
-    choose(&mut app, first, &mut client, 45);
-    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Guide));
-    assert!(!shown(&app, first, 18).contains("Go Back"));
-    choose(&mut app, first, &mut client, 13);
     choose(&mut app, first, &mut client, 49);
     tick(&mut app, 10);
     let (id, map) = map_of(&app, first);
@@ -299,17 +296,56 @@ fn a_match_against_bots_is_set_up_in_the_menu_and_the_choice_is_kept() {
     assert_eq!((bots.level.as_str(), bots.count), ("YouTuber", 3));
 }
 
+/// Menus as a host may write them, with the bots in the menu of a mode.
+fn bots_in_the_guide(app: &mut App) {
+    let file = "[play]\ntitle = \"{mode}\"\nrows = 3\n\
+                [[play.item]]\nslot = 13\nicon = \"iron_sword\"\n\
+                name = \"Play with Bots\"\nclick = \"bots\"";
+    let mut errors = Vec::new();
+    let menus = Menus::build(toml::from_str(file).unwrap(), &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    app.insert_resource(menus);
+}
+
 #[test]
-fn only_modes_for_single_players_have_bots_and_a_host_can_turn_them_off() {
-    let mut app = setup(true);
+fn back_leads_all_the_way_also_after_the_maps() {
+    let mut app = two_maps();
+    bots_in_the_guide(&mut app);
     tick(&mut app, 1);
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 2);
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    choose(&mut app, first, &mut client, 13);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
+    choose(&mut app, first, &mut client, 47);
+    choose(&mut app, first, &mut client, 10);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
+    choose(&mut app, first, &mut client, 45);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Guide));
+}
+
+#[test]
+fn only_modes_for_single_players_have_bots_and_a_host_can_turn_them_off() {
+    let mut app = setup(true);
+    bots_in_the_guide(&mut app);
+    tick(&mut app, 1);
+    let (first, mut client) = connect(&mut app, "First");
+    tick(&mut app, 2);
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    assert!(shown(&app, first, 13).contains("Bots"));
     ask_guide(&mut app, first, &mut client, Mode::Doubles);
     assert!(!shown(&app, first, 13).contains("Bots"));
     app.world_mut().resource_mut::<Settings>().bots.enabled = false;
     ask_guide(&mut app, first, &mut client, Mode::Solo);
     assert!(!shown(&app, first, 13).contains("Bots"));
+    // Their own guide says so.
+    app.world_mut().entity_mut(first).remove::<OpenInventory>();
+    tick(&mut app, 2);
+    said(&mut client);
+    ask(&mut app, first, &mut client, &Click::Bots(Mode::Solo));
+    assert!(app.world().get::<OpenInventory>(first).is_none());
+    let lines = said(&mut client);
+    assert!(lines.iter().any(|l| l.contains("no bots")), "{lines:?}");
 }
 
 #[test]

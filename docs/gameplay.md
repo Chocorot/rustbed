@@ -10,7 +10,7 @@ one in the Map Selector, or to rejoin the match you left. The selector shows how
 many wait on each map; right-click one to make it a favorite.
 See [maps](maps.md) for the maps and how to make your own.
 
-**Play with Bots** is in the menu of the Solo guide. Choose a level (Noob, Pro,
+**Play with Bots** has a guide of its own, in front of the others. Choose a level (Noob, Pro,
 YouTuber or a mix), how many bots, and a map; your last choice is kept. The match is
 yours and your party's: nobody from the queue gets into it, it starts after 5
 seconds, and it changes no statistics. Bots carry **[BOT]** in the list of players.
