@@ -186,8 +186,8 @@ diamond = "&b&lDiamond"
 emerald = "&2&lEmerald"
 # {seconds}
 spawns = "&eSpawns in &c{seconds} &eseconds"
-# {color} {team}
-bed = "{color}&l{team} Bed"
+# Over the chests of every base. "" shows nothing.
+chest = ["&ePunch the chest", "&eto store"]
 
 # The leaderboards of places.toml.
 [boards]

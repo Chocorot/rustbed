@@ -224,7 +224,7 @@ joined_lobby = ""             # says nothing
 | `tab` | Above and below the list of players |
 | `names` | How names look in the lobby, chat and the list, also of those who are out, and the mark of a bot |
 | `titles` | The big words: always two texts, the second is the smaller one |
-| `hotbar`, `boss_bar`, `holograms` | Above the hotbar, the bar at the top, over generators and beds |
+| `hotbar`, `boss_bar`, `holograms` | Above the hotbar, the bar at the top, over generators and chests |
 | `boards` | The leaderboards that `places.toml` puts up |
 | `chat` | How messages of players look, and why one was refused |
 | `messages`, `results`, `rewards` | Who comes and goes, beds, purchases, the end of a match, what it gave |
