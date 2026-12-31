@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use valence::prelude::{bevy_ecs, Resource};
 
 mod effects;
+mod menus;
 mod modes;
 mod rewards;
 mod rules;
@@ -14,6 +15,7 @@ mod shop;
 mod sounds;
 mod texts;
 pub use effects::*;
+pub use menus::*;
 pub use modes::*;
 pub use rewards::*;
 pub use rules::*;

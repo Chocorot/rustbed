@@ -148,6 +148,7 @@ fn interact(
                     player,
                     mode,
                     purpose,
+                    trail: Vec::new(),
                 });
             }
             // As if they had typed it, so with their rights and no others.

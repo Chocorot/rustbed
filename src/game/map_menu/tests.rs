@@ -1,4 +1,5 @@
 use super::{MapMenu, Purpose};
+use crate::config::Menus;
 use crate::game::matches::Maps;
 use crate::game::npc::Npc;
 use crate::game::stats::Profile;
@@ -36,7 +37,7 @@ fn menu(app: &App, entity: Entity) -> Option<&MapMenu> {
     app.world().get::<MapMenu>(open.entity)
 }
 
-fn menus(app: &mut App) -> usize {
+fn menus_open(app: &mut App) -> usize {
     app.world_mut()
         .query::<&MapMenu>()
         .iter(app.world())
@@ -115,29 +116,29 @@ fn a_guide_offers_the_maps_and_a_chosen_one_is_kept() {
     ask_guide(&mut app, first, &mut client, Mode::Solo);
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Guide));
     // Nothing to go back to.
-    assert!(!shown(&app, first, 35).contains("Rejoin"));
-    choose(&mut app, first, &mut client, 14);
+    assert!(!shown(&app, first, 13).contains("Rejoin"));
+    choose(&mut app, first, &mut client, 15);
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Select));
     // By name: "A "quoted" name" is before "eight".
     assert!(shown(&app, first, 10).contains("By: §fSomeone"));
     // The arrow leads back.
-    choose(&mut app, first, &mut client, 49);
+    choose(&mut app, first, &mut client, 45);
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Guide));
-    choose(&mut app, first, &mut client, 14);
+    choose(&mut app, first, &mut client, 15);
     choose(&mut app, first, &mut client, 10);
     assert_eq!(map_of(&app, first).1, "other");
     // The leave item is all there is to hold.
     assert_eq!(item(&app, first, 40).0, ItemKind::Air);
-    assert_eq!(menus(&mut app), 0);
+    assert_eq!(menus_open(&mut app), 0);
 
     // The selector counts who waits, and "Play" joins the match that waits.
     ask_guide(&mut app, second, &mut other, Mode::Solo);
-    choose(&mut app, second, &mut other, 14);
+    choose(&mut app, second, &mut other, 15);
     let text = shown(&app, second, 10);
     assert!(text.contains("Open Games: §a1"), "{text}");
     assert!(text.contains("Players Waiting: §a1"), "{text}");
-    choose(&mut app, second, &mut other, 49);
-    choose(&mut app, second, &mut other, 12);
+    choose(&mut app, second, &mut other, 45);
+    choose(&mut app, second, &mut other, 11);
     assert_eq!(map_of(&app, second), map_of(&app, first));
 }
 
@@ -149,9 +150,9 @@ fn the_small_menu_closes_and_ignores_empty_slots() {
     tick(&mut app, 2);
     ask_guide(&mut app, first, &mut client, Mode::Doubles);
     choose(&mut app, first, &mut client, 0);
-    assert_eq!(menus(&mut app), 1);
-    choose(&mut app, first, &mut client, 31);
-    assert_eq!(menus(&mut app), 0);
+    assert_eq!(menus_open(&mut app), 1);
+    choose(&mut app, first, &mut client, 26);
+    assert_eq!(menus_open(&mut app), 0);
     assert_eq!(player(&app, first).life, Life::Lobby);
 }
 
@@ -162,25 +163,25 @@ fn favorites_are_marked_at_once_and_come_first_the_next_time() {
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 2);
     ask_guide(&mut app, first, &mut client, Mode::Solo);
-    choose(&mut app, first, &mut client, 14);
+    choose(&mut app, first, &mut client, 15);
     // Without a favorite, a random one says so and the menu stays.
-    choose(&mut app, first, &mut client, 51);
+    choose(&mut app, first, &mut client, 50);
     assert_eq!(player(&app, first).life, Life::Lobby);
-    assert_eq!(menus(&mut app), 1);
+    assert_eq!(menus_open(&mut app), 1);
 
     mark(&mut app, first, &mut client, 11);
     assert_eq!(profile(&app, first).favorite_maps, ["eight"]);
     // It has its star, and stays where it is while the menu is open.
     assert!(shown(&app, first, 11).contains('✯'));
     assert!(!shown(&app, first, 10).contains('✯'));
-    choose(&mut app, first, &mut client, 49);
-    choose(&mut app, first, &mut client, 14);
+    choose(&mut app, first, &mut client, 45);
+    choose(&mut app, first, &mut client, 15);
     assert!(shown(&app, first, 10).contains('✯'));
     mark(&mut app, first, &mut client, 10);
     assert!(profile(&app, first).favorite_maps.is_empty());
     mark(&mut app, first, &mut client, 10);
 
-    choose(&mut app, first, &mut client, 51);
+    choose(&mut app, first, &mut client, 50);
     assert_eq!(map_of(&app, first).1, "eight");
 }
 
@@ -199,15 +200,15 @@ fn many_maps_have_pages() {
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 2);
     ask_guide(&mut app, first, &mut client, Mode::Solo);
-    choose(&mut app, first, &mut client, 14);
+    choose(&mut app, first, &mut client, 15);
     assert!(shown(&app, first, 34).contains("Copy 20"));
-    assert!(!shown(&app, first, 45).contains("Page"));
-    choose(&mut app, first, &mut client, 53);
+    assert!(!shown(&app, first, 47).contains("Page"));
+    choose(&mut app, first, &mut client, 51);
     assert!(shown(&app, first, 10).contains("Copy 21"));
-    assert!(!shown(&app, first, 53).contains("Page"));
-    choose(&mut app, first, &mut client, 45);
+    assert!(!shown(&app, first, 51).contains("Page"));
+    choose(&mut app, first, &mut client, 47);
     assert!(shown(&app, first, 10).contains("Copy 00"));
-    choose(&mut app, first, &mut client, 53);
+    choose(&mut app, first, &mut client, 51);
     choose(&mut app, first, &mut client, 12);
     assert_eq!(map_of(&app, first).1, "map23");
 }
@@ -225,8 +226,8 @@ fn the_guide_brings_a_player_back_to_their_match() {
     tick(&mut app, 10);
     assert_eq!(player(&app, first).life, Life::Lobby);
     ask_guide(&mut app, first, &mut client, Mode::Solo);
-    assert!(shown(&app, first, 35).contains("Rejoin"));
-    choose(&mut app, first, &mut client, 35);
+    assert!(shown(&app, first, 13).contains("Rejoin"));
+    choose(&mut app, first, &mut client, 13);
     tick(&mut app, 10);
     assert_eq!(map_of(&app, first).0, id);
 }
@@ -264,22 +265,32 @@ fn a_match_against_bots_is_set_up_in_the_menu_and_the_choice_is_kept() {
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 2);
     ask_guide(&mut app, first, &mut client, Mode::Solo);
-    assert!(shown(&app, first, 12).contains("Play Online"));
+    assert!(shown(&app, first, 11).contains("Play Bed Wars"));
     assert!(shown(&app, first, 13).contains("Play with Bots"));
     choose(&mut app, first, &mut client, 13);
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
     // A Noob, until someone chooses.
-    assert!(shown(&app, first, 10).contains("✔"));
-    choose(&mut app, first, &mut client, 12);
-    choose(&mut app, first, &mut client, 15);
-    assert!(shown(&app, first, 12).contains("✔ YouTuber"));
-    assert!(shown(&app, first, 15).contains("✔ 3 bots"));
-    assert!(!shown(&app, first, 10).contains("✔"));
-    choose(&mut app, first, &mut client, 29);
+    let green = |app: &App, slot| shown(app, first, slot).contains("LimeStainedGlassPane");
+    assert!(shown(&app, first, 10).contains("✔") && green(&app, 19));
+    choose(&mut app, first, &mut client, 14);
+    // The panes under the items choose too.
+    choose(&mut app, first, &mut client, 40);
+    assert!(shown(&app, first, 14).contains("✔ YouTuber") && green(&app, 23));
+    assert!(shown(&app, first, 31).contains("✔ 3 bots") && green(&app, 40));
+    assert!(!shown(&app, first, 10).contains("✔") && !green(&app, 19));
+    assert!(shown(&app, first, 33).contains("7 bots"));
+    choose(&mut app, first, &mut client, 47);
+    // A match against bots has no favorite of chance.
+    assert!(!shown(&app, first, 50).contains("Favorite"));
     choose(&mut app, first, &mut client, 10);
     assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Bots));
-    assert!(shown(&app, first, 29).contains("quoted"));
-    choose(&mut app, first, &mut client, 31);
+    assert!(shown(&app, first, 47).contains("quoted"));
+    // Back leads all the way, also after the maps.
+    choose(&mut app, first, &mut client, 45);
+    assert_eq!(menu(&app, first).map(|m| m.purpose), Some(Purpose::Guide));
+    assert!(!shown(&app, first, 18).contains("Go Back"));
+    choose(&mut app, first, &mut client, 13);
+    choose(&mut app, first, &mut client, 49);
     tick(&mut app, 10);
     let (id, map) = map_of(&app, first);
     assert_eq!(map, "other");
@@ -299,4 +310,36 @@ fn only_modes_for_single_players_have_bots_and_a_host_can_turn_them_off() {
     app.world_mut().resource_mut::<Settings>().bots.enabled = false;
     ask_guide(&mut app, first, &mut client, Mode::Solo);
     assert!(!shown(&app, first, 13).contains("Bots"));
+}
+
+#[test]
+fn a_host_can_change_the_menus() {
+    let mut app = setup(true);
+    tick(&mut app, 1);
+    let (first, mut client) = connect(&mut app, "First");
+    tick(&mut app, 2);
+    let file = "[play]\ntitle = \"&c{mode}\"\nrows = 1\nfill = \"stone\"\n\
+                [[play.item]]\nslot = 4\nicon = \"dirt\"\nname = \"{players} play\"\n\
+                lines = [\"a\"]\nclick = \"command play doubles\"\n\
+                [waiting]\n[[waiting.item]]\nslot = 0\nicon = \"clock\"\n\
+                name = \"Out, {player}\"\nclick = \"leave\"";
+    let file = file.replace(", {player}", "");
+    let mut errors = Vec::new();
+    let menus = Menus::build(toml::from_str(&file).unwrap(), &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    app.insert_resource(menus);
+    ask_guide(&mut app, first, &mut client, Mode::Solo);
+    assert!(shown(&app, first, 4).contains("0 play"));
+    assert!(shown(&app, first, 0).contains("Stone"));
+    choose(&mut app, first, &mut client, 0);
+    assert_eq!(menus_open(&mut app), 1);
+    choose(&mut app, first, &mut client, 4);
+    tick(&mut app, 3);
+    let id = player(&app, first).match_id.unwrap();
+    assert_eq!(app.world().get::<Match>(id).unwrap().mode, Mode::Doubles);
+    assert_eq!(item(&app, first, 36), (ItemKind::Clock, 1));
+    assert_eq!(item(&app, first, 44).0, ItemKind::Air);
+    use_slot(&mut app, &mut client, 0);
+    tick(&mut app, 3);
+    assert_eq!(player(&app, first).life, Life::Lobby);
 }

@@ -24,6 +24,7 @@ pub mod leaderboard;
 pub mod lobby;
 pub mod map_menu;
 pub mod matches;
+pub mod menu;
 pub mod mining;
 pub mod mobs;
 pub mod motion;
@@ -111,6 +112,7 @@ impl Plugin for GamePlugin {
         app.init_resource::<crate::config::Settings>()
             .init_resource::<crate::config::Gameplay>()
             .init_resource::<crate::config::Store>()
+            .init_resource::<crate::config::Menus>()
             .init_resource::<crate::config::Texts>()
             .init_resource::<crate::config::Sounds>()
             .init_resource::<crate::config::Visuals>()

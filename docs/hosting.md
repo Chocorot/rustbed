@@ -59,6 +59,7 @@ from a source you trust.
 | `shop.toml` | What is sold and for how much, upgrades, traps. See [Making it yours](customize.md#shoptoml) |
 | `modes.toml` | Game modes: teams, players, prices. Needs a restart. See [Making it yours](customize.md#modestoml) |
 | `texts.toml` | What players read: the name on F3, sidebar, titles, chat. See [Making it yours](customize.md#textstoml) |
+| `menus.toml` | What the menus show and what a click does. See [Making it yours](customize.md#menustoml) |
 | `sounds.toml` | What players hear. See [Making it yours](customize.md#soundstoml) |
 | `effects.toml` | What players see of a final kill, a destroyed bed, a win. See [Making it yours](customize.md#effectstoml) |
 | `rewards.toml` | Experience, levels, titles, daily challenges. See [Making it yours](customize.md#rewardstoml) |

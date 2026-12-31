@@ -127,6 +127,7 @@ open the **Map Selector**.
 - Click a map to play it. Right-click it to make it a favorite: favorites have a
   star and come first the next time the menu opens.
 - Below the maps are a random map, a random favorite, and arrows for more pages.
+- A host can change these menus in [`menus.toml`](customize.md#menustoml).
 
 A match keeps its map from the moment it is made. In the waiting area the bed item
 leaves; it cannot be moved or thrown away.

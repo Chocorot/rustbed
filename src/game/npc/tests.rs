@@ -47,7 +47,7 @@ fn a_guide_queues_and_counts_its_players() {
     click_on(&mut client, id);
     tick(&mut app, 3);
     // "Play" in its menu.
-    client.send(&click(&app, first, 12, 0, ClickMode::Click));
+    client.send(&click(&app, first, 11, 0, ClickMode::Click));
     tick(&mut app, 22);
     assert_eq!(player(&app, first).life, Life::Waiting);
     let mut signs = app.world_mut().query::<&Hologram>();

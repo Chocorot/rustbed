@@ -5,6 +5,7 @@
 | The lobby, NPCs, floating texts, leaderboards | [`places.toml`](#placestoml), or the [commands](#in-game) |
 | What is sold, prices, upgrades, traps | [`shop.toml`](#shoptoml) |
 | The server's name, sidebar, titles, chat | [`texts.toml`](#textstoml) |
+| What menus show and where, the items of the waiting area | [`menus.toml`](#menustoml) |
 | Sounds | [`sounds.toml`](#soundstoml) |
 | Lightning, fireworks, particles | [`effects.toml`](#effectstoml) |
 | Experience, levels, titles, challenges | [`rewards.toml`](#rewardstoml) |
@@ -234,8 +235,47 @@ joined_lobby = ""             # says nothing
 - Clients from 1.8 show 40 letters of a sidebar line, colors included.
 - `reload` changes everything at once. The name on F3 changes when a player joins
   again.
-- Not in this file: the words in menus, the answers to commands, and what parties and
-  friends are told.
+- Not in this file: the menus, which have a [file of their own](#menustoml), the answers
+  to commands, and what parties and friends are told.
+
+## menus.toml
+
+What the menus show, where, and what a click does. The file has each menu as it is
+now, so change it there:
+
+```toml
+[play]
+title = "Play {mode}"
+rows = 3
+fill = "black_stained_glass_pane"      # in the empty slots
+
+[[play.item]]
+slot = 13                              # 0 is the first slot of the top row
+icon = "red_bed"
+name = "&aPlay"
+lines = ["&7Now playing: &a{players}", "", "&eClick to play!"]
+click = "play"
+```
+
+| Menu | Is | `click` |
+| --- | --- | --- |
+| `play` | The menu of a mode | `play`, `maps`, `bots`, `rejoin`, `back`, `close` |
+| `maps` | The Map Selector | `map`, `random`, `favorite`, `previous`, `next`, `back`, `close` |
+| `bots` | A match against bots | `level pro`, `count 3`, `count most`, `maps`, `start`, `back`, `close` |
+| `waiting` | The hotbar while you wait for a match, slots 0 to 8 | `leave` |
+
+- `click = "command stats"` works in all of them. It runs as the player who clicked,
+  with that player's rights. `{player}` works in it.
+- **A menu that you write replaces the whole included one.** List all of its items. A
+  menu that you leave out stays as it is.
+- An item that has nothing to do is not there: `rejoin` without a match to go back to,
+  `next` on the last page, `bots` in a mode with teams. Another item can have the same
+  slot and shows then.
+- `chosen = { icon = "lime_dye", name = "&a✔ Pro" }` is how an item looks while it is
+  what the player chose: a favorite map, the level and the number of bots.
+- A line whose only values are empty is left out, such as the author of a map without
+  one.
+- The shops are in [`shop.toml`](#shoptoml).
 
 ## sounds.toml
 
