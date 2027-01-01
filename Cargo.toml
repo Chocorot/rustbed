@@ -3,7 +3,7 @@ members = ["feed"]
 
 [package]
 name = "rustbed"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 description = "Bed Wars server for Minecraft Java Edition"
 license = "AGPL-3.0-only"
@@ -16,8 +16,9 @@ testing = ["dep:tokio", "rustgate-sdk/testing"]
 
 [dependencies]
 rustbed-feed = { path = "feed" }
-rustgate = { path = "../rustgate/loader" }
-rustgate-sdk = { path = "../rustgate/sdk" }
+# To change Rustgate too, see docs/development.md.
+rustgate = { git = "https://github.com/Chocorot/rustgate", tag = "v0.1.0" }
+rustgate-sdk = { git = "https://github.com/Chocorot/rustgate", tag = "v0.1.0" }
 valence = { git = "https://github.com/valence-rs/valence.git", rev = "c4177cab47ae109c848a431756d5d7c0207c05ed", default-features = false, features = ["equipment", "inventory", "log", "player_list"] }
 # Turns on what the login and the packets need of Valence's protocol. Valence's own
 # `network` would do it too, but it brings an old `rsa`.
@@ -35,8 +36,8 @@ tracing = "0.1"
 
 [dev-dependencies]
 flate2 = "1"
-rustgate = { path = "../rustgate/loader", features = ["testing"] }
-rustgate-sdk = { path = "../rustgate/sdk", features = ["testing"] }
+rustgate = { git = "https://github.com/Chocorot/rustgate", tag = "v0.1.0", features = ["testing"] }
+rustgate-sdk = { git = "https://github.com/Chocorot/rustgate", tag = "v0.1.0", features = ["testing"] }
 tokio = { version = "1", features = ["sync"] }
 
 # On a Mac, each debug build otherwise leaves its object files in `target/` for good,

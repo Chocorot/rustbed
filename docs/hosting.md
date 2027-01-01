@@ -355,9 +355,9 @@ and wait for the tests on GitHub to pass. Build the downloads from that commit,
 then tag it:
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
-gh release create v0.1.0 --verify-tag --generate-notes dist/* LICENSE
+git tag v0.2.0
+git push origin v0.2.0
+gh release create v0.2.0 --verify-tag --generate-notes dist/* LICENSE
 ```
 
 ## If it does not start

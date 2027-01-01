@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "rustbed"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1566,7 +1566,7 @@ dependencies = [
 
 [[package]]
 name = "rustbed-feed"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "rustgate-sdk",
  "serde",
@@ -1582,6 +1582,7 @@ checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 [[package]]
 name = "rustgate"
 version = "0.1.0"
+source = "git+https://github.com/Chocorot/rustgate?tag=v0.1.0#b77eb569c41e747ea12689291268a3b7b376d1e1"
 dependencies = [
  "aes",
  "anyhow",
@@ -1611,6 +1612,7 @@ dependencies = [
 [[package]]
 name = "rustgate-link"
 version = "0.1.0"
+source = "git+https://github.com/Chocorot/rustgate?tag=v0.1.0#b77eb569c41e747ea12689291268a3b7b376d1e1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1622,6 +1624,7 @@ dependencies = [
 [[package]]
 name = "rustgate-sdk"
 version = "0.1.0"
+source = "git+https://github.com/Chocorot/rustgate?tag=v0.1.0#b77eb569c41e747ea12689291268a3b7b376d1e1"
 dependencies = [
  "anyhow",
  "bytes",

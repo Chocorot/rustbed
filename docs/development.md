@@ -13,8 +13,6 @@ Silicon, put its binaries on your shell's path.
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 ```
 
-Until Rustgate is published, its repo must be in a folder `rustgate` beside this one.
-
 From the repository root, start a local two-player test server.
 
 ```sh
@@ -45,8 +43,26 @@ This runs the tests of matches, and of whole servers with clients of each releas
 as `game::spectate`. [Tests](architecture.md#tests) says how to write one.
 
 To try it as a mode, build it and put the program into `extensions/` of a
-[Rustgate](https://github.com/Chocorot/rustgate) server. To change Rustgate and Rustbed together, see `[dependencies]` in
-`Cargo.toml`.
+[Rustgate](https://github.com/Chocorot/rustgate) server.
+
+## Change Rustgate too
+
+Cargo takes Rustgate from GitHub, in the version that `Cargo.toml` names. To use the repo in a
+folder `rustgate` beside this one instead, name it in a file that Git ignores:
+
+```sh
+mkdir -p .local && cat > .local/rustgate.toml <<'EOF'
+[patch."https://github.com/Chocorot/rustgate"]
+rustgate = { path = "../rustgate/loader" }
+rustgate-sdk = { path = "../rustgate/sdk" }
+EOF
+cargo --config .local/rustgate.toml test --workspace
+```
+
+- Without `--locked`, as this changes `Cargo.lock`. Do not commit that:
+  `git checkout Cargo.lock`.
+- When the change is done, give Rustgate a new tag and put it into every `Cargo.toml` here. All of
+  them need the same one: with two versions, a type of the one does not fit the other.
 
 `tools/release.sh` builds the downloads; see
 [building releases](hosting.md#build-the-downloads).

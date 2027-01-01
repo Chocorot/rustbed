@@ -1,6 +1,6 @@
 [package]
 name = "rustbed-feed"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 description = "What Rustbed tells a program that plays bots, and what that answers"
 license = "MIT OR Apache-2.0"
@@ -14,4 +14,4 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
 # For the example.
-rustgate-sdk = { path = "../../rustgate/sdk" }
+rustgate-sdk = { git = "https://github.com/Chocorot/rustgate", tag = "v0.1.0" }
