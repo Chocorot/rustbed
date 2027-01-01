@@ -7,7 +7,7 @@ a section for each new test, with the commit that was measured.
 ## 1 January 2027, behind a loader
 
 Rustbed became a mode of Rustgate, which now stands between it and the players. "Before" is
-`e3683df`, the last commit with its own network, "alone" a Rustbed of `1e83bc5` started by hand,
+`d489621`, the last commit with its own network, "alone" a Rustbed of `58245d5` started by hand,
 and "behind Rustgate" the three programs `rustgate`, `lobby` and `rustbed` together. Before and
 after ran at the same time, next to each other, but for the players who went on to the lobby of
 Rustbed.
@@ -39,7 +39,7 @@ Rustbed.
 ## 27 December 2026, Asterfall as the lobby
 
 The new lobby is about 350 blocks wide with its empty edge, the old one was a single
-island. "Old lobby" is `eafaaa8`, "Asterfall" the commit that brought it. Measured as
+island. "Old lobby" is `3b1710f`, "Asterfall" the commit that brought it. Measured as
 below, one run each.
 
 | Players | Ticks/s old lobby | Asterfall | Cores old lobby | Asterfall | Memory old lobby | Asterfall | Mbit/s old lobby | Asterfall |
@@ -54,12 +54,12 @@ It stays at full speed, for more than twice the memory. More than 600 was not tr
 ## 27 December 2026
 
 **Result:** nearly 1000 players at full speed, in the lobby or in Solo matches. The
-first run lagged above 400 in the lobby; `e8a3a28` fixed that.
+first run lagged above 400 in the lobby; `55fc611` fixed that.
 
 ### Lobby
 
 Everyone stands in one place and walks, which is the worst case. "Before" is
-`7d30c63`, "after" is `e8a3a28`.
+`fb998d6`, "after" is `55fc611`.
 
 | Players | Ticks/s before | after | Cores before | after | Memory before | after | Mbit/s before | after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
