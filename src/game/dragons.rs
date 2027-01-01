@@ -180,7 +180,8 @@ fn tear(
             .collect();
         for pos in near {
             game.placed.remove(&pos);
-            chunks.set_block(pos, super::blocks::beneath(&game, pos));
+            let beneath = super::blocks::beneath(&game, pos);
+            game.set_block(&mut chunks, pos, beneath);
         }
     }
 }

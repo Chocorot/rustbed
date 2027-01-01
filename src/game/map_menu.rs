@@ -9,6 +9,7 @@ use valence::inventory::{ClickSlotEvent, DropItemStackEvent, OpenInventory};
 use valence::prelude::*;
 use valence::protocol::packets::play::click_slot_c2s::ClickMode;
 
+use super::bots::{self, Level};
 use super::commands::{CommandInvoked, ConsoleCommand, Reply, Sender};
 use super::matches::{Foes, Maps, Match};
 use super::player::{self, Life, Player, PlayerQuery, PlayerQueryItem};
@@ -16,8 +17,6 @@ use super::queue::{JoinQueue, PlayBots};
 use super::stats::{BotChoice, Profile};
 use super::{items, menu, shop, GameSet, Layers};
 use crate::arena::Mode;
-use crate::bot::card::Level;
-use crate::bot::play;
 use crate::config::{Does, Menu, Menus, Settings};
 use crate::template::Template;
 
@@ -93,6 +92,7 @@ pub enum Choice {
 #[derive(bevy_ecs::system::SystemParam)]
 struct Contents<'w, 's> {
     menus: Res<'w, Menus>,
+    crew: Res<'w, bots::Crew>,
     maps: Res<'w, Maps>,
     settings: Res<'w, Settings>,
     matches: Query<'w, 's, &'static Match, Without<Despawned>>,
@@ -148,9 +148,8 @@ impl Contents<'_, '_> {
             Does::Play => Choice::Play,
             Does::Maps if menu.purpose == Purpose::Bots => Choice::Open(Purpose::BotMaps),
             Does::Maps => Choice::Open(Purpose::Select),
-            Does::Bots => {
-                play::possible(&self.settings, menu.mode).then_some(Choice::Open(Purpose::Bots))?
-            }
+            Does::Bots => bots::possible(&self.settings, *self.crew, menu.mode)
+                .then_some(Choice::Open(Purpose::Bots))?,
             Does::Rejoin => {
                 let (name, ..) = self.players.get(menu.player).ok()?;
                 let mut games = self.matches.iter();
@@ -170,7 +169,7 @@ impl Contents<'_, '_> {
                 return Some((Choice::Level(*level), chosen));
             }
             Does::Count(count) => {
-                let most = play::most(menu.mode);
+                let most = bots::most(menu.mode);
                 // A number that is not less than the most is the same as it.
                 let count = count.map_or(Some(most), |count| (count < most).then_some(count))?;
                 let chosen = self.choice(menu.player).count.min(most) == count;

@@ -1,4 +1,4 @@
-use super::{skin_uuid, Npc};
+use super::{skin_uuid, Npc, OnClick};
 use crate::game::hologram::Hologram;
 use crate::game::support::*;
 use crate::maps::places::Click;
@@ -21,10 +21,10 @@ fn the_id_picks_the_skin() {
 fn find(app: &mut App, wanted: impl Fn(&Click) -> bool) -> (Entity, i32, DVec3, Entity) {
     let mut npcs = app
         .world_mut()
-        .query::<(Entity, &Npc, &EntityId, &Position, &EntityLayerId)>();
+        .query::<(Entity, &OnClick, &EntityId, &Position, &EntityLayerId)>();
     let (entity, _, id, position, layer) = npcs
         .iter(app.world())
-        .find(|(_, npc, ..)| wanted(&npc.click))
+        .find(|(_, click, ..)| wanted(&click.0))
         .expect("such a character");
     (entity, id.get(), position.0, layer.0)
 }
@@ -65,10 +65,10 @@ fn a_keeper_serves_every_team() {
     for own in [false, true] {
         let base = if own { team } else { enemy.index };
         let position = arena::feet(round(&app, Mode::Solo).base(base).keeper(false));
-        let mut npcs = app.world_mut().query::<(&Npc, &EntityId, &Position)>();
+        let mut npcs = app.world_mut().query::<(&OnClick, &EntityId, &Position)>();
         let (_, id, _) = npcs
             .iter(app.world())
-            .find(|(npc, _, at)| npc.click == Click::Shop && at.0.distance_squared(position) < 1.0)
+            .find(|(click, _, at)| click.0 == Click::Shop && at.0.distance_squared(position) < 1.0)
             .expect("a keeper at the base");
         let id = id.get();
         move_player(&mut app, first, position);
@@ -104,6 +104,7 @@ fn upgrades_bought_at_an_enemy_base_are_for_the_own_team() {
 #[test]
 fn characters_and_their_text_leave_with_their_match() {
     let mut app = setup(true);
+    stand_in(&mut app);
     leaving_is_final(&mut app);
     let (_, mut first) = connect(&mut app, "First");
     let (_, mut second) = connect(&mut app, "Second");

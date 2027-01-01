@@ -29,6 +29,9 @@ pub type Mistakes = Vec<(String, String)>;
 /// A day, the longest time that a setting in ticks may name.
 pub const MAX_TICKS: i64 = 20 * 60 * 60 * 24;
 
+/// The value of `return_to` that sends players to where `/hub` leads.
+pub const TO_HUB: &str = "hub";
+
 /// Server settings, `config.toml`.
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -43,6 +46,8 @@ pub struct Settings {
     pub lobby: String,
     /// Names of the maps in use. None of them means all.
     pub maps: Vec<String>,
+    /// Where players go after a match: nothing for the lobby here, or `TO_HUB`.
+    pub return_to: String,
     /// Names of the players who may run admin commands.
     pub admins: Vec<String>,
     /// Players needed to start a match, by the mode's queue command. A mode
@@ -85,6 +90,7 @@ impl Default for Settings {
             countdown_seconds: 10,
             lobby: "lobby".into(),
             maps: Vec::new(),
+            return_to: String::new(),
             admins: Vec::new(),
             minimum_players: BTreeMap::new(),
             bots: Bots::default(),
@@ -92,8 +98,9 @@ impl Default for Settings {
     }
 }
 
-/// `Settings::default()` as a file with comments. A test keeps them equal.
-pub const SETTINGS_FILE: &str = r#"# Rustbed server settings. A line left out takes its default.
+/// What only counts when Rustbed runs by itself. Under a Rustgate loader that has
+/// other modes too, `rustgate.toml` says all this.
+const SERVER_PART: &str = r#"# Rustbed server settings. A line left out takes its default.
 # The `reload` command reads this again. Only `address` needs a restart.
 
 # Address and port to listen on. 127.0.0.1 lets only this computer in, without
@@ -106,14 +113,26 @@ max_players = 128
 # Ask Mojang for the skin of a player's name where accounts are not checked, as
 # on 127.0.0.1. With checked accounts the skin always comes along.
 skins = true
+# Names of the players who may run admin commands.
+admins = []
+"#;
+
+const MODE_TITLE: &str =
+    "# Rustbed settings. A line left out takes its default. The `reload` command reads
+# this again. The address, the admins and the rest of the server are in
+# rustgate.toml.
+";
+
+const GAME_PART: &str = r#"
 # Seconds between enough players and the start of a match.
 countdown_seconds = 10
 # The map in maps/ where players arrive. /setlobby changes it.
 lobby = "lobby"
 # Maps in use, by name. Empty means every map.
 maps = []
-# Names of the players who may run admin commands.
-admins = []
+# Where players go after a match. Empty means the lobby above. With "hub" they go
+# to where /hub leads, when Rustgate has a main lobby.
+return_to = ""
 
 # Players needed to start a match, at least 2, by the id of the mode. A mode left
 # out waits for a full roster.
@@ -134,6 +153,25 @@ countdown_seconds = 5
 # The same for a match of bots only, /watchbots. 0 starts it at once.
 watch_countdown_seconds = 0
 "#;
+
+/// `Settings::default()` as a file with comments. A test keeps them equal. `alone`
+/// is for a Rustbed that runs by itself.
+pub fn settings_file(alone: bool) -> String {
+    let first = if alone { SERVER_PART } else { MODE_TITLE };
+    format!("{first}{GAME_PART}")
+}
+
+impl Settings {
+    /// Whether the file says something that only `rustgate.toml` can decide.
+    pub fn speaks_for_the_server(&self) -> bool {
+        let usual = Self::default();
+        self.address != usual.address
+            || self.motd != usual.motd
+            || self.max_players != usual.max_players
+            || self.skins != usual.skins
+            || self.admins != usual.admins
+    }
+}
 
 /// The rules of a match, `gameplay.toml`. Times are in ticks, 20 to a second,
 /// and speeds in blocks per second.
@@ -770,7 +808,8 @@ pace_ticks = 20
 repeat_ticks = 100
 shout_ticks = 600
 
-# Parties and friends.
+# Parties and friends. This only counts when Rustbed runs by itself: with other
+# modes beside it, [social] in rustgate.toml does.
 [social]
 # The most players in a party.
 party_players = 16
@@ -827,8 +866,12 @@ mod tests {
 
     #[test]
     fn the_commented_files_are_the_defaults() {
-        let settings: Settings = toml::from_str(SETTINGS_FILE).unwrap();
-        assert_eq!(settings, Settings::default());
+        let settings = Settings::default();
+        for alone in [true, false] {
+            let file = settings_file(alone);
+            assert_eq!(toml::from_str::<Settings>(&file).unwrap(), settings);
+            assert_eq!(file.contains("address ="), alone);
+        }
         let gameplay: Gameplay = toml::from_str(GAMEPLAY_FILE).unwrap();
         assert_eq!(gameplay, Gameplay::default());
         // What is written can be read back.

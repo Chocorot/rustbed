@@ -1,6 +1,7 @@
 //! What players hear, `sounds.toml`. Every sound has a name here. The defaults
 //! are only in the file.
 
+use rustgate_sdk::link::sounds::plays_everywhere;
 use valence::prelude::{bevy_ecs, Resource};
 use valence::protocol::Sound;
 
@@ -80,7 +81,7 @@ fn read(value: &toml::Value) -> Result<Tone, String> {
         return Ok(None);
     };
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    let sound = crate::net::plays_everywhere(name)
+    let sound = plays_everywhere(name)
         .then(|| {
             let is = |sound: &Sound| {
                 let ident = sound.to_ident();
@@ -172,7 +173,7 @@ mod tests {
         for sound in playable {
             let name = sound.as_str();
             let name = name.strip_prefix("minecraft:").unwrap_or(name);
-            if crate::net::plays_everywhere(name) {
+            if plays_everywhere(name) {
                 assert!(guide.contains(&format!("`{name}`")), "{name} is not listed");
             }
         }

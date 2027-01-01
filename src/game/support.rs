@@ -11,21 +11,24 @@ pub(crate) use valence::protocol::packets::play::click_slot_c2s::{ClickMode, Slo
 pub(crate) use valence::protocol::packets::play::player_action_c2s::PlayerAction;
 pub(crate) use valence::protocol::packets::play::{
     BlockUpdateS2c, ClickSlotC2s, CloseHandledScreenC2s, CommandExecutionC2s, CommandTreeS2c,
-    GameJoinS2c, HealthUpdateS2c, InventoryS2c, ItemPickupAnimationS2c, PlaySoundS2c,
+    FullC2s, GameJoinS2c, HealthUpdateS2c, InventoryS2c, ItemPickupAnimationS2c, PlaySoundS2c,
     PlayerActionC2s, PlayerInteractBlockC2s, PlayerInteractEntityC2s, PlayerInteractItemC2s,
-    PlayerPositionLookS2c, PlayerRespawnS2c, ScreenHandlerSlotUpdateS2c, UpdateSelectedSlotC2s,
-    UpdateSelectedSlotS2c, WorldEventS2c,
+    PlayerPositionLookS2c, PlayerRespawnS2c, ScreenHandlerSlotUpdateS2c, TeleportConfirmC2s,
+    UpdateSelectedSlotC2s, UpdateSelectedSlotS2c, WorldEventS2c,
 };
 pub(crate) use valence::protocol::sound::SoundId;
 pub(crate) use valence::protocol::{Bounded, FixedBitSet, Packet, VarInt};
 
+pub(crate) use super::bots::{self, plain_feed as feed, Answers, Crew, FeedSet, Now};
 pub(crate) use super::matches::{self, Match, MatchId, Phase};
 pub(crate) use super::player::{Life, Player};
 pub(crate) use super::{drops, signals, GamePlugin, Layers};
 pub(crate) use crate::arena::{self, Mode, LOBBY};
 pub(crate) use crate::config::{Gameplay, Settings};
 pub(crate) use crate::map::Base;
-pub(crate) use crate::testing::{self, MockClientHelper};
+pub(crate) use rustgate_sdk::gate::{self, Admins, Gate};
+pub(crate) use rustgate_sdk::link::message::{self, ToExtension, ToLoader};
+pub(crate) use rustgate_sdk::testing::{self, MockClientHelper};
 
 /// The defaults, in ticks.
 pub const START_DELAY: i64 = 200;
@@ -34,14 +37,55 @@ pub const RESPAWN_DELAY: i64 = 100;
 pub const STARTING_HEALTH: f32 = 20.0;
 
 pub fn setup(development: bool) -> App {
-    let mut app = App::new();
-    testing::add_plugins(&mut app);
-    app.add_plugins(GamePlugin { development });
-    // A mock client never answers, so a slow test must not ask it.
-    app.insert_resource(valence::keepalive::KeepaliveSettings {
-        period: std::time::Duration::from_secs(3600),
-    });
+    let mut app = testing::app();
+    app.insert_resource(super::Development(development));
+    app.add_plugins(GamePlugin);
     app
+}
+
+/// What bots do that stay where they are put: they only say that they are there.
+pub fn stay_put(frame: &feed::Frame) -> feed::Answer {
+    let acts = |bot: &feed::Bot| {
+        let mut packets = Vec::new();
+        for told in &bot.told {
+            let feed::Told::Teleport {
+                position,
+                yaw,
+                pitch,
+                id,
+                ..
+            } = *told
+            else {
+                continue;
+            };
+            packets.extend(bots::packet(&TeleportConfirmC2s {
+                teleport_id: VarInt(id),
+            }));
+            packets.extend(bots::packet(&FullC2s {
+                position: position.into(),
+                yaw,
+                pitch,
+                on_ground: true,
+            }));
+        }
+        feed::Acts {
+            id: bot.id,
+            ping: 0,
+            packets,
+        }
+    };
+    feed::Answer {
+        tick: frame.tick,
+        bots: frame.bots.iter().map(acts).collect(),
+    }
+}
+
+/// Somebody who plays the bots, as far as the game needs it.
+pub fn stand_in(app: &mut App) {
+    let play = |now: Res<Now>, mut answers: ResMut<Answers>| answers.0.push(stay_put(&now.0));
+    let when = play.after(FeedSet::Tell).before(FeedSet::Obey);
+    app.insert_resource(Crew::Inside)
+        .add_systems(PreUpdate, when);
 }
 
 pub fn tick(app: &mut App, count: i64) {
@@ -64,6 +108,49 @@ pub fn command(client: &mut MockClientHelper, command: &str) {
         message_count: VarInt(0),
         acknowledgement: FixedBitSet([0; 3]),
     });
+}
+
+/// Makes a player an admin, as the loader says after `op`.
+pub fn make_admin(app: &mut App, name: &str) {
+    let mut admins = app.world_mut().resource_mut::<Admins>();
+    admins.0.push(name.to_owned());
+}
+
+/// Puts players who are here into one party, led by the first, as the loader says.
+pub fn make_party(app: &mut App, members: &[Entity]) {
+    let members = members.iter().map(|member| uuid(app, *member)).collect();
+    let mut parties = app.world_mut().resource_mut::<gate::Parties>();
+    let id = parties.0.len() as u64 + 1;
+    parties.0.push(message::Party {
+        id,
+        members,
+        led: true,
+    });
+}
+
+pub fn uuid(app: &App, player: Entity) -> Uuid {
+    app.world().get::<UniqueId>(player).unwrap().0
+}
+
+/// Lets a test read what the game tells the loader.
+pub fn overhear(app: &mut App) -> Overheard {
+    let (gate, messages) = Gate::channel();
+    app.insert_resource(gate);
+    Overheard(messages)
+}
+
+pub struct Overheard(tokio::sync::mpsc::UnboundedReceiver<ToLoader>);
+
+impl Overheard {
+    /// What came since the last call.
+    pub fn take(&mut self) -> Vec<ToLoader> {
+        std::iter::from_fn(|| self.0.try_recv().ok()).collect()
+    }
+}
+
+/// What the loader says to the game.
+pub fn hear(app: &mut App, message: ToExtension) {
+    gate::understand(app.world_mut(), message);
 }
 
 pub fn queue(client: &mut MockClientHelper, mode: Mode) {
@@ -96,8 +183,7 @@ pub fn arena_layer(app: &App, mode: Mode) -> &ChunkLayer {
 
 pub fn set_block(app: &mut App, mode: Mode, pos: BlockPos, state: BlockState) {
     let id = match_of(app, mode);
-    let mut layer = app.world_mut().get_mut::<ChunkLayer>(id).unwrap();
-    layer.set_block(pos, state);
+    matches::change(app.world_mut(), id, pos, state);
 }
 
 pub fn player(app: &App, entity: Entity) -> &Player {

@@ -32,7 +32,8 @@ See [maps](maps.md) for the maps and how to make your own.
 type `/playbots noob`, `pro` or `youtuber`. The match is yours and your party's: nobody from the queue gets into it, it starts after 5
 seconds, and it changes no statistics. Bots carry **[BOT]** in the list of players.
 A bot leaves as soon as it is out for good, and all do when the last person does,
-without a line in chat. See [bots](bots.md) for what each level can do.
+without a line in chat. A server has bots only with a [program that plays
+them](hosting.md#bots).
 
 Once the match has enough players, a 10-second countdown begins. Leaving before
 the start cancels it if too few remain. At the start the platform disappears and
@@ -248,7 +249,8 @@ Right-click the chests at a base.
 | --- | --- | --- |
 | `/play <mode>` | | Joins a queue: `solo`, `doubles`, `3s`, `4s`, `4v4`, one of the [host's own](customize.md#modestoml), or Hypixel's names such as `bedwars_eight_one` |
 | `/playbots <level> [count]` | | Starts a Solo match against bots: `noob`, `pro`, `youtuber` or `mixed`. One bot if you give no number |
-| `/lobby` | `/l`, `/hub`, `/leave` | Leaves the queue or the match |
+| `/lobby` | `/l`, `/leave` | Leaves the queue or the match |
+| `/hub` | | To the main lobby of a server with more modes, else like `/lobby` |
 | `/rejoin` | `/rj` | Goes back to the match you left |
 | `/party <player>` | `/p` | Invites a player to your party. See [parties](#parties) |
 | `/friend <player>` | `/f` | Asks a player to be your friend. See [friends](#friends-and-messages) |
@@ -267,7 +269,8 @@ Right-click the chests at a base.
 
 ## Parties
 
-A party queues together and plays in one team as far as it fits.
+A party queues together and plays in one team as far as it fits. On a server with more modes
+it stays together in all of them.
 
 | Command | Who | Does |
 | --- | --- | --- |
@@ -277,7 +280,7 @@ A party queues together and plays in one team as far as it fits.
 | `/p chat <message>`, `/pc <message>` | All | Talks to the party, wherever they are |
 | `/p leave` | All | Leaves. The next in rank leads if that was the leader |
 | `/p kick <player>` | Leader, moderators | Removes a player of a lower rank |
-| `/p warp` | Leader | Brings everyone to the leader's queue or to the lobby |
+| `/p warp` | Leader | Brings everyone to the leader: to another mode, to their queue or to the lobby |
 | `/p promote <player>` | Leader | Makes a member a moderator |
 | `/p transfer <player>` | Leader | Makes a member the leader |
 | `/p disband` | Leader | Ends the party |

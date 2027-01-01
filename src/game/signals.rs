@@ -17,9 +17,7 @@ use crate::config::TimelineStep;
 #[derive(Event, Clone, Copy, Debug)]
 pub struct Reloaded;
 
-/// The server is about to stop and players are still here. Save now.
-#[derive(Event, Clone, Copy, Debug)]
-pub struct Stopping;
+pub use rustgate_sdk::stop::Stopping;
 
 #[derive(Event, Clone, Debug)]
 pub struct MatchCreated {
@@ -318,7 +316,6 @@ pub struct ProjectileLanded {
 
 pub(super) fn plugin(app: &mut App) {
     app.add_event::<Reloaded>()
-        .add_event::<Stopping>()
         .add_event::<MatchCreated>()
         .add_event::<PlayerJoinedMatch>()
         .add_event::<PlayerLeft>()

@@ -5,19 +5,16 @@
 use valence::message::ChatMessageEvent;
 use valence::prelude::*;
 
+use super::bots::Bot;
 use super::combat::Cause;
-use super::commands::{
-    Args, CommandAppExt, CommandInvoked, CommandSpec, Permission, Reply, Sender,
-};
+use super::commands::{Args, CommandAppExt, CommandInvoked, CommandSpec, Permission};
 use super::dragons::DragonStruck;
 use super::format;
 use super::matches::{EndReason, Match, Phase};
-use super::party::Parties;
 use super::player::{Life, Player};
 use super::records::MatchLog;
 use super::signals::*;
 use super::stats::Profile;
-use crate::bot::Bot;
 use crate::config::{Chat, Gameplay, Rewards, Say, Texts, TimelineStep, Values};
 
 /// What a player has said lately.
@@ -163,7 +160,6 @@ enum Channel {
     /// To those near: the lobby, the queue or the team.
     Near,
     Shout,
-    Party,
     /// To one player, by name.
     Private,
     /// To the one they last talked with.
@@ -212,7 +208,6 @@ fn route(
 fn talk(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
-    parties: Res<Parties>,
     mut typed: EventReader<ChatMessageEvent>,
     mut invoked: EventReader<CommandInvoked>,
     mut guards: Query<&mut Guard>,
@@ -228,11 +223,10 @@ fn talk(
         .read()
         .map(|event| (event.client, event.message.to_string(), Channel::Near));
     let sent = invoked.read().filter_map(|command| {
-        let (channel, words) = match (command.name, command.args.split_first()) {
-            ("shout", _) => (Channel::Shout, &command.args[..]),
-            ("party", Some((word, rest))) if word == "chat" => (Channel::Party, rest),
-            ("msg", _) => (Channel::Private, &command.args[..]),
-            ("reply", _) => (Channel::Reply, &command.args[..]),
+        let (channel, words) = match command.name {
+            "shout" => (Channel::Shout, &command.args[..]),
+            "msg" => (Channel::Private, &command.args[..]),
+            "reply" => (Channel::Reply, &command.args[..]),
             _ => return None,
         };
         Some((command.sender.player()?, words.join(" "), channel))
@@ -281,11 +275,6 @@ fn talk(
                 continue;
             }
         }
-        let party = parties.of(speaker);
-        if channel == Channel::Party && party.is_none() {
-            tell(speaker, "§cYou are not in a party.".into());
-            continue;
-        }
         let mut partner = None;
         if matches!(channel, Channel::Private | Channel::Reply) {
             let named = |(entity, _): &(Entity, &Player)| match channel {
@@ -329,15 +318,6 @@ fn talk(
             }
             continue;
         }
-        if let Some(party) = party.filter(|_| channel == Channel::Party) {
-            // Not for the log: it is between them.
-            let values: Values = &[("name", &names.full(speaker)), ("message", &text)];
-            let line = texts.say(Say::ChatParty, values);
-            for player in party.online() {
-                tell(player, line.clone());
-            }
-            continue;
-        }
         let (to, tag) = route(speaker, player, shout, &matches, &players);
         let tag = tag.map_or_else(String::new, |tag| texts.say(tag, &[]));
         let values: Values = &[
@@ -378,41 +358,6 @@ fn comings(
             let text = texts.say(Say::MsgLeftServer, &[("player", &name)]);
             for (other, _) in lobby() {
                 audience.one(other, &text);
-            }
-        }
-    }
-}
-
-/// Gray for the lines of an answer that have no color of their own.
-fn toned(text: &str) -> String {
-    let lines = text.split('\n').map(|line| {
-        if line.is_empty() || line.starts_with('§') {
-            line.to_owned()
-        } else {
-            format!("§7{line}")
-        }
-    });
-    lines.collect::<Vec<_>>().join("\n")
-}
-
-/// Answers to commands, for players and the console.
-fn replies(mut replies: EventReader<Reply>, mut audience: Audience) {
-    for reply in replies.read().filter(|reply| !reply.text.is_empty()) {
-        match reply.to {
-            Sender::Player(player) => {
-                let mut text = Text::text(toned(&reply.text));
-                for (label, command) in &reply.buttons {
-                    let label = Text::text(label.clone());
-                    text = text + " " + label.on_click_run_command(command.clone());
-                }
-                if let Ok(mut client) = audience.clients.get_mut(player) {
-                    client.send_chat_message(text);
-                }
-            }
-            Sender::Console => {
-                for line in reply.text.split('\n') {
-                    tracing::info!(target: "console", "{}", format::plain(line));
-                }
             }
         }
     }
@@ -644,15 +589,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_command(reply.aliases(&[("r", "")]))
         .add_systems(
             Update,
-            (
-                add_guard,
-                talk,
-                replies,
-                queue,
-                match_events,
-                shopping,
-                comings,
-            )
+            (add_guard, talk, queue, match_events, shopping, comings)
                 .chain()
                 .in_set(super::LookSet::Show),
         );

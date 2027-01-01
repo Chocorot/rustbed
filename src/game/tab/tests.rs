@@ -1,4 +1,7 @@
-use super::{Properties, Property, TabList};
+use valence::client::Properties;
+use valence::protocol::profile::Property;
+
+use super::TabList;
 use crate::game::support::*;
 
 fn names(app: &App, player: Entity) -> Vec<String> {
@@ -9,6 +12,7 @@ fn names(app: &App, player: Entity) -> Vec<String> {
 #[test]
 fn only_those_in_the_same_world_are_listed() {
     let mut app = setup(true);
+    stand_in(&mut app);
     leaving_is_final(&mut app);
     let players = ["First", "Second", "Third"].map(|name| connect(&mut app, name));
     let [(first, mut a), (second, mut b), (third, _c)] = players;
@@ -69,7 +73,7 @@ fn skins_of_players_come_with_their_entries() {
 }
 
 /// Eight matches of sixteen. Run with
-/// `cargo test --release --locked --bin rustbed -- --ignored --nocapture tick_time`.
+/// `cargo test --release --locked --lib -- --ignored --nocapture tick_time`.
 #[test]
 #[ignore = "a measurement, for release builds"]
 fn tick_time_of_eight_full_matches() {

@@ -186,7 +186,7 @@ fn build(
                 tower.blocked.push((pos, block));
                 continue;
             }
-            layer.set_block(pos, block);
+            game.set_block(&mut layer, pos, block);
             game.placed.insert(pos);
             // One sound a tick is enough.
             if built == 0 {

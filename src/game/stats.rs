@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender as Channel};
 use std::sync::Mutex;
 
+use rustgate_sdk::gate::Forget;
 use serde::{Deserialize, Deserializer, Serialize};
 use valence::inventory::{ClickSlotEvent, InventoryKind, OpenInventory};
 use valence::nbt::{compound, List};
@@ -1002,9 +1003,10 @@ fn offer_titles(rewards: Res<Rewards>, mut registry: ResMut<CommandRegistry>) {
     }
 }
 
-/// `forget <player>` removes a player's file and their name from match records.
+/// `forget <player>`, which the loader passes on, removes a player's file and their
+/// name from match records.
 fn forget(
-    mut invoked: EventReader<CommandInvoked>,
+    mut asked: EventReader<Forget>,
     dir: Option<Res<DataDir>>,
     saver: Option<Res<Saver>>,
     mut standings: ResMut<Standings>,
@@ -1012,10 +1014,9 @@ fn forget(
     online: Query<&Username>,
     mut replies: EventWriter<Reply>,
 ) {
-    for command in invoked.read().filter(|c| c.name == "forget") {
-        let name = command.args.first().map_or("", String::as_str);
+    for Forget { name, by } in asked.read() {
         let mut reply = |text: String| {
-            replies.send(Reply::new(command.sender, text));
+            replies.send(Reply::new(*by, text));
         };
         if online.iter().any(|n| n.0.eq_ignore_ascii_case(name)) {
             reply(format!("{name} is online. Kick them first."));
@@ -1078,7 +1079,6 @@ pub(super) fn plugin(app: &mut App) {
             Permission::Player,
             Args::Maybe("name", Vec::new()), // `offer_titles` fills it in.
         ))
-        .add_command(CommandSpec::new("forget", Permission::Admin, Args::Player))
         .add_systems(Startup, start_loader)
         .add_systems(
             Update,

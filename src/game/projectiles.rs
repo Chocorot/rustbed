@@ -550,7 +550,7 @@ fn bridge(
             });
             let free = layer.block(pos).is_some_and(|b| is_replaceable(b.state));
             if flight.laid < most && free && !occupied && !is_protected(game, pos) {
-                layer.set_block(pos, flight.wool);
+                game.set_block(layer, pos, flight.wool);
                 game.placed.insert(pos);
                 flight.laid += 1;
                 placed.push(pos);

@@ -44,14 +44,14 @@ pub enum Currency {
     Emerald,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Price {
     pub currency: Currency,
     pub amount: i8,
 }
 
 /// A price, and the one for bigger teams where it differs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cost {
     pub price: Price,
     pub team: Option<Price>,
@@ -67,17 +67,19 @@ impl Cost {
 }
 
 /// What a product gives.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Goods {
     /// Items, which stack with any like them.
-    Items(ItemKind, i8),
+    Items(#[serde(with = "by_name")] ItemKind, i8),
     /// In the team's color.
     Wool(i8),
     Glass(i8),
     /// A special item, told apart by its tag.
-    Tagged(ItemKind, i8, &'static str),
+    Tagged(#[serde(with = "by_name")] ItemKind, i8, String),
     Potion {
         count: i8,
+        #[serde(with = "by_name")]
         effect: StatusEffect,
         level: u8,
         seconds: i32,
@@ -90,14 +92,15 @@ pub enum Goods {
     Axe,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Category {
     pub id: String,
     pub name: String,
+    #[serde(with = "by_name")]
     pub icon: ItemKind,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Product {
     pub id: String,
     pub name: String,
@@ -135,37 +138,40 @@ impl Perk {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Level {
     pub text: String,
     pub cost: Cost,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Upgrade {
     pub id: String,
     pub name: String,
+    #[serde(with = "by_name")]
     pub icon: ItemKind,
     pub text: String,
     pub does: Perk,
     pub levels: Vec<Level>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Trap {
     pub id: String,
     pub name: String,
+    #[serde(with = "by_name")]
     pub icon: ItemKind,
     pub text: String,
     /// The effects are for the team near its base, not for the intruder.
     pub for_team: bool,
     /// Effects, levels and ticks.
+    #[serde(with = "by_name::list")]
     pub effects: Vec<(StatusEffect, u8, i64)>,
     /// Ends the invisibility of the intruder.
     pub reveals: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shop {
     pub categories: Vec<Category>,
     pub items: Vec<Product>,
@@ -311,6 +317,76 @@ const EFFECTS: [(&str, StatusEffect, i32); 12] = [
     ("absorption", StatusEffect::Absorption, 0x2552A5),
 ];
 
+/// Items and effects by their names, for the feed of the bots.
+mod by_name {
+    use std::borrow::Cow;
+
+    use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
+    use valence::prelude::ItemKind;
+    use valence::protocol::status_effects::StatusEffect;
+
+    pub trait Named: Copy {
+        fn name(self) -> &'static str;
+        fn find(name: &str) -> Option<Self>;
+    }
+
+    impl Named for ItemKind {
+        fn name(self) -> &'static str {
+            self.to_str()
+        }
+
+        fn find(name: &str) -> Option<Self> {
+            Self::from_str(name)
+        }
+    }
+
+    impl Named for StatusEffect {
+        fn name(self) -> &'static str {
+            let found = super::EFFECTS.iter().find(|(_, effect, _)| *effect == self);
+            found.map_or("", |(name, ..)| name)
+        }
+
+        fn find(name: &str) -> Option<Self> {
+            let found = super::EFFECTS.iter().find(|(known, ..)| *known == name);
+            found.map(|(_, effect, _)| *effect)
+        }
+    }
+
+    pub fn serialize<T: Named, S: Serializer>(one: &T, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(Named::name(*one))
+    }
+
+    pub fn deserialize<'de, T: Named, D: Deserializer<'de>>(from: D) -> Result<T, D::Error> {
+        let name = Cow::<str>::deserialize(from)?;
+        T::find(&name).ok_or_else(|| D::Error::custom(format!("{name:?} is not known")))
+    }
+
+    /// Effects with their levels and ticks.
+    pub mod list {
+        use super::*;
+
+        type Effects = Vec<(StatusEffect, u8, i64)>;
+
+        pub fn serialize<S: Serializer>(all: &Effects, serializer: S) -> Result<S::Ok, S::Error> {
+            // `StatusEffect` has a `name` of its own, which is another one.
+            let all = all
+                .iter()
+                .map(|(one, level, ticks)| (Named::name(*one), *level, *ticks));
+            all.collect::<Vec<_>>().serialize(serializer)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Effects, D::Error> {
+            let all = Vec::<(String, u8, i64)>::deserialize(from)?;
+            let known = all.into_iter().map(|(name, level, ticks)| {
+                let effect = StatusEffect::find(&name);
+                let effect = effect.ok_or_else(|| D::Error::custom(format!("{name:?}")))?;
+                Ok((effect, level, ticks))
+            });
+            known.collect()
+        }
+    }
+}
+
 /// The enchantments that do something on a sold item.
 const ENCHANTMENTS: [&str; 5] = ["knockback", "sharpness", "efficiency", "power", "punch"];
 
@@ -332,8 +408,11 @@ fn special(name: &str, count: i8) -> Option<(Goods, bool)> {
         "dream_defender" => (item(ItemKind::IronGolemSpawnEgg), true),
         "bridge_egg" => (item(ItemKind::Egg), true),
         "magic_milk" => (item(ItemKind::MilkBucket), true),
-        "popup_tower" => (Goods::Tagged(ItemKind::Chest, count, "tower"), true),
-        "player_tracker" => (Goods::Tagged(ItemKind::Compass, count, "compass"), true),
+        "popup_tower" => (Goods::Tagged(ItemKind::Chest, count, "tower".into()), true),
+        "player_tracker" => (
+            Goods::Tagged(ItemKind::Compass, count, "compass".into()),
+            true,
+        ),
         _ => return None,
     })
 }

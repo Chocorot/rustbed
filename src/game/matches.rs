@@ -9,6 +9,7 @@ use std::sync::Arc;
 use valence::inventory::OpenInventory;
 use valence::prelude::*;
 
+use super::bots::Level;
 use super::items::Gear;
 use super::party::Parties;
 use super::player::{self, Life, Player, PlayerQuery};
@@ -17,7 +18,6 @@ use super::timer::Timer;
 use super::upgrades::Upgrades;
 use super::{Development, GameSet, Layers};
 use crate::arena::Mode;
-use crate::bot::card::Level;
 use crate::config::{Gameplay, Settings, Shop, TimelineStep};
 use crate::map::{Base, Map};
 
@@ -96,6 +96,40 @@ pub struct Match {
     pub unranked: bool,
     /// The bots that someone wants to play against. Nobody else can join then.
     pub foes: Option<Foes>,
+    /// The blocks that changed, for the bots.
+    pub edits: Edits,
+}
+
+/// Where the world of a match is or was not as on its map.
+#[derive(Clone, Debug, Default)]
+pub struct Edits {
+    all: HashSet<BlockPos>,
+    /// Since the last call of `take`.
+    fresh: Vec<BlockPos>,
+}
+
+impl Edits {
+    fn note(&mut self, pos: BlockPos) {
+        self.all.insert(pos);
+        self.fresh.push(pos);
+    }
+
+    pub fn all(&self) -> Vec<BlockPos> {
+        self.all.iter().copied().collect()
+    }
+
+    /// What has changed since the last call.
+    pub fn take(&mut self) -> Vec<BlockPos> {
+        std::mem::take(&mut self.fresh)
+    }
+}
+
+/// Changes a block in the world of a match, outside of systems.
+pub fn change(world: &mut World, id: MatchId, pos: BlockPos, state: BlockState) {
+    let mut matches = world.query::<(&mut Match, &mut ChunkLayer)>();
+    if let Ok((mut game, mut layer)) = matches.get_mut(world, id) {
+        game.set_block(&mut layer, pos, state);
+    }
 }
 
 /// A wish for bots.
@@ -125,7 +159,23 @@ impl Match {
             practice: false,
             unranked: false,
             foes: None,
+            edits: Edits::default(),
         }
+    }
+
+    /// Changes a block of its world. Everything has to go through this, as the bots only
+    /// know of what does. `None` if there is no world at that place.
+    pub fn set_block(
+        &mut self,
+        layer: &mut ChunkLayer,
+        pos: BlockPos,
+        state: BlockState,
+    ) -> Option<BlockState> {
+        let old = layer.set_block(pos, state)?.state;
+        if old != state {
+            self.edits.note(pos);
+        }
+        Some(old)
     }
 
     /// All who see and hear what happens in it.
@@ -170,8 +220,7 @@ impl Match {
 
 /// Removed together with the match. Entities in the match's world need not
 /// have this.
-#[derive(Component, Clone, Copy)]
-pub struct MatchScoped(pub MatchId);
+pub use rustgate_sdk::worlds::Scoped as MatchScoped;
 
 /// The maps that matches are played on.
 #[derive(Resource)]
@@ -271,7 +320,7 @@ fn countdown(
     settings: Res<Settings>,
     gameplay: Res<Gameplay>,
     development: Res<Development>,
-    parties: Res<Parties>,
+    parties: Parties,
     mut matches: Query<(Entity, &mut Match, &mut ChunkLayer), Without<Despawned>>,
     mut players: Query<PlayerQuery, Without<Despawned>>,
     mut events: CountdownEvents,
@@ -288,7 +337,7 @@ fn countdown(
         let enough =
             game.roster.len() >= needed && (needed == 1 || places().iter().any(|&team| team != 0));
         match game.phase {
-            // With bots it starts once they are there, see `bot::play`.
+            // With bots it starts once they are there, see `bots`.
             Phase::Waiting if enough && game.foes.is_none() => {
                 let seconds = i64::from(settings.countdown_seconds);
                 game.phase = Phase::Countdown(Timer::after(tick, seconds * 20));
@@ -333,6 +382,7 @@ fn start(
     parties: &Parties,
 ) {
     let map = game.map.clone();
+    // The bots know by themselves that this is gone.
     for pos in map.waiting_area.positions() {
         if map.blocks.get(pos) != BlockState::AIR {
             chunks.set_block(pos, BlockState::AIR);
@@ -356,9 +406,11 @@ fn start(
             player::spawn(&mut entry, &map.bases[team], gameplay, tick);
         }
     }
-    for base in map.bases.iter().filter(|base| !game.teams[base.index].bed) {
+    for base in &map.bases {
         for pos in base.bed_blocks() {
-            chunks.set_block(pos, BlockState::AIR);
+            if !game.teams[base.index].bed {
+                game.set_block(chunks, pos, BlockState::AIR);
+            }
         }
     }
     game.practice = game.teams.iter().filter(|team| !team.eliminated).count() == 1;

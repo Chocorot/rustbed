@@ -26,19 +26,15 @@ fn admin_commands_are_for_admins_and_the_console() {
         Permission::Admin,
         Args::PlayerText("reason", false),
     ));
-    app.world_mut()
-        .resource_mut::<Settings>()
-        .admins
-        .push("Boss".into());
+    make_admin(&mut app, "Boss");
     record::<CommandInvoked>(&mut app);
     let (boss, mut boss_client) = connect(&mut app, "Boss");
     let (_, mut other) = connect(&mut app, "Other");
     app.update();
     assert!(offered(&mut boss_client).contains(&"kick".to_owned()));
     let everyone = [
-        "help", "play", "lobby", "l", "hub", "leave", "party", "p", "pl", "pc", "friend", "f",
-        "fl", "rejoin", "rj", "playbots", "stats", "title", "shout", "ac", "msg", "w", "tell",
-        "reply", "r",
+        "help", "play", "lobby", "l", "hub", "leave", "rejoin", "rj", "playbots", "stats", "title",
+        "shout", "ac", "msg", "w", "tell", "reply", "r",
     ];
     assert_eq!(offered(&mut other), everyone);
 
@@ -93,8 +89,7 @@ fn unknown_forbidden_and_wrong_commands_each_say_so_in_red() {
         Permission::Admin,
         Args::PlayerText("reason", false),
     ));
-    let settings = app.world_mut().resource_mut::<Settings>();
-    settings.into_inner().admins.push("Boss".into());
+    make_admin(&mut app, "Boss");
     record::<CommandInvoked>(&mut app);
     record::<Reply>(&mut app);
     let (_, mut boss) = connect(&mut app, "Boss");
@@ -201,15 +196,14 @@ fn tab_completes_commands_words_and_players() {
         Permission::Admin,
         Args::PlayerText("reason", false),
     ));
-    let settings = app.world_mut().resource_mut::<Settings>();
-    settings.into_inner().admins.push("Boss".into());
+    make_admin(&mut app, "Boss");
     let (_, mut boss) = connect(&mut app, "Boss");
     let (_, mut other) = connect(&mut app, "Bob");
     tick(&mut app, 2);
     let mut ask = |client: &mut MockClientHelper, text: &str| tab(&mut app, client, text);
     assert_eq!(
         ask(&mut other, "/pl"),
-        (1, vec!["pl".into(), "play".into(), "playbots".into()])
+        (1, vec!["play".into(), "playbots".into()])
     );
     assert_eq!(ask(&mut other, "/play d"), (6, vec!["doubles".into()]));
     assert_eq!(ask(&mut other, "/stats bO"), (7, vec!["Boss".into()]));

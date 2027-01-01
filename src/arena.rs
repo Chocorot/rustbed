@@ -8,8 +8,10 @@ use valence::prelude::*;
 
 use crate::config::{ModeSpec, Prices};
 use crate::map::{Base, Bed, Blocks, Chunks, GeneratorSite, Map, Region, Zone};
+
 use crate::maps::places::{BoardPlace, NpcPlace, Places, Shows, Spot, LIFT};
 use crate::maps::Lobby;
+pub use rustgate_sdk::worlds::feet;
 
 pub const FLOOR: i32 = 64;
 pub const VOID_HEIGHT: f64 = 45.0;
@@ -437,12 +439,4 @@ fn island(blocks: &mut Blocks, x: i32, z: i32, radius: i32, surface: BlockState)
 
 pub fn center(pos: BlockPos) -> DVec3 {
     feet(pos) + DVec3::Y * 0.5
-}
-
-pub fn feet(pos: BlockPos) -> DVec3 {
-    DVec3::new(
-        f64::from(pos.x) + 0.5,
-        f64::from(pos.y),
-        f64::from(pos.z) + 0.5,
-    )
 }

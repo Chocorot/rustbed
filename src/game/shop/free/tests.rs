@@ -18,8 +18,7 @@ fn is_open(app: &App, entity: Entity) -> bool {
 fn every_item_can_be_taken_for_nothing() {
     let mut app = setup(true);
     let [(first, mut client, _), (second, mut other, _)] = solo(&mut app);
-    let mut settings = app.world_mut().resource_mut::<Settings>();
-    settings.admins.push("First".into());
+    make_admin(&mut app, "First");
     record::<Purchased>(&mut app);
     record::<PurchaseRefused>(&mut app);
     command(&mut other, "items");
@@ -68,8 +67,7 @@ fn every_item_can_be_taken_for_nothing() {
 fn a_number_key_picks_the_slot_and_a_lost_right_closes_the_menu() {
     let mut app = setup(true);
     let [(first, mut client, _), _] = solo(&mut app);
-    let mut settings = app.world_mut().resource_mut::<Settings>();
-    settings.admins.push("First".into());
+    make_admin(&mut app, "First");
     command(&mut client, "items");
     tick(&mut app, 2);
     hush([&mut client]);
@@ -83,7 +81,7 @@ fn a_number_key_picks_the_slot_and_a_lost_right_closes_the_menu() {
         "{sounds:?}"
     );
 
-    app.world_mut().resource_mut::<Settings>().admins.clear();
+    app.world_mut().resource_mut::<Admins>().0.clear();
     let slot = ITEM_SLOTS[2] as i16;
     client.send(&click(&app, first, slot, 5, ClickMode::Hotbar));
     tick(&mut app, 2);
@@ -95,8 +93,7 @@ fn a_number_key_picks_the_slot_and_a_lost_right_closes_the_menu() {
 fn the_menu_is_only_for_a_running_match() {
     let mut app = setup(true);
     let (first, mut client) = connect(&mut app, "First");
-    let mut settings = app.world_mut().resource_mut::<Settings>();
-    settings.admins.push("First".into());
+    make_admin(&mut app, "First");
     tick(&mut app, 2);
     command(&mut client, "items");
     tick(&mut app, 2);

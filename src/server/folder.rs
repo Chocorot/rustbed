@@ -1,14 +1,15 @@
 //! The folder that holds everything a host owns, and its first start.
 
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use rustgate_sdk::link::folder::Folder;
 use valence::prelude::{bevy_ecs, Resource};
 
 use super::save;
 use crate::config::{
-    carry_over, EFFECTS_FILE, GAMEPLAY_FILE, MENUS_FILE, MODES_FILE, REWARDS_FILE, SETTINGS_FILE,
+    carry_over, settings_file, EFFECTS_FILE, GAMEPLAY_FILE, MENUS_FILE, MODES_FILE, REWARDS_FILE,
     SHOP_FILE, SOUNDS_FILE, TEXTS_FILE,
 };
 
@@ -49,19 +50,18 @@ fn untouched(name: &str, path: &Path) -> bool {
 pub struct DataDir(PathBuf);
 
 impl DataDir {
-    #[cfg(test)]
     pub fn new(root: PathBuf) -> Self {
         Self(root)
     }
 
-    /// The chosen folder, or the one of the program. A double-clicked program
-    /// may start in any folder, so the current one says nothing.
+    /// The chosen folder, or the one of the program.
     pub fn resolve(chosen: Option<PathBuf>) -> io::Result<Self> {
-        let root = match chosen {
-            Some(folder) => std::path::absolute(folder)?,
-            None => program_folder()?,
-        };
-        Ok(Self(root))
+        Folder::resolve(chosen).map(|folder| Self(folder.root().to_owned()))
+    }
+
+    /// The same folder, as the loader uses it.
+    pub fn folder(&self) -> Folder {
+        Folder::new(self.0.clone())
     }
 
     pub fn root(&self) -> &Path {
@@ -90,45 +90,28 @@ impl DataDir {
         self.data().join("matches")
     }
 
-    /// Who is whose friend.
-    pub fn friends(&self) -> PathBuf {
-        self.data().join("friends.json")
-    }
-
-    /// What the bots have learned.
-    pub fn trained_hands(&self) -> PathBuf {
-        self.data().join("bots").join("hands.bin")
-    }
-
-    /// The network that chooses their goals.
-    pub fn trained_head(&self) -> PathBuf {
-        self.data().join("bots").join("head.bin")
-    }
-
     pub fn logs(&self) -> PathBuf {
         self.0.join("logs")
     }
 
     /// Makes what is missing and returns what it made. It never touches a file
-    /// that exists, so a host's edits are kept, unless it is an old default.
-    pub fn prepare(&self) -> Result<Vec<String>, String> {
-        self.check_writable()
-            .map_err(|error| self.refusal(&error))?;
+    /// that exists, so a host's edits are kept, unless it is an old default. A server
+    /// that runs `alone` has the settings of the loader in its files too.
+    pub fn prepare(&self, alone: bool) -> Result<Vec<String>, String> {
+        let folder = self.folder();
         let mut made = Vec::new();
-        for folder in [self.maps(), self.players(), self.matches(), self.logs()] {
-            if !folder.is_dir() {
-                fs::create_dir_all(&folder).map_err(|error| self.refusal(&error))?;
-                let name = folder.strip_prefix(&self.0).unwrap_or(&folder);
-                made.push(format!("{}/", name.display()));
-            }
+        let mut folders = vec![self.maps(), self.players(), self.matches()];
+        if alone {
+            folders.push(self.logs());
         }
+        folder.make(&folders, &mut made)?;
         if let Some((text, note)) = self.first_shop() {
             save::write_atomic(&self.file(SHOP_NAME), text.as_bytes())
-                .map_err(|error| self.refusal(&error))?;
+                .map_err(|error| folder.refusal(&error))?;
             made.push(format!("{SHOP_NAME}{note}"));
         }
         for (name, text) in [
-            (SETTINGS_NAME, SETTINGS_FILE),
+            (SETTINGS_NAME, settings_file(alone).as_str()),
             (GAMEPLAY_NAME, GAMEPLAY_FILE),
             (MODES_NAME, MODES_FILE),
             (MENUS_NAME, MENUS_FILE),
@@ -139,10 +122,12 @@ impl DataDir {
         ] {
             let path = self.file(name);
             if !path.exists() {
-                save::write_atomic(&path, text.as_bytes()).map_err(|error| self.refusal(&error))?;
+                save::write_atomic(&path, text.as_bytes())
+                    .map_err(|error| folder.refusal(&error))?;
                 made.push(name.to_owned());
             } else if untouched(name, &path) {
-                save::write_atomic(&path, text.as_bytes()).map_err(|error| self.refusal(&error))?;
+                save::write_atomic(&path, text.as_bytes())
+                    .map_err(|error| folder.refusal(&error))?;
                 made.push(format!(
                     "{name} (the new defaults; the old ones were unchanged)"
                 ));
@@ -172,54 +157,4 @@ impl DataDir {
             }
         }
     }
-
-    /// Keeps a second server out of the folder, where it would overwrite what
-    /// this one saves. The folder is free again when the file is closed.
-    pub fn lock(&self) -> Result<File, String> {
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(self.file(".lock"))
-            .map_err(|error| self.refusal(&error))?;
-        match file.try_lock() {
-            Err(TryLockError::WouldBlock) => Err(format!(
-                "A Rustbed server is already running with the folder {}. Stop it first, or \
-                 pick another folder with --dir <folder>.",
-                self.0.display()
-            )),
-            // Some network drives cannot lock. Running matters more there.
-            Ok(()) | Err(TryLockError::Error(_)) => Ok(file),
-        }
-    }
-
-    fn check_writable(&self) -> io::Result<()> {
-        fs::create_dir_all(&self.0)?;
-        let probe = self.0.join(format!(".write-test-{}", std::process::id()));
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&probe)?;
-        fs::remove_file(probe)
-    }
-
-    fn refusal(&self, error: &io::Error) -> String {
-        format!(
-            "Cannot write to the folder {}: {error}. Move the program to a folder you own, \
-             or pick another one with --dir <folder>.",
-            self.0.display()
-        )
-    }
-}
-
-fn program_folder() -> io::Result<PathBuf> {
-    let program = std::env::current_exe()?;
-    // A link to the program means the program it points at. Windows would
-    // answer with a `\\?\` path, so it is left alone there.
-    #[cfg(unix)]
-    let program = fs::canonicalize(program)?;
-    program
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| io::Error::other("the program has no folder"))
 }

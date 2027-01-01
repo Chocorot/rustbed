@@ -5,6 +5,7 @@
 use valence::prelude::*;
 
 pub mod blocks;
+pub mod bots;
 pub mod chat;
 pub mod chests;
 pub mod combat;
@@ -12,11 +13,11 @@ pub mod commands;
 pub mod dragons;
 pub mod drops;
 pub mod effects;
-pub mod equipment;
+#[cfg(test)]
+mod equipment;
 pub mod events;
 pub mod explosions;
 pub mod format;
-pub mod friends;
 pub mod generators;
 pub mod hologram;
 pub mod items;
@@ -31,7 +32,6 @@ pub mod motion;
 pub mod npc;
 pub mod operator;
 pub mod party;
-pub mod physics;
 pub mod player;
 pub mod projectiles;
 pub mod queue;
@@ -46,10 +46,10 @@ pub mod spectate;
 pub mod stats;
 pub mod tab;
 pub mod teams;
-pub mod timer;
 pub mod titles;
 pub mod tower;
 pub mod traps;
+pub mod travel;
 pub mod ui;
 pub mod upgrades;
 pub mod utility;
@@ -57,45 +57,16 @@ pub mod water;
 
 #[cfg(test)]
 mod soak;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod support;
 
 /// The default of `Settings::max_players`, which is the limit. Old clients are
 /// also told this number to size their tab list.
 pub const MAX_PLAYERS: usize = 128;
 
-/// The order of a tick. A system goes into a set; systems of one set that
-/// depend on each other say so themselves.
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum GameSet {
-    /// Turns packets into requests and notes what players do.
-    Input,
-    /// Carries the requests out: commands, shops, queues, attacks.
-    Act,
-    /// Moves the world on: generators, items, falls, the timeline.
-    Simulate,
-    /// Applies every `combat::Hurt` of the tick.
-    Damage,
-    /// Arrivals, respawns, and the phases of matches.
-    Lifecycle,
-    /// Shows and sounds what happened.
-    Present,
-}
-
-/// The parts of `GameSet::Present`, in order.
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum LookSet {
-    /// Counts what happened and puts it into profiles.
-    Count,
-    /// Spawns characters and floating text, and decides what to show.
-    Build,
-    /// Sends each client what it sees and hears.
-    Show,
-}
-
-/// Whether two players are enough for a match.
-#[derive(Resource, Clone, Copy)]
-pub struct Development(pub bool);
+pub use rustgate_sdk::gate::Development;
+pub use rustgate_sdk::sets::{GameSet, LookSet};
+pub use rustgate_sdk::{physics, timer};
 
 /// The world that players return to.
 #[derive(Resource, Clone, Copy)]
@@ -103,9 +74,8 @@ pub struct Layers {
     pub lobby: Entity,
 }
 
-pub struct GamePlugin {
-    pub development: bool,
-}
+/// The game. It needs Valence's plugins and [`rustgate_sdk::SdkPlugin`] before it.
+pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
@@ -117,32 +87,12 @@ impl Plugin for GamePlugin {
             .init_resource::<crate::config::Sounds>()
             .init_resource::<crate::config::Visuals>()
             .init_resource::<crate::config::Rewards>()
-            .insert_resource(Development(self.development))
             // The plain one, until `maps::HostedMaps` brings the real one.
             .insert_resource(crate::arena::lobby())
-            .configure_sets(
-                Update,
-                (
-                    GameSet::Input,
-                    GameSet::Act,
-                    GameSet::Simulate,
-                    GameSet::Damage,
-                    GameSet::Lifecycle,
-                    GameSet::Present,
-                )
-                    .chain(),
-            )
-            .configure_sets(
-                Update,
-                (LookSet::Count, LookSet::Build, LookSet::Show)
-                    .chain()
-                    .in_set(GameSet::Present),
-            )
             // The one list of features. `/help` lists the commands in the order
             // in which their plugins are added.
             .add_plugins((
                 signals::plugin,
-                commands::plugin,
                 matches::plugin,
                 shop::plugin,
                 queue::plugin,
@@ -159,7 +109,7 @@ impl Plugin for GamePlugin {
             ))
             .add_plugins((
                 party::plugin,
-                friends::plugin,
+                travel::plugin,
                 traps::plugin,
                 (utility::plugin, water::plugin),
                 tower::plugin,
@@ -169,13 +119,12 @@ impl Plugin for GamePlugin {
             ))
             .add_plugins((
                 motion::plugin,
-                equipment::plugin,
                 explosions::plugin,
                 spectate::plugin,
                 reconnect::plugin,
                 scenery::plugin,
                 lobby::plugin,
-                crate::bot::plugin,
+                bots::plugin,
             ))
             .add_plugins((
                 effects::plugin,

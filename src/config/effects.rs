@@ -200,7 +200,7 @@ mod tests {
         let mut count = 0;
         for name in names {
             assert!(particle(name).is_some(), "{name}");
-            assert!(crate::net::shows_everywhere(name), "{name}");
+            assert!(rustgate::shows_everywhere(name), "{name}");
             count += 1;
         }
         assert_eq!(count, 20);

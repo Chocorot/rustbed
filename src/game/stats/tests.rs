@@ -150,8 +150,8 @@ fn stats_opens_a_window_that_gives_nothing_away() {
 
 #[test]
 fn the_boards_show_the_best_and_a_player_can_be_forgotten() {
-    use crate::game::commands::{ConsoleCommand, Sender};
     use crate::game::hologram::Hologram;
+    use rustgate_sdk::link::message::ToExtension;
 
     let folder = Folder::new("boards");
     let mut app = hosted(&folder);
@@ -177,10 +177,8 @@ fn the_boards_show_the_best_and_a_player_can_be_forgotten() {
     tick(&mut app, 3);
     app.world().resource::<crate::server::Saver>().flush();
     assert!(file.exists());
-    app.world_mut().send_event(ConsoleCommand {
-        sender: Sender::Console,
-        text: "forget first".into(),
-    });
+    let name = "first".into();
+    hear(&mut app, ToExtension::Forget { name, by: None });
     tick(&mut app, 105);
     assert!(!file.exists());
     assert!(!top(&mut app));

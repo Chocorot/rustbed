@@ -31,7 +31,7 @@ fn everyone_in_the_lobby_goes_along_and_can_queue_there() {
 
 #[test]
 fn moves_are_heard_less_often_in_a_crowded_lobby_but_not_in_a_match() {
-    use crate::net::Pace;
+    use rustgate_sdk::pace::Pace;
     let mut app = setup(true);
     let mut clients: Vec<_> = (0..32)
         .map(|n| {

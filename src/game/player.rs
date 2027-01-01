@@ -701,8 +701,7 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (
                 // Disconnected players must be gone before anything looks at them.
-                (despawn_disconnected_clients, join)
-                    .chain()
+                join.after(despawn_disconnected_clients)
                     .in_set(GameSet::Input),
                 leave_command.in_set(GameSet::Act),
                 (watch_falls, pass_gates).chain().in_set(GameSet::Simulate),

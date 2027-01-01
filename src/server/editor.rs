@@ -4,16 +4,15 @@
 //! A command changes the text of the `places.toml` and reads it as a reload
 //! would. Only if it is right is it saved and shown.
 
-use std::collections::HashSet;
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use rustgate_sdk::gate::{Gate, SkinFound};
 use toml_edit::DocumentMut;
 use valence::prelude::*;
-use valence::protocol::profile::Property;
 
 use super::folder::{DataDir, SETTINGS_NAME};
-use super::save::Saver;
+use super::Saver;
 use crate::arena::Mode;
 use crate::config::{Gameplay, Settings};
 use crate::game::commands::{
@@ -27,13 +26,9 @@ use crate::game::signals::Reloaded;
 use crate::game::GameSet;
 use crate::maps::places::{self, Places, Shows, Skin, Spot, KEEPERS};
 use crate::maps::{self, Draft, Lobby, MapsDir};
-use crate::net::skin_of;
 
 /// How far above the feet of an admin the lowest line of a text or board starts.
 const TEXT_LIFT: f64 = 1.5;
-
-/// What a lookup found: a signed skin, nobody of that name, or why it failed.
-type Found = Result<Option<Property>, String>;
 
 struct Question {
     map: String,
@@ -43,32 +38,20 @@ struct Question {
     asker: Option<Sender>,
 }
 
-/// Asks for the skins of players on a thread of its own.
-#[derive(Resource)]
-pub struct Skins {
-    questions: mpsc::Sender<Question>,
-    answers: Mutex<Receiver<(Question, Found)>>,
+/// The skins that the loader was asked for.
+#[derive(Resource, Default)]
+struct Skins {
+    waiting: HashMap<u64, Question>,
     /// Those that the files named, so that each is asked for once.
     asked: HashSet<(String, String, String)>,
+    tickets: u64,
 }
 
 impl Skins {
-    pub fn new(lookup: impl Fn(&str) -> Found + Send + 'static) -> Self {
-        let (questions, wanted) = mpsc::channel::<Question>();
-        let (answer, answers) = mpsc::channel();
-        std::thread::spawn(move || {
-            for question in wanted {
-                let found = lookup(&question.name);
-                if answer.send((question, found)).is_err() {
-                    return;
-                }
-            }
-        });
-        Self {
-            questions,
-            answers: Mutex::new(answers),
-            asked: HashSet::new(),
-        }
+    fn ask(&mut self, gate: &Gate, question: Question) {
+        self.tickets += 1;
+        gate.look_up_skin(self.tickets, question.name.clone());
+        self.waiting.insert(self.tickets, question);
     }
 }
 
@@ -196,7 +179,8 @@ fn list(kind: &str, places: &Places) -> Vec<String> {
 fn edit(
     mut invoked: EventReader<CommandInvoked>,
     mut worlds: Worlds,
-    skins: Res<Skins>,
+    gate: Res<Gate>,
+    mut skins: ResMut<Skins>,
     players: Query<(&Player, &Position, &Look), Without<Despawned>>,
     mut replies: EventWriter<Reply>,
 ) {
@@ -333,12 +317,13 @@ fn edit(
                     let known = |places: &Places| places.npcs.iter().any(|npc| npc.id == id);
                     if keeper.is_some() || worlds.places(&map).is_some_and(known) {
                         let text = format!("Looking up the skin of {name}.");
-                        let _ = skins.questions.send(Question {
+                        let question = Question {
                             map,
                             id: id.to_owned(),
                             name,
                             asker: Some(sender),
-                        });
+                        };
+                        skins.ask(&gate, question);
                         Ok(text)
                     } else {
                         Err(format!("There is no npc {id} here. See /npc list."))
@@ -356,6 +341,7 @@ fn edit(
 
 /// Asks for the skins that a file names but does not have yet.
 fn ask_for_skins(
+    gate: Res<Gate>,
     mut skins: ResMut<Skins>,
     mut reloaded: EventReader<Reloaded>,
     lobby: Res<Lobby>,
@@ -382,28 +368,36 @@ fn ask_for_skins(
             };
             let key = (map.clone(), id.to_owned(), name.clone());
             if skins.asked.insert(key) {
-                let _ = skins.questions.send(Question {
+                let question = Question {
                     map: map.clone(),
                     id: id.to_owned(),
                     name: name.clone(),
                     asker: None,
-                });
+                };
+                skins.ask(&gate, question);
             }
         }
     }
 }
 
 /// Puts a skin that was found into the file.
-fn dress(skins: Res<Skins>, mut worlds: Worlds, mut replies: EventWriter<Reply>) {
-    let answers: Vec<_> = skins.answers.lock().unwrap().try_iter().collect();
-    for (question, found) in answers {
+fn dress(
+    mut skins: ResMut<Skins>,
+    mut found: EventReader<SkinFound>,
+    mut worlds: Worlds,
+    mut replies: EventWriter<Reply>,
+) {
+    for SkinFound { ticket, skin } in found.read() {
+        let Some(question) = skins.waiting.remove(ticket) else {
+            continue;
+        };
         let Question {
             map,
             id,
             name,
             asker,
         } = question;
-        let texture = match found {
+        let texture = match skin.clone() {
             Ok(Some(texture)) => Ok(texture),
             Ok(None) => Err(format!("There is no player called {name}.")),
             Err(why) => Err(format!("Could not get the skin of {name}: {why}.")),
@@ -546,8 +540,7 @@ fn register(app: &mut App) {
 
 pub(super) fn plugin(app: &mut App) {
     register(app);
-    let lookup = |name: &str| skin_of(name).map_err(|_| "Mojang did not answer".to_owned());
-    app.insert_resource(Skins::new(lookup)).add_systems(
+    app.init_resource::<Skins>().add_systems(
         Update,
         (ask_for_skins, dress, edit, choose_lobby)
             .chain()

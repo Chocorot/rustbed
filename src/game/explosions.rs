@@ -255,7 +255,8 @@ fn explode(
         );
         for pos in gone {
             if layer.block(pos).is_some_and(|block| !is_bed(block.state)) {
-                layer.set_block(pos, beneath(&game, pos));
+                let beneath = beneath(&game, pos);
+                game.set_block(&mut layer, pos, beneath);
                 game.placed.remove(&pos);
             }
         }

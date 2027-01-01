@@ -5,7 +5,7 @@ use serde::Deserialize;
 use valence::prelude::{bevy_ecs, ItemKind, Resource};
 
 use super::Mistakes;
-use crate::bot::card::Level;
+use crate::game::bots::Level;
 use crate::template::Template;
 
 /// The default menus, with comments.

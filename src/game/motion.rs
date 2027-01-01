@@ -43,7 +43,8 @@ impl Trail {
         }
     }
 
-    fn push(&mut self, position: DVec3) {
+    /// Takes in where the player is now, once in each tick.
+    pub fn push(&mut self, position: DVec3) {
         // A jump this long is a teleport, and the past says nothing any more.
         if position.distance_squared(self.back(0)) > 16.0 {
             self.restart(position);

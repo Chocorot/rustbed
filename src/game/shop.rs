@@ -67,7 +67,7 @@ fn stack(product: &Product, gear: &Gear, color: TeamColor) -> ItemStack {
         Goods::Items(kind, count) => ItemStack::new(kind, count, None),
         Goods::Wool(count) => ItemStack::new(color.wool().0, count, None),
         Goods::Glass(count) => ItemStack::new(items::glass(color).0, count, None),
-        Goods::Tagged(kind, count, tag) => items::tagged(kind, count, tag),
+        Goods::Tagged(kind, count, ref tag) => items::tagged(kind, count, tag),
         Goods::Potion {
             count,
             effect,

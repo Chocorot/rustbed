@@ -20,7 +20,8 @@ fn uncompressed() -> App {
         ..Default::default()
     });
     testing::add_plugins(&mut app);
-    app.add_plugins(GamePlugin { development: true });
+    app.insert_resource(crate::game::Development(true))
+        .add_plugins((rustgate_sdk::SdkPlugin, GamePlugin));
     app
 }
 
@@ -37,7 +38,7 @@ fn the_order_of_equipment_is_not_left_to_chance() {
         .unwrap()
         .map(|(id, system)| (id, system.name()))
         .collect();
-    let update = |id| names[id] == super::UPDATE;
+    let update = |id| names[id] == rustgate_sdk::equipment::UPDATE;
     assert!(names.keys().any(update));
     let open: Vec<_> = schedule
         .graph()
@@ -53,7 +54,7 @@ fn the_order_of_equipment_is_not_left_to_chance() {
         .collect();
     assert!(open.is_empty(), "no order between equipment and {open:?}");
     // What a client is told of a newly shown entity comes after what shows it.
-    let load = |id| names[id] == super::LOAD;
+    let load = |id| names[id] == rustgate_sdk::equipment::LOAD;
     assert!(names.keys().any(load));
     let shows = |id| {
         let name: &str = &names[id];

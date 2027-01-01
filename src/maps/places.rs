@@ -20,6 +20,8 @@ use crate::arena::Mode;
 use crate::map::Region;
 use crate::template::Template;
 
+pub use rustgate_sdk::npc::{Skin, Spot};
+
 pub const NAME: &str = "places.toml";
 /// How far the lowest line of a board is above the sign that marks it.
 pub const LIFT: f64 = 0.5;
@@ -42,23 +44,6 @@ pub const MOST_PLACES: usize = 20;
 
 /// The ids that mean the keepers at every base of a match map.
 pub const KEEPERS: [&str; 2] = ["shop", "upgrades"];
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Spot {
-    pub at: DVec3,
-    pub yaw: f32,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Skin {
-    /// One of the game's own.
-    Default(u32),
-    /// The skin that a player had when it was looked up, or none yet.
-    Player {
-        name: String,
-        texture: Option<Property>,
-    },
-}
 
 /// What a right click on a character does.
 #[derive(Clone, Debug, PartialEq)]
@@ -679,15 +664,6 @@ pub fn array(at: DVec3) -> String {
 fn list(lines: &[Template]) -> String {
     let lines: Vec<_> = lines.iter().map(|line| quoted(line.source())).collect();
     format!("[{}]", lines.join(", "))
-}
-
-impl Skin {
-    pub fn word(&self) -> String {
-        match self {
-            Self::Default(number) => format!("default:{number}"),
-            Self::Player { name, .. } => name.clone(),
-        }
-    }
 }
 
 impl Click {

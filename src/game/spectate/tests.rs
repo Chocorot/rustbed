@@ -279,11 +279,6 @@ fn a_spectator_cannot_throw_the_way_out_away() {
     assert_eq!(player(&app, out).life, Life::Lobby);
 }
 
-fn make_op(app: &mut App, name: &str) {
-    let mut settings = app.world_mut().resource_mut::<Settings>();
-    settings.admins.push(name.to_owned());
-}
-
 #[test]
 fn an_op_watches_a_match_unseen_and_takes_no_place_in_it() {
     let mut app = setup(true);
@@ -293,7 +288,7 @@ fn an_op_watches_a_match_unseen_and_takes_no_place_in_it() {
     command(&mut client, "spectate");
     tick(&mut app, 2);
     assert_eq!(player(&app, boss).life, Life::Lobby);
-    make_op(&mut app, "Boss");
+    make_admin(&mut app, "Boss");
     said(&mut client);
     command(&mut client, "spectate");
     tick(&mut app, 2);
@@ -339,7 +334,7 @@ fn an_op_who_watches_the_own_match_gives_the_place_up() {
         queue(&mut client, Mode::Solo);
         (entity, client)
     });
-    make_op(&mut app, "First");
+    make_admin(&mut app, "First");
     tick(&mut app, START_DELAY + 62);
     let id = match_of(&app, Mode::Solo);
     command(&mut client, "spectate");

@@ -3,15 +3,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::Sender;
 
 use valence::protocol::packets::play::{DisconnectS2c, GameMessageS2c};
 
-use super::admin::{Host, HostPlugin};
-use super::args::{self, Invocation};
-use super::console::{Console, Input};
-use super::gate::{self, Closing};
-use super::{config_file, DataDir, Gate, Saver};
+use super::admin::HostPlugin;
+use super::start::loading;
+use super::{config_file, DataDir, Saver};
 use crate::config::{
     Cue, Currency, Moment, Rewards, Shop, Sounds, Store, Visuals, SHOP_FILE, TEXTS_FILE,
 };
@@ -48,23 +45,10 @@ impl Drop for Scratch {
 }
 
 #[test]
-fn options_are_read_and_unknown_ones_refused() {
-    let parse = |line: &str| args::parse(line.split_whitespace().map(Into::into));
-    assert_eq!(parse(""), Ok(Invocation::Run(None)));
-    let run = Ok(Invocation::Run(Some("here".into())));
-    assert_eq!(parse("--dir here"), run);
-    assert_eq!(parse("--dir=here"), run);
-    assert_eq!(parse("--help"), Ok(Invocation::Help));
-    assert_eq!(parse("--version"), Ok(Invocation::Version));
-    assert!(parse("--dir").unwrap_err().contains("folder"));
-    assert!(parse("--port 1").unwrap_err().contains("--port"));
-}
-
-#[test]
 fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     let scratch = Scratch::new("first");
     let dir = scratch.dir();
-    let made = dir.prepare().unwrap();
+    let made = dir.prepare(true).unwrap();
     assert_eq!(made.len(), 13, "{made:?}");
     for folder in [dir.maps(), dir.players(), dir.matches(), dir.logs()] {
         assert!(folder.is_dir());
@@ -75,13 +59,14 @@ fn the_first_start_makes_the_folder_and_later_ones_keep_edits() {
     assert_eq!(config.shop, Shop::default());
     assert!(config.warnings.is_empty(), "{:?}", config.warnings);
 
-    let lock = dir.lock().unwrap();
-    assert!(dir.lock().unwrap_err().contains("already running"));
-    drop(lock);
-    drop(dir.lock().unwrap());
+    let lock = || dir.folder().lock("Rustbed");
+    let held = lock().unwrap();
+    assert!(lock().unwrap_err().contains("already running"));
+    drop(held);
+    drop(lock().unwrap());
 
     fs::write(dir.file("config.toml"), "motd = \"Mine\"\n").unwrap();
-    assert_eq!(dir.prepare().unwrap(), Vec::<String>::new());
+    assert_eq!(dir.prepare(true).unwrap(), Vec::<String>::new());
     let settings = config_file::read(&dir).unwrap().settings;
     assert_eq!(
         (settings.motd.as_str(), settings.max_players),
@@ -99,7 +84,7 @@ fn a_folder_that_cannot_be_written_is_explained() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
     // The superuser writes anywhere.
     if fs::write(locked.join("probe"), "").is_err() {
-        let refusal = DataDir::new(locked).prepare().unwrap_err();
+        let refusal = DataDir::new(locked).prepare(true).unwrap_err();
         assert!(refusal.contains("--dir"), "{refusal}");
     }
 }
@@ -108,22 +93,22 @@ fn a_folder_that_cannot_be_written_is_explained() {
 fn an_old_default_file_is_renewed_and_an_edited_one_is_kept() {
     let scratch = Scratch::new("renew");
     let dir = scratch.dir();
-    dir.prepare().unwrap();
+    dir.prepare(true).unwrap();
     // As the first version with this file wrote it.
     let old = include_str!("tests/old_texts.toml");
     fs::write(dir.file("texts.toml"), old).unwrap();
-    let made = dir.prepare().unwrap();
+    let made = dir.prepare(true).unwrap();
     assert!(
         matches!(&made[..], [name] if name.starts_with("texts.toml (")),
         "{made:?}"
     );
     let now = fs::read_to_string(dir.file("texts.toml")).unwrap();
     assert_eq!(now, TEXTS_FILE);
-    assert_eq!(dir.prepare().unwrap(), Vec::<String>::new());
+    assert_eq!(dir.prepare(true).unwrap(), Vec::<String>::new());
 
     let edited = old.replace("VICTORY", "WELL DONE");
     fs::write(dir.file("texts.toml"), &edited).unwrap();
-    assert_eq!(dir.prepare().unwrap(), Vec::<String>::new());
+    assert_eq!(dir.prepare(true).unwrap(), Vec::<String>::new());
     assert_eq!(fs::read_to_string(dir.file("texts.toml")).unwrap(), edited);
     // It still has titles that are gone.
     config_file::read(&dir).unwrap();
@@ -133,7 +118,7 @@ fn an_old_default_file_is_renewed_and_an_edited_one_is_kept() {
 fn errors(name: &str, text: &str) -> String {
     let scratch = Scratch::new("errors");
     let dir = scratch.dir();
-    dir.prepare().unwrap();
+    dir.prepare(true).unwrap();
     fs::write(dir.file(name), text).unwrap();
     config_file::read(&dir).unwrap_err().join("\n")
 }
@@ -233,7 +218,7 @@ fn prices_of_an_older_version_move_to_the_shop() {
     let dir = scratch.dir();
     let text = "[prices]\nwool = { currency = \"gold\", amount = 1 }";
     fs::write(dir.file("gameplay.toml"), format!("\u{feff}{text}")).unwrap();
-    let made = dir.prepare().unwrap();
+    let made = dir.prepare(true).unwrap();
     assert!(
         made.contains(&"shop.toml (with 1 changed prices from gameplay.toml)".to_owned()),
         "{made:?}"
@@ -249,34 +234,31 @@ fn prices_of_an_older_version_move_to_the_shop() {
     let scratch = Scratch::new("broken");
     let dir = scratch.dir();
     fs::write(dir.file("gameplay.toml"), "[prices]\nwool = 3").unwrap();
-    dir.prepare().unwrap();
+    dir.prepare(true).unwrap();
     assert!(!dir.file("shop.toml").exists());
     let errors = config_file::read(&dir).unwrap_err();
     assert!(errors[0].starts_with("gameplay.toml line 2"), "{errors:?}");
 }
 
 /// A game with the hosting commands, as a real server has them.
-pub fn host(scratch: &Scratch) -> (App, Sender<Input>, Gate) {
+pub fn host(scratch: &Scratch) -> App {
     let dir = scratch.dir();
-    dir.prepare().unwrap();
-    let mut settings = Settings::default();
-    let gate = Gate::new(&settings, true);
-    let address = settings.address.parse().unwrap();
-    let state = Host::new(&dir, address, None, &mut settings, &gate).unwrap();
-    let (typed, console) = Console::channel();
+    dir.prepare(true).unwrap();
     let mut app = setup(true);
-    app.insert_resource(settings)
-        .insert_resource(dir)
+    app.insert_resource(dir)
         .insert_resource(Saver::start().unwrap())
-        .insert_resource(gate.clone())
-        .insert_resource(console)
-        .insert_resource(state)
         .add_plugins(HostPlugin);
-    (app, typed, gate)
+    app
 }
 
-pub fn run(app: &mut App, typed: &Sender<Input>, line: &str) {
-    typed.send(Input::Line(line.to_owned())).unwrap();
+/// Types a line into the console. The loader keeps some for itself and tells the
+/// game what comes of it.
+pub fn run(app: &mut App, line: &str) {
+    match line.split_once(' ') {
+        Some(("op", name)) => make_admin(app, name),
+        _ if line == "reload" => hear(app, ToExtension::Reload { by: None }),
+        _ => hear(app, ToExtension::Console { line: line.into() }),
+    }
     tick(app, 2);
 }
 
@@ -301,74 +283,9 @@ pub fn told(client: &mut MockClientHelper) -> Vec<String> {
 }
 
 #[test]
-fn bans_are_kept_and_ops_become_admins() {
-    let scratch = Scratch::new("bans");
-    let (mut app, typed, gate) = host(&scratch);
-    let (boss, mut boss_client) = connect(&mut app, "Boss");
-    let (other, mut other_client) = connect(&mut app, "Other");
-    tick(&mut app, 2);
-    told(&mut boss_client);
-    told(&mut other_client);
-
-    run(&mut app, &typed, "op boss");
-    command(&mut boss_client, "say hello there");
-    tick(&mut app, 2);
-    let heard = told(&mut other_client);
-    assert!(
-        heard.contains(&"[Boss] hello there".to_owned()),
-        "{heard:?}"
-    );
-
-    run(&mut app, &typed, "/ban other griefing the beds");
-    let reason = told(&mut other_client);
-    let expected = "You are banned from this server: griefing the beds";
-    assert!(reason.contains(&expected.to_owned()), "{reason:?}");
-    assert!(app.world().get::<Client>(other).is_none());
-    assert!(app.world().get::<Client>(boss).is_some());
-    assert_eq!(gate.bans()[0].name, "Other");
-
-    // A new server in the same folder still knows both.
-    app.world().resource::<Saver>().flush();
-    let (mut again, _, gate) = host(&scratch);
-    assert_eq!(gate.bans()[0].reason, "griefing the beds");
-    assert_eq!(again.world().resource::<Settings>().admins, ["Boss"]);
-    again.update();
-}
-
-#[test]
-fn an_op_makes_others_ops_in_chat() {
-    let scratch = Scratch::new("ops");
-    let (mut app, typed, _) = host(&scratch);
-    let (_, mut boss) = connect(&mut app, "Boss");
-    let (_, mut friend) = connect(&mut app, "Friend");
-    let admins = |app: &App| app.world().resource::<Settings>().admins.clone();
-
-    command(&mut friend, "op Friend");
-    tick(&mut app, 2);
-    assert!(admins(&app).is_empty(), "anyone could become an op");
-
-    run(&mut app, &typed, "op Boss");
-    run(&mut app, &typed, "op not-a-name!");
-    assert_eq!(admins(&app), ["Boss"]);
-    told(&mut friend);
-    command(&mut boss, "op friend");
-    tick(&mut app, 2);
-    assert_eq!(admins(&app), ["Boss", "Friend"]);
-    let heard = told(&mut friend);
-    assert!(
-        heard.iter().any(|line| line.contains("now an admin")),
-        "{heard:?}"
-    );
-
-    command(&mut friend, "deop Boss");
-    tick(&mut app, 2);
-    assert_eq!(admins(&app), ["Friend"]);
-}
-
-#[test]
 fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     let scratch = Scratch::new("reload");
-    let (mut app, typed, gate) = host(&scratch);
+    let mut app = host(&scratch);
     tick(&mut app, 1);
     let config = scratch.path().join("config.toml");
     fs::write(&config, "motd = \"New\"\nmax_players = 4").unwrap();
@@ -379,8 +296,7 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     fs::write(scratch.path().join("sounds.toml"), "win = \"\"").unwrap();
     fs::write(scratch.path().join("effects.toml"), "final_kill = []").unwrap();
     fs::write(scratch.path().join("rewards.toml"), "level_costs = [7]").unwrap();
-    run(&mut app, &typed, "reload");
-    assert_eq!(gate.name(), "Mine");
+    run(&mut app, "reload");
     assert_eq!(app.world().resource::<Sounds>().get(Cue::Win), None);
     let visuals = app.world().resource::<Visuals>();
     assert!(visuals.get(Moment::FinalKill).is_empty());
@@ -392,69 +308,124 @@ fn reload_applies_a_good_file_and_refuses_a_bad_one() {
     app.world_mut().entity_mut(two).insert(Despawned);
     tick(&mut app, 2);
     assert!(said(&mut one).is_empty(), "an empty text is not sent");
-    assert_eq!((gate.motd().as_str(), gate.max_players()), ("New", 4));
-    let shop = &app.world().resource::<Store>().0;
-    assert_eq!(shop.items[0].costs[0].price.currency, Currency::Gold);
+    let wool = |app: &App| {
+        let shop = &app.world().resource::<Store>().0;
+        shop.items[0].costs[0].price.currency
+    };
+    assert_eq!(wool(&app), Currency::Gold);
+    assert_eq!(app.world().resource::<Settings>().motd, "New");
 
+    // A mistake in one file keeps all of them as they were.
     fs::write(&config, "motd = \"Newer\"\nmax_players = 0").unwrap();
-    run(&mut app, &typed, "reload");
-    assert_eq!((gate.motd().as_str(), gate.max_players()), ("New", 4));
+    fs::write(scratch.path().join("shop.toml"), SHOP_FILE).unwrap();
+    run(&mut app, "reload");
+    assert_eq!(wool(&app), Currency::Gold);
+    assert_eq!(app.world().resource::<Settings>().motd, "New");
+}
+
+#[test]
+fn a_server_of_its_own_tells_the_loader_what_its_files_say() {
+    let scratch = Scratch::new("loading");
+    let dir = scratch.dir();
+    dir.prepare(true).unwrap();
+    let asked = || loading(&config_file::read(&dir).unwrap());
+    let usual = asked();
+    assert!(usual.mistakes().is_empty(), "{:?}", usual.mistakes());
+    assert_eq!((usual.entry.as_str(), usual.hub()), ("rustbed", "rustbed"));
+    let social = &usual.social;
+    assert_eq!(
+        (social.party_invite_seconds, social.party_away_seconds),
+        (60, 300)
+    );
+    for part in ["{name}", "{message}"] {
+        assert!(social.party_chat.contains(part), "{}", social.party_chat);
+    }
+
+    let config = "motd = \"New\"\nmax_players = 4\nadmins = [\"Boss\"]";
+    fs::write(dir.file("config.toml"), config).unwrap();
+    fs::write(dir.file("texts.toml"), "name = \"Mine\"").unwrap();
+    let new = asked();
+    assert_eq!((new.name.as_str(), new.motd.as_str()), ("Mine", "New"));
+    assert_eq!(
+        (new.max_players, &new.admins[..]),
+        (4, &["Boss".into()][..])
+    );
+}
+
+#[test]
+fn a_mode_of_a_loader_gets_no_settings_of_the_server() {
+    let scratch = Scratch::new("mode");
+    let dir = scratch.dir();
+    dir.prepare(false).unwrap();
+    assert!(!dir.logs().exists());
+    let text = fs::read_to_string(dir.file("config.toml")).unwrap();
+    for setting in ["address =", "motd =", "max_players =", "admins ="] {
+        assert!(!text.contains(setting), "{text}");
+    }
+    let settings = config_file::read(&dir).unwrap().settings;
+    assert_eq!(settings, Settings::default());
+    assert!(!settings.speaks_for_the_server());
 }
 
 #[test]
 fn start_skips_the_waiting_even_for_one() {
     let scratch = Scratch::new("start");
-    let (mut app, typed, _) = host(&scratch);
+    let mut app = host(&scratch);
     app.insert_resource(crate::game::Development(false));
     record::<MatchStarted>(&mut app);
     let (_, mut one) = connect(&mut app, "One");
     queue(&mut one, Mode::Solo);
     tick(&mut app, 3);
     assert!(!round(&app, Mode::Solo).playing());
-    run(&mut app, &typed, "start bedwars_eight_one");
+    run(&mut app, "start bedwars_eight_one");
     tick(&mut app, 3);
     assert!(round(&app, Mode::Solo).playing());
     assert_eq!(recorded::<MatchStarted>(&app).len(), 1);
 }
 
 #[test]
-fn a_stop_saves_first_and_then_sends_everyone_away() {
+fn the_matches_are_listed_with_their_numbers() {
+    let scratch = Scratch::new("matches");
+    let mut app = host(&scratch);
+    let (_, mut boss) = connect(&mut app, "Boss");
+    make_admin(&mut app, "Boss");
+    tick(&mut app, 2);
+    said(&mut boss);
+    command(&mut boss, "matches");
+    tick(&mut app, 2);
+    assert_eq!(said(&mut boss), ["§7No match is open."]);
+    queue(&mut boss, Mode::Solo);
+    tick(&mut app, 3);
+    said(&mut boss);
+    command(&mut boss, "matches");
+    tick(&mut app, 2);
+    let number = match_of(&app, Mode::Solo).index();
+    let lines = said(&mut boss);
+    let listed = |line: &String| {
+        line.starts_with(&format!("§7#{number} Solo on ")) && line.ends_with("1 players. Boss")
+    };
+    assert!(lines.iter().any(listed), "{lines:?}");
+    command(&mut boss, &format!("start #{number}"));
+    tick(&mut app, 3);
+    assert!(round(&app, Mode::Solo).playing());
+}
+
+#[test]
+fn a_stop_saves_first_and_then_ends() {
     let scratch = Scratch::new("stop");
-    let (mut app, typed, gate) = host(&scratch);
+    let mut app = host(&scratch);
     record::<Stopping>(&mut app);
     record::<AppExit>(&mut app);
-    let (player, mut client) = connect(&mut app, "Player");
+    let (player, _client) = connect(&mut app, "Player");
     tick(&mut app, 2);
-    told(&mut client);
-    typed.send(Input::Stop).unwrap();
+    hear(&mut app, ToExtension::Stop { restart: false });
     app.update();
     // Still here, so that modules can save what they know of the player.
     assert_eq!(recorded::<Stopping>(&app).len(), 1);
     assert!(app.world().get::<Client>(player).is_some());
-    assert!(gate.refusal().is_some());
+    assert!(recorded::<AppExit>(&app).is_empty());
+    // The loader says goodbye to the players after this.
     tick(&mut app, 3);
-    let reason = told(&mut client);
-    assert!(reason.contains(&"The server is stopping.".to_owned()));
-    assert!(!recorded::<AppExit>(&app).is_empty());
-}
-
-#[test]
-fn a_restart_says_so_and_a_stop_during_it_wins() {
-    let scratch = Scratch::new("restart");
-    let (mut app, typed, gate) = host(&scratch);
-    record::<Stopping>(&mut app);
-    record::<AppExit>(&mut app);
-    let (_, mut boss) = connect(&mut app, "Boss");
-    run(&mut app, &typed, "op Boss");
-    told(&mut boss);
-    command(&mut boss, "restart");
-    tick(&mut app, 4);
-    let reason = told(&mut boss);
-    assert!(reason.contains(&gate::RESTARTING.to_owned()), "{reason:?}");
     assert_eq!(recorded::<Stopping>(&app).len(), 1);
     assert!(!recorded::<AppExit>(&app).is_empty());
-    assert_eq!(gate.closing(), Some(Closing::Restart));
-    typed.send(Input::Stop).unwrap();
-    app.update();
-    assert_eq!(gate.closing(), Some(Closing::Stop));
 }

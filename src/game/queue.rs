@@ -56,14 +56,14 @@ fn add(game: &mut Match, id: MatchId, player: Entity) -> PlayerJoinedMatch {
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
-struct Worlds<'w> {
+struct Worlds<'w, 's> {
     server: Res<'w, Server>,
     dimensions: Res<'w, DimensionTypeRegistry>,
     biomes: Res<'w, BiomeRegistry>,
     maps: Res<'w, Maps>,
     settings: Res<'w, Settings>,
     layers: Res<'w, Layers>,
-    parties: Res<'w, Parties>,
+    parties: Parties<'w, 's>,
     store: Res<'w, Store>,
 }
 
@@ -140,7 +140,7 @@ fn handle(
         // Who only watches needs no place, and no party.
         let watched = foes.is_some_and(|foes| foes.watched);
         let party = worlds.parties.of(request.player).filter(|_| !watched);
-        if let Some(party) = party {
+        if let Some(party) = &party {
             if !party.leads(request.player) {
                 reply("Only the party leader can start a game. /party leave to play alone.");
                 continue;

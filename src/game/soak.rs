@@ -216,7 +216,7 @@ fn eight_players_do_anything_and_leave_nothing_behind() {
     soak(1, 1500);
 }
 
-/// `cargo test --release --bin rustbed soak -- --ignored --nocapture`
+/// `cargo test --release --lib soak -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement, not a check"]
 fn soak_time_of_a_tick() {

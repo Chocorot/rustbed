@@ -10,7 +10,8 @@ your bed, break the others, and be the last team standing.
 - **One file to host** on Windows, Linux or macOS. No Java, no plugins.
 - **Every Java release from 1.8 to 26.4.1** plays together on the same server.
 - **Five modes** with 1.8-style combat: Solo, Doubles, 3s, 4s and 4v4.
-- **Bots** to play against when nobody else is on.
+- **Alone or beside other modes:** it runs by itself, or as a mode of
+  [Rustgate](https://github.com/Chocorot/rustgate), with a main lobby and more modes.
 - **Yours to change:** 23 maps are included, and your own maps, shop, menus, texts and
   rules need no code.
 
@@ -34,7 +35,6 @@ Right-click a character in the lobby, or type:
 | Command | Does |
 | --- | --- |
 | `/play solo` | Joins a match. Also `doubles`, `3s`, `4s` and `4v4` |
-| `/playbots noob` | Starts a match against bots. Also `pro` and `youtuber` |
 | `/p <player>` | Invites a friend to your party, which plays together |
 | `/rejoin` | Brings you back to the match you left |
 | `/lobby` | Leaves |
@@ -77,8 +77,9 @@ solo = 2                      # start with two instead of eight
 - **Play and host:** [Gameplay](docs/gameplay.md), [Hosting](docs/hosting.md),
   [Making it yours](docs/customize.md), [Maps](docs/maps.md)
 - **Change the code:** [Development](docs/development.md),
-  [Architecture](docs/architecture.md), [Minecraft releases](docs/versions.md)
-- **Behind it:** [Bots](docs/bots.md), [their training](docs/training.md),
+  [Architecture](docs/architecture.md), [contributing](CONTRIBUTING.md)
+- **Write bots for it:** [the feed](docs/feed.md)
+- **Behind it:** [Rustgate](https://github.com/Chocorot/rustgate), which lets every release in,
   [load tests](docs/load-tests.md), [roadmap](docs/roadmap.md)
 
 ## License
@@ -91,8 +92,8 @@ play on your server, you must offer them the source of your version.
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). `CREDITS.txt` in each
   map's folder names the authors and what was changed; see
   [the list](docs/maps.md#from-the-overcast-community).
-- The [protocol tables](src/net/versions/data/README.md) use data from PicoLimbo
-  ([MIT](src/net/versions/data/LICENSE-PicoLimbo)) and minecraft-data
-  ([MIT](src/net/versions/data/LICENSE-minecraft-data)).
+- The crate in [`feed/`](feed) is under [MIT](feed/LICENSE-MIT) or
+  [Apache-2.0](feed/LICENSE-APACHE), so a program that plays bots can have any license.
+- Rustgate, which is inside the program, is under MIT or Apache-2.0.
 
 Rustbed is not affiliated with Mojang, Microsoft or Hypixel.

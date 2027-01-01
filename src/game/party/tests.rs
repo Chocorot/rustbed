@@ -1,3 +1,5 @@
+use valence::prelude::bevy_ecs::system::RunSystemOnce;
+
 use super::Parties;
 use crate::game::support::*;
 
@@ -7,148 +9,38 @@ type Someone = (Entity, MockClientHelper);
 fn party<const N: usize>(app: &mut App, names: [&str; N]) -> [Someone; N] {
     let mut all = names.map(|name| connect(app, name));
     tick(app, 2);
-    for (index, name) in names.iter().enumerate().skip(1) {
-        command(&mut all[0].1, &format!("p {name}"));
-        tick(app, 1);
-        command(&mut all[index].1, "p accept");
-        tick(app, 1);
-    }
+    let members: Vec<_> = all.iter().map(|(member, _)| *member).collect();
+    make_party(app, &members);
     hush(all.iter_mut().map(|(_, client)| client));
     all
 }
 
-fn size(app: &App, player: Entity) -> usize {
-    let parties = app.world().resource::<Parties>();
-    parties.of(player).map_or(0, |party| party.online().len())
+/// Who of the party of a player is here, and who of them leads it.
+fn here(app: &mut App, player: Entity) -> (Vec<Entity>, Option<Entity>) {
+    let look = move |parties: Parties| {
+        let Some(party) = parties.of(player) else {
+            return (Vec::new(), None);
+        };
+        let online = party.online();
+        let leader = online.iter().copied().find(|one| party.leads(*one));
+        (online, leader)
+    };
+    app.world_mut().run_system_once(look)
 }
 
-fn leads(app: &App, player: Entity) -> bool {
-    let parties = app.world().resource::<Parties>();
-    parties.of(player).is_some_and(|party| party.leads(player))
+/// `/p warp` of a leader, as it comes from the loader.
+fn warp(app: &mut App, leader: Entity, players: &[Entity]) {
+    let called = ToExtension::Called {
+        leader: uuid(app, leader),
+        players: players.iter().map(|player| uuid(app, *player)).collect(),
+    };
+    hear(app, called);
+    tick(app, 5);
 }
 
 fn told(client: &mut MockClientHelper, text: &str) -> bool {
     let lines = said(client);
     lines.iter().any(|line| line.contains(text))
-}
-
-#[test]
-fn an_invite_has_buttons_and_is_accepted_or_denied() {
-    use valence::protocol::packets::play::GameMessageS2c;
-    let mut app = setup(true);
-    let [(first, mut a), (second, mut b), (third, mut c)] =
-        ["First", "Second", "Third"].map(|name| connect(&mut app, name));
-    tick(&mut app, 2);
-    hush([&mut a, &mut b, &mut c]);
-    command(&mut a, "party second");
-    command(&mut a, "p Third");
-    tick(&mut app, 2);
-    let frames = b.collect_received().0;
-    let json: String = frames
-        .iter()
-        .filter(|frame| frame.id == GameMessageS2c::ID)
-        .map(|frame| frame.decode::<GameMessageS2c>().unwrap())
-        .map(|packet| serde_json::to_string(&packet.chat).unwrap())
-        .collect();
-    for word in ["accept", "deny"] {
-        let click = format!(r#""action":"run_command","value":"/party {word} First""#);
-        assert!(json.contains(&click), "{json}");
-    }
-    hush([&mut a, &mut b]);
-    command(&mut b, "party accept First");
-    command(&mut c, "party deny First");
-    tick(&mut app, 2);
-    assert!(told(&mut a, "Second §ejoined the party"));
-    assert_eq!((size(&app, first), size(&app, second)), (2, 2));
-    assert_eq!(size(&app, third), 0);
-    // Who said no is not asked again at once.
-    command(&mut a, "p Third");
-    tick(&mut app, 2);
-    assert!(told(&mut a, "§cThird was invited a moment ago."));
-    // An invite cannot be accepted twice, and nobody joins without one.
-    command(&mut c, "p accept First");
-    tick(&mut app, 2);
-    assert!(told(&mut c, "§cThere is no such party invite."));
-}
-
-#[test]
-fn an_invite_runs_out_and_the_party_with_it() {
-    let mut app = setup(true);
-    let [(first, mut a), (_, mut b)] = ["First", "Second"].map(|name| connect(&mut app, name));
-    tick(&mut app, 2);
-    command(&mut a, "p Second");
-    tick(&mut app, 1190);
-    assert_eq!(size(&app, first), 1);
-    hush([&mut a, &mut b]);
-    tick(&mut app, 20);
-    assert!(told(&mut a, "has run out"));
-    assert_eq!(size(&app, first), 0);
-    command(&mut b, "p accept First");
-    tick(&mut app, 2);
-    assert_eq!(size(&app, first), 0);
-}
-
-#[test]
-fn ranks_decide_who_may_do_what() {
-    let mut app = setup(true);
-    let [(first, mut a), (second, mut b), (third, mut c)] =
-        party(&mut app, ["First", "Second", "Third"]);
-    for line in [
-        "p kick Third",
-        "p promote Third",
-        "p disband",
-        "p warp",
-        "p Fourth",
-    ] {
-        command(&mut b, line);
-        tick(&mut app, 1);
-        assert!(
-            said(&mut b).iter().any(|text| text.starts_with("§c")),
-            "{line}"
-        );
-    }
-    assert_eq!(size(&app, first), 3);
-    command(&mut a, "p promote Second");
-    tick(&mut app, 1);
-    // A moderator kicks members, and not the leader.
-    command(&mut b, "p kick First");
-    command(&mut b, "p kick third");
-    tick(&mut app, 2);
-    assert_eq!((size(&app, first), size(&app, third)), (2, 0));
-    command(&mut a, "p transfer Second");
-    tick(&mut app, 1);
-    assert!(leads(&app, second) && !leads(&app, first));
-    hush([&mut a]);
-    command(&mut a, "pl");
-    tick(&mut app, 1);
-    let lines = said(&mut a);
-    assert!(
-        lines.iter().any(|l| l.starts_with("§eLeader: §7Second")),
-        "{lines:?}"
-    );
-    // The last one is not left in a party of one.
-    command(&mut b, "p leave");
-    tick(&mut app, 1);
-    assert_eq!((size(&app, first), size(&app, second)), (0, 0));
-    command(&mut c, "p list");
-    tick(&mut app, 1);
-    assert!(told(&mut c, "§cYou are not in a party."));
-}
-
-#[test]
-fn party_chat_reaches_only_the_party() {
-    let mut app = setup(true);
-    let [(_, mut a), (_, mut b)] = party(&mut app, ["First", "Second"]);
-    let (_, mut c) = connect(&mut app, "Third");
-    tick(&mut app, 2);
-    hush([&mut a, &mut b, &mut c]);
-    command(&mut a, "pc hello there");
-    command(&mut c, "pc nobody");
-    tick(&mut app, 1);
-    assert!(told(&mut a, "hello there"));
-    assert!(told(&mut b, "§9Party §8> "));
-    let lines = said(&mut c);
-    assert_eq!(lines, ["§cYou are not in a party."]);
 }
 
 #[test]
@@ -221,15 +113,17 @@ fn teams_hold_parties_together_as_far_as_they_fit() {
     let blue = party(&mut app, ["B1", "B2", "B3"]);
     let green = party(&mut app, ["C1", "C2"]);
     let all = [&green[..], &red[..], &blue[..]].concat_entities();
-    let parties = app.world().resource::<Parties>();
+    let mut teams = |roster: &[Entity], count, size| {
+        let roster = roster.to_vec();
+        let share = move |parties: Parties| parties.teams(&roster, count, size);
+        app.world_mut().run_system_once(share)
+    };
     // 4v4: threes are whole, and the pair fills the gaps.
-    let teams = parties.teams(&all, 2, 4);
-    assert_eq!(teams, [0, 1, 0, 0, 0, 1, 1, 1]);
+    assert_eq!(teams(&all, 2, 4), [0, 1, 0, 0, 0, 1, 1, 1]);
     // 3s: everyone has a team of their own.
-    assert_eq!(parties.teams(&all, 4, 3), [2, 2, 0, 0, 0, 1, 1, 1]);
+    assert_eq!(teams(&all, 4, 3), [2, 2, 0, 0, 0, 1, 1, 1]);
     // A party of three in Doubles: two and one.
-    let teams = parties.teams(&all[2..5], 8, 2);
-    assert_eq!(teams, [0, 0, 1]);
+    assert_eq!(teams(&all[2..5], 8, 2), [0, 0, 1]);
 }
 
 trait Entities {
@@ -245,28 +139,21 @@ impl Entities for [&[Someone]; 3] {
 }
 
 #[test]
-fn a_place_is_kept_for_who_disconnects() {
+fn only_members_who_are_in_this_mode_count() {
     let mut app = setup(true);
-    let [(first, _a), (second, mut b), (third, _c)] = party(&mut app, ["First", "Second", "Third"]);
-    let uuid = app.world().get::<UniqueId>(first).unwrap().0;
+    let [(first, _a), (second, _b), (third, _c)] = party(&mut app, ["First", "Second", "Third"]);
+    let all = vec![first, second, third];
+    assert_eq!(here(&mut app, second), (all, Some(first)));
+    // The leader is in another mode, or nobody leads for now.
     app.world_mut().entity_mut(first).insert(Despawned);
     tick(&mut app, 3);
-    assert_eq!(size(&app, second), 2);
-    assert!(!leads(&app, second));
-    // Back in time, still the leader.
-    let (mock, _client) = testing::create_mock_client("First");
-    let again = app.world_mut().spawn(mock).id();
-    app.world_mut().entity_mut(again).insert(UniqueId(uuid));
-    tick(&mut app, 3);
-    assert!(leads(&app, again));
-    assert_eq!(size(&app, second), 3);
-    // Not back in time: another one leads.
-    app.world_mut().entity_mut(again).insert(Despawned);
-    hush([&mut b]);
-    tick(&mut app, 6010);
-    assert!(leads(&app, second));
-    assert_eq!(size(&app, third), 2);
-    assert!(told(&mut b, "was away too long"));
+    assert_eq!(here(&mut app, second), (vec![second, third], None));
+    let mut parties = app.world_mut().resource_mut::<gate::Parties>();
+    parties.0[0].members.remove(0);
+    parties.0[0].led = false;
+    assert_eq!(here(&mut app, second), (vec![second, third], None));
+    app.world_mut().resource_mut::<gate::Parties>().0.clear();
+    assert_eq!(here(&mut app, second), (Vec::new(), None));
 }
 
 #[test]
@@ -279,14 +166,17 @@ fn warp_calls_the_party_to_the_leader() {
     command(&mut b, "l");
     tick(&mut app, 5);
     assert_eq!(player(&app, second).life, Life::Lobby);
-    command(&mut a, "p warp");
-    tick(&mut app, 5);
+    hush([&mut a]);
+    warp(&mut app, first, &[second]);
     assert_eq!(player(&app, second).match_id, id);
     assert_eq!(player(&app, second).life, Life::Waiting);
+    assert!(told(&mut a, "Called §b1 §eof your party here."));
+    // Who is there already is not called again.
+    warp(&mut app, first, &[second]);
+    assert!(told(&mut a, "§cNobody of your party can be called here."));
     // To the lobby as well.
     command(&mut a, "l");
     tick(&mut app, 5);
-    command(&mut a, "p warp");
-    tick(&mut app, 5);
+    warp(&mut app, first, &[second]);
     assert_eq!(player(&app, second).life, Life::Lobby);
 }

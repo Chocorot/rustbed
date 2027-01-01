@@ -143,7 +143,7 @@ fn place(
             && !occupied
             && is_replaceable(replaced)
             && !against.is_air();
-        if !allowed || layer.set_block(pos, block).is_none() {
+        if !allowed || game.set_block(&mut layer, pos, block).is_none() {
             refuse(&mut entry, slot, &current);
             continue;
         }
@@ -306,7 +306,8 @@ fn dig(
                 block: state,
             };
             if game.placed.remove(&pos) {
-                layer.set_block(pos, beneath(&game, pos));
+                let beneath = beneath(&game, pos);
+                game.set_block(&mut layer, pos, beneath);
                 drop_block(&mut commands, seat.id, pos, state, tick);
                 broken.block.send(event);
                 continue;
@@ -314,7 +315,7 @@ fn dig(
             if let Some((team, blocks)) = enemy_bed {
                 game.teams[team].bed = false;
                 for bed in blocks {
-                    layer.set_block(bed, BlockState::AIR);
+                    game.set_block(&mut layer, bed, BlockState::AIR);
                 }
                 broken.bed.send(BedBroken {
                     id: seat.id,

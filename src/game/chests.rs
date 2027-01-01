@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 
+use rustgate_sdk::link::marks::chest_title;
 use valence::event_loop::{EventLoopPostUpdate, EventLoopUpdate};
 use valence::interact_block::InteractBlockEvent;
 use valence::inventory::{ClickSlotEvent, DropItemStackEvent, InventoryKind, OpenInventory};
@@ -86,18 +87,19 @@ pub fn opens(state: BlockState, sneaking: bool, empty_hand: bool) -> bool {
 /// to use theirs in the same tick.
 fn build(
     mut commands: Commands,
-    mut matches: Query<(Entity, &Match, &mut ChunkLayer), Added<Match>>,
+    mut matches: Query<(Entity, &mut Match, &mut ChunkLayer), Added<Match>>,
 ) {
-    for (id, game, mut layer) in &mut matches {
-        for base in &game.map.bases {
+    for (id, mut game, mut layer) in &mut matches {
+        let map = game.map.clone();
+        for base in &map.bases {
             let chest = Chest {
                 owner: Owner::Team(base.index),
                 slots: vec![ItemStack::EMPTY; SIZE.into()],
             };
             commands.spawn((chest, MatchScoped(id)));
             for (pos, ender) in [(base.team_chest, false), (base.ender_chest, true)] {
-                if game.map.blocks.get(pos) == BlockState::AIR {
-                    layer.set_block(pos, kind(ender).1);
+                if map.blocks.get(pos) == BlockState::AIR {
+                    game.set_block(&mut layer, pos, kind(ender).1);
                 }
             }
         }
@@ -272,7 +274,7 @@ fn use_chests(
             continue;
         }
         let title = if ender { "Ender Chest" } else { "Team Chest" };
-        let title = crate::net::chest_title(title);
+        let title = chest_title(title);
         let mut window = Inventory::with_title(InventoryKind::Generic9x3, title);
         for (index, stack) in (0..).zip(&slots) {
             window.set_slot(index, stack.clone());

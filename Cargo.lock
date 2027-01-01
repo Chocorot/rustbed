@@ -1546,9 +1546,45 @@ dependencies = [
 name = "rustbed"
 version = "0.1.2"
 dependencies = [
+ "anyhow",
+ "bytes",
+ "flate2",
+ "rand 0.8.8",
+ "rustbed-feed",
+ "rustgate",
+ "rustgate-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "valence",
+ "valence_protocol",
+]
+
+[[package]]
+name = "rustbed-feed"
+version = "0.1.2"
+dependencies = [
+ "rustgate-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rustc-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
+name = "rustgate"
+version = "0.1.0"
+dependencies = [
  "aes",
  "anyhow",
- "bevy_tasks",
  "bytes",
  "cfb8",
  "flate2",
@@ -1558,7 +1594,7 @@ dependencies = [
  "reqwest",
  "ring",
  "rsa",
- "rustc-hash",
+ "rustgate-link",
  "serde",
  "serde_json",
  "sha1",
@@ -1566,7 +1602,6 @@ dependencies = [
  "subtle",
  "tokio",
  "toml",
- "toml_edit",
  "tracing",
  "tracing-subscriber",
  "valence",
@@ -1574,10 +1609,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustc-hash"
-version = "2.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+name = "rustgate-link"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+ "uuid",
+ "valence_protocol",
+]
+
+[[package]]
+name = "rustgate-sdk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "flate2",
+ "rand 0.8.8",
+ "rustgate-link",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "valence",
+ "valence_protocol",
+]
 
 [[package]]
 name = "rustls"

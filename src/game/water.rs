@@ -184,7 +184,7 @@ impl Waters {
     }
 
     /// Flows or drains by one block.
-    fn step(&mut self, game: &Match, layer: &mut ChunkLayer, tick: i64) {
+    fn step(&mut self, game: &mut Match, layer: &mut ChunkLayer, tick: i64) {
         // Someone may have built into it since.
         let wet = |pos: BlockPos| {
             let state = layer.state(pos);
@@ -198,18 +198,18 @@ impl Waters {
         let next = self.next(game, layer);
         self.settled = next == self.levels;
         for pos in self.levels.keys().filter(|pos| !next.contains_key(pos)) {
-            layer.set_block(*pos, BlockState::AIR);
+            game.set_block(layer, *pos, BlockState::AIR);
         }
         for (pos, level) in &next {
             if self.levels.get(pos) != Some(level) {
-                layer.set_block(*pos, water(*level));
+                game.set_block(layer, *pos, water(*level));
             }
         }
         self.levels = next;
     }
 
     /// Takes all water that is near a sponge.
-    fn soak(&mut self, layer: &mut ChunkLayer, sponge: BlockPos, reach: i32) {
+    fn soak(&mut self, game: &mut Match, layer: &mut ChunkLayer, sponge: BlockPos, reach: i32) {
         let near = |pos: BlockPos| {
             let apart = |a: i32, b: i32| (a - b).abs() <= reach;
             apart(pos.x, sponge.x) && apart(pos.y, sponge.y) && apart(pos.z, sponge.z)
@@ -222,7 +222,7 @@ impl Waters {
                 .state(pos)
                 .is_some_and(|state| state.to_kind() == BlockKind::Water);
             if wet {
-                layer.set_block(pos, BlockState::AIR);
+                game.set_block(layer, pos, BlockState::AIR);
             }
         }
         self.settled = false;
@@ -238,7 +238,7 @@ fn add(mut commands: Commands, matches: Query<Entity, Added<Match>>) {
 fn pour(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
-    mut matches: Query<(&Match, &mut ChunkLayer, &mut Waters), Without<Despawned>>,
+    mut matches: Query<(&mut Match, &mut ChunkLayer, &mut Waters), Without<Despawned>>,
     mut events: EventReader<InteractBlockEvent>,
     mut clients: Query<PlayerQuery, Without<Despawned>>,
     mut poured: EventWriter<WaterPoured>,
@@ -248,7 +248,7 @@ fn pour(
             continue;
         };
         let id = entry.layer.0;
-        let Ok((game, mut layer, mut waters)) = matches.get_mut(id) else {
+        let Ok((mut game, mut layer, mut waters)) = matches.get_mut(id) else {
             continue;
         };
         let Some((slot, pos)) = aimed(&gameplay, &layer, &entry, event) else {
@@ -261,13 +261,13 @@ fn pour(
             let flowing = waters.levels.get(&pos).is_some_and(|l| *l != SOURCE);
             state.is_air() || (flowing && state.to_kind() == BlockKind::Water)
         });
-        if !game.playing() || !free || blocks::is_protected(game, pos) {
+        if !game.playing() || !free || blocks::is_protected(&game, pos) {
             correct(&mut entry, &layer, pos);
             continue;
         }
         let lasts = gameplay.items.water_ticks;
         let until = (lasts > 0).then(|| server.current_tick() + lasts);
-        layer.set_block(pos, water(SOURCE));
+        game.set_block(&mut layer, pos, water(SOURCE));
         waters.pour(pos, until);
         take_one(&mut entry, slot);
         poured.send(WaterPoured {
@@ -282,22 +282,23 @@ fn flow(
     server: Res<Server>,
     gameplay: Res<Gameplay>,
     mut placed: EventReader<BlockPlaced>,
-    mut matches: Query<(&Match, &mut ChunkLayer, &mut Waters), Without<Despawned>>,
+    mut matches: Query<(&mut Match, &mut ChunkLayer, &mut Waters), Without<Despawned>>,
 ) {
     for event in placed.read().filter(|e| e.block == BlockState::SPONGE) {
-        if let Ok((_, mut layer, mut waters)) = matches.get_mut(event.id) {
-            waters.soak(&mut layer, event.pos, gameplay.items.sponge_reach);
+        if let Ok((mut game, mut layer, mut waters)) = matches.get_mut(event.id) {
+            let reach = gameplay.items.sponge_reach;
+            waters.soak(&mut game, &mut layer, event.pos, reach);
         }
     }
     let tick = server.current_tick();
     if tick % STEP != 0 {
         return;
     }
-    for (game, mut layer, mut waters) in &mut matches {
+    for (mut game, mut layer, mut waters) in &mut matches {
         // Settled water looks now and then whether a block near it has changed.
         let due = !waters.settled || tick % LOOK == 0;
         if due && !waters.levels.is_empty() && game.playing() {
-            waters.step(game, &mut layer, tick);
+            waters.step(&mut game, &mut layer, tick);
         }
     }
 }

@@ -5,8 +5,8 @@
 use std::sync::LazyLock;
 
 use super::*;
-use crate::config::Settings;
 use crate::game::commands::is_admin;
+use rustgate_sdk::gate::Admins;
 
 /// In place of Quick Buy.
 const FIRST: (Tab, &str, ItemKind) = (Tab::Resources, "Resources", ItemKind::Emerald);
@@ -119,7 +119,7 @@ type Taker = (
 #[allow(clippy::too_many_arguments)] // A system asks for all that it uses.
 fn take(
     mut commands: Commands,
-    settings: Res<Settings>,
+    admins: Res<Admins>,
     mut clicks: EventReader<ClickSlotEvent>,
     mut menus: Query<&mut Menu, Without<Despawned>>,
     mut matches: Matches,
@@ -146,7 +146,7 @@ fn take(
             continue;
         }
         // They may have lost the right since they opened it.
-        let seat = seat(&entry.player, &matches).filter(|_| is_admin(&settings, Some(name)));
+        let seat = seat(&entry.player, &matches).filter(|_| is_admin(&admins, Some(name)));
         let Some(seat) = seat else {
             commands.entity(player).remove::<OpenInventory>();
             continue;

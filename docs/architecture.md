@@ -4,8 +4,8 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 
 | Path | Holds |
 | --- | --- |
-| `src/main.rs` | The command line |
-| `src/server/` | Hosting: data folder, config files, console, admin commands, saving, logs, stop, restart |
+| `src/lib.rs`, `src/main.rs` | The game as a library, and the program |
+| `src/server/` | The data folder, config files, commands for hosts, and `start.rs`: as a mode of Rustgate, or alone |
 | `src/config.rs`, `src/config/` | `Settings`, `Gameplay`, `Shop` and their commented default files |
 | `src/map.rs` | `Map`, `Base`, `Region`, `Blocks`: a map as plain data |
 | `src/arena.rs` | `Mode`, `TeamColor`, the plain maps and lobby for tests |
@@ -15,23 +15,38 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `tools/convert_pgm.py` | Turns the Overcast Community's maps into included ones |
 | `src/game.rs` | `GamePlugin`, `GameSet`, the list of feature plugins |
 | `src/game/` | One module for each feature, listed below |
-| `src/bot/` | [Bots](bots.md): clients without a screen, inside the server |
-| `src/net*` | The network and the protocol translators |
-| `src/testing.rs` | Mock clients for the tests |
-| `tools/bots/` | [Trains the bots](training.md) |
+| `src/releases.rs`, `src/releases/` | Tests: clients of every release play on a whole server |
+| `feed/` | What a [program that plays bots](feed.md) is told. A crate of its own, under MIT or Apache-2.0 |
 | `tools/release.sh` | Builds the downloads into `dist/` |
 | `.github/workflows/test.yml` | Runs the tests on GitHub, for pushes to `master` and pull requests |
+
+## Rustbed and Rustgate
+
+Rustbed is a mode of [Rustgate](https://github.com/Chocorot/rustgate), which has the network,
+the translation for each release, accounts, bans, admins, parties and friends. What any mode
+can use, such as characters, holograms, the tab list, worlds and commands, is in its
+[SDK](https://github.com/Chocorot/rustgate/blob/master/docs/sdk.md). This repo has Bed Wars only.
+
+| Started | What happens |
+| --- | --- |
+| By a Rustgate loader | `Extension::run` connects to it. The network settings of `config.toml` do nothing |
+| By hand | `server/start.rs` runs a loader inside the same program, with the settings of `config.toml`. It also starts what is in `extensions/` |
+
+- The game cannot tell the two apart. Both end in `server::furnish`.
+- It speaks 1.20.1 and nothing else. When something looks wrong on another release only, look in
+  Rustgate first.
+- Several modules of `src/game/` are the Bed Wars half of a module of the SDK with the same name,
+  and pass on the rest of it: `npc`, `hologram`, `tab`, `teams`, `lobby`, `party`.
 
 ## Modules
 
 | Module | Does |
 | --- | --- |
 | `matches` | `Match`, `Phase`, `Team`, `Maps`; countdown, start, results, removal |
-| `queue` | `JoinQueue` and `/play`: finds or creates a match. `PlayBots` makes a private one, and `bot::play` brings the bots |
+| `queue` | `JoinQueue` and `/play`: finds or creates a match. `PlayBots` makes a private one, and `bots` brings the bots |
 | `player` | `Player`, `Life`, `PlayerQuery`; world changes, spawn, death, respawn, falls, `/lobby` |
 | `combat` | `Hurt`, damage, armor, melee, knockback, natural healing |
 | `blocks`, `mining` | Placing, digging, block predicates; breaking times |
-| `physics` | Line of sight, ray casts, box collision, player box |
 | `sky` | The clock of every client stands still at noon |
 | `motion` | `Trail`: where a player was, their speed, AFK |
 | `items` | Inventory arithmetic, item tags, and `Gear`: what a player keeps and wears (`outfit`) |
@@ -43,7 +58,6 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `utility`, `tower`, `mobs` | Food and drink, tracker; pop-up tower; bed bug and dream defender |
 | `generators`, `drops` | Resource sites; items on the ground |
 | `effects` | `ApplyEffect`, and the potion effects each player has |
-| `equipment` | When Valence tells others what someone wears and holds, also those who stand still |
 | `projectiles` | Bow, fireball, TNT, pearl, egg, snowball: `Flight` |
 | `explosions` | `Blasts`: push, damage and broken blocks |
 | `spectate` | The hidden layer of the dead, the spectator items and the way to a player, and `/spectate` for ops |
@@ -53,20 +67,19 @@ A guide for changing the game. [Gameplay](gameplay.md) says how it plays.
 | `ui`, `titles` | Sidebar and action bar (`ShowActionBar`); titles (`ShowTitle`) |
 | `tab`, `teams` | Tab list; name colors, health under names |
 | `chat`, `sounds` | Chat, routing and announcements; sounds, particles, fireworks |
-| `party` | Parties: ranks, invites, and who shares a team (`Parties::teams`) |
-| `friends` | Friends and their requests, in `data/friends.json` |
+| `party` | Parties as matches see them: who comes along, and who shares a team (`Parties::teams`) |
+| `travel` | Coming from another mode and going back to it |
+| `bots` | Brings bots into matches. `bots::feed` tells their program what happens, see [feed](feed.md) |
 | `lobby` | The world of the lobby, and changing it while people play |
 | `scenery` | Puts up what `places.toml` says: characters, texts, boards, keepers |
-| `npc` | Characters: their skins, clicks and where they look |
+| `npc` | What a click on a character does |
 | `map_menu` | Menus of the lobby guides: modes, maps, bots; the items of the waiting area |
 | `menu` | Draws what `menus.toml` says; the module whose menu it is says what a click does |
 | `hologram`, `leaderboard` | Floating text; the lobby boards |
 | `dragons` | Sudden death dragons and their boss bar |
 | `format` | Color codes, cleaning of names and text, clock and date |
-| `commands` | The command registry |
-| `stats` | `Profile`, kept per player; `/stats`, `/title`, `/forget` |
+| `stats` | `Profile`, kept per player; `/stats`, `/title`, and what `forget` deletes |
 | `records` | `MatchLog` of each match, one line per finished match, `/report` |
-| `timer` | `Timer`, a deadline in ticks |
 
 Each module has a `plugin` function. `GamePlugin` adds them all in one list.
 
@@ -163,7 +176,7 @@ Learned the hard way:
   parties and friends still have their words in the code.
 - `titles::ShowTitle::new(player, texts.pair(say, values))`, sent as an event.
 - Sounds are `config::Cue`s, from `src/config/sounds.toml`. One that is made there must
-  be in `net/legacy/sounds.rs`, which knows what every release can play.
+  be in `loader/src/net/legacy/sounds.rs` of Rustgate, which knows what every release can play.
 - What is seen of a kill, a bed or a win is a `config::Moment`, from
   `src/config/effects.toml`.
 - When a default file changes after a release, add the `fingerprint` of the old one to
@@ -180,12 +193,12 @@ Learned the hard way:
 
 ### Tab list and characters
 
-- Valence is built without its `network` and `testing`: Rustbed has its own of both.
+- Valence is built without its `network` and `testing`: Rustgate has its own of both.
   They would bring back `rsa` 0.9, which leaks the key of the login through timing
   (CVE-2023-49092). `cargo tree -i rsa` must show only 0.10 or newer.
-- Valence's own player list is off (`manage_clients = false`); `tab` sends each
+- Valence's own player list is off (`manage_clients = false`); `tab` of the SDK sends each
   client the entries of its world only. A client draws no player without an
-  entry, so characters are listed with `listed: false`, which `net` turns into
+  entry, so characters are listed with `listed: false`, which the loader turns into
   an add and a later removal before 1.19.3. Entries are written in `Update`, so
   they arrive before the entity. The list of a world is worked out once and has a
   version, so a viewer who holds that version costs nothing: comparing everyone with
@@ -226,21 +239,21 @@ Learned the hard way:
   `Client::set_velocity` want blocks per second (times 20).
 - `motion::Trail::velocity` estimates a player's speed; clients do not tell it.
 - Valence can send an entity's move before the entity itself when both happen in
-  one tick, as at a respawn. `net/order.rs` puts them in order for every release.
+  one tick, as at a respawn. `order.rs` of the SDK puts them in order for every release.
 - Everyone in a world is told of each move in it, so the cost of a crowd grows with
-  the square of its size. `lobby::thin_moves` therefore sets a `net::Pace` on each
-  client: in a lobby with more than 30 players a move is heard each 3 ticks, above
-  150 each 4 and above 400 each 6. `net/pace.rs` keeps the newest move until then,
+  the square of its size. `crowd` of the SDK therefore sets a `Pace` on each
+  client of a `Crowded` layer: in a lobby with more than 30 players a move is heard each 3 ticks, above
+  150 each 4 and above 400 each 6. `pace.rs` keeps the newest move until then,
   and gives it to the game before anything else that the client does. In a match the
   pace is always 1. Do not expect a `MovementEvent` each tick in the lobby.
 - A client before 1.14 loses a player who is shown again in the tick in which the
   chunk they stood in went away: two players who change worlds together would not
-  see each other. `net/again.rs` holds the player back until the client has done a
+  see each other. `net/again.rs` of the loader holds the player back until the client has done a
   tick, which it proves by answering a question and then moving.
 - Valence leaves open when its `update_equipment` runs, and Bevy sorts what is open anew
   at each start of the program. Too early, a new entity has no number yet and nobody
   sees what it wears; too late, a change is thrown away, and a debug build stops with
-  `!self.is_ready`. `game/equipment.rs` gives it its place. A system of ours that writes
+  `!self.is_ready`. `equipment.rs` of the SDK gives it its place. A system of ours that writes
   into an `EntityLayer` in `PostUpdate` needs the same: after `InitEntitiesSet` and before
   `UpdateLayersPreClientSet`.
 - Valence sends `LoadEntityForClientEvent`, and with it all that an entity wears, only when
@@ -309,7 +322,7 @@ in `places`.
   do not keep it, as it changes.
 - A file from a stranger must never stop the server: every size is limited,
   links are not followed, and a broken map is skipped with its reason.
-- `maps/world.rs` reads both palette forms: `Name` and `Properties`, and the
+- `worlds/world.rs` of the SDK reads both palette forms: `Name` and `Properties`, and the
   26.x one with bare names or `id` and `properties`. There a missing property
   means the newest release's default, which for standing signs and banners is
   rotation 8, not 0.
@@ -318,8 +331,8 @@ in `places`.
   so keep that rule. A map's chunks are prepared once and copied per match.
 - Blocks in `waiting_area` are removed at the start.
 - `arena::MAX_VIEW` is the view distance limit that the adapters use.
-- New blocks and items also need an entry in the protocol tables (see
-  [Add a Minecraft release](versions.md#add-a-minecraft-release)).
+- New blocks and items also need an entry in the protocol tables of Rustgate (see
+  [Add a Minecraft release](https://github.com/Chocorot/rustgate/blob/master/docs/releases.md#add-a-minecraft-release)).
 - A match is made with its map and keeps it.
 
 ## Configuration
@@ -336,7 +349,7 @@ resource: `arena::Mode` is a small value that points to one, and `Mode::all()` h
 those of `modes.toml` from the start to the end of the program. `Mode::Solo` and the
 others are the included ones, for tests. Compare with `==`, not in a `match`.
 
-`server::run` inserts all from the files before `GamePlugin`. `reload` replaces
+`server::furnish` inserts all from the files before `GamePlugin`. `reload` replaces
 them, but not the modes, and sends `Reloaded`: whatever you build once from them must be rebuilt on
 that event. The address needs a restart.
 
@@ -345,14 +358,14 @@ that event. The address needs a restart.
 
 ## Hosting
 
-`HostPlugin` adds the admin commands and the stop, after `GamePlugin`. Game
+`HostPlugin` adds the commands for matches and `reload`, after `GamePlugin`. Game
 tests run without it, so take its resources as `Option<Res<_>>` in the game.
 
 | Resource | Use |
 | --- | --- |
 | `server::DataDir` | `maps()`, `players()`, `matches()`, `data()`, `logs()` |
 | `server::Saver` | `save`, `save_json`, `append_json`, `flush`: atomic writes on one thread, in order |
-| `server::Gate` | MOTD, player limit, bans; shared with the network |
+| `rustgate_sdk::gate::Gate` | Asks the loader: send a player to another mode, kick, say where they are |
 | `server::Shutdown` | `stopping()` is true once a stop has begun |
 
 - Save with `Saver`; never write a data file in a system. Load with
@@ -391,14 +404,15 @@ for command in invoked.read().filter(|c| c.name == "kick") {
   hi`. The handler always gets the real name.
 - `Permission::Player` is everyone but the console. `Permission::Admin` is the
   console and `Settings::admins`: the admins of `config.toml` and of
-  `data/ops.json`. The admin commands are in `server/admin.rs`.
+  `data/ops.json`. Rustbed's own admin commands are in `server/admin.rs` and
+  `server/editor.rs`; `kick`, `ban`, `op`, `stop` and the like are in the loader.
 - Answer a mistake with `Reply::error`, which is red. `Reply::button` adds a word
   that runs a command when it is clicked.
 - The console sends `ConsoleCommand { sender: Sender::Console, text }`, without
   the slash. It gets replies without colors.
 - **Tab.** Clients since 1.13 complete from the command tree and ask only for
-  players' names. Older ones ask for every word. `net` turns both into
-  `RequestCommandCompletionsC2s`, which `commands::suggest` answers.
+  players' names. Older ones ask for every word. The loader turns both into
+  `RequestCommandCompletionsC2s`, which the SDK answers.
 
 ## Tests
 
@@ -422,14 +436,16 @@ Each module's tests are in `src/game/<module>/tests.rs`. Start with
 
 `src/game/soak.rs` lets eight players do anything on an included map and checks
 that nothing panics or stays behind. To time a tick with it, run
-`cargo test --release --bin rustbed soak -- --ignored --nocapture`.
+`cargo test --release --lib soak -- --ignored --nocapture`.
 
 A mock client never confirms a teleport, so move players with `move_player`.
-Bots do confirm them: see [bots](bots.md#learned-the-hard-way).
 
-Run `cargo test --locked --bin rustbed <name>` for one test. The tick time of
+Tests with bots call `stand_in(app)`: its bots only confirm teleports and stand still. A test
+of what the loader is told uses `overhear(app)`, and `hear(app, message)` lets it speak.
+
+Run `cargo test --locked --lib <name>` for one test. The tick time of
 eight full matches, with and without what players see:
-`cargo test --release --locked --bin rustbed -- --ignored --nocapture tick_time`.
+`cargo test --release --locked --lib -- --ignored --nocapture tick_time`.
 
 On a Mac, a panic in a debug build shows its own file and line, but the rest of
 the backtrace has no line numbers: `split-debuginfo` is off in `Cargo.toml`,

@@ -18,6 +18,32 @@ Get the file for your system from the
 - Check yours with `shasum -a 256 <file>` (macOS), `sha256sum <file>` (Linux) or
   `certutil -hashfile <file> SHA256` (Windows).
 
+## Alone or with other modes
+
+Rustbed is a whole server by itself. It is also a mode of
+[Rustgate](https://github.com/Chocorot/rustgate), which can run more modes behind a main lobby.
+
+| | Alone | As a mode |
+| --- | --- | --- |
+| Start | This program | `rustgate`, with this program in its folder `extensions/` |
+| Files | Next to the program | `extensions/rustbed/` |
+| Address, player limit, admins, bans | `config.toml` and `data/` | `rustgate.toml` and `data/` of Rustgate |
+| `/hub` | Like `/lobby` | The main lobby |
+
+Everything below is for a server alone. As a mode, the same files and commands work, except what
+the table says. To move a server over, copy its files to `extensions/rustbed/`, and `friends.json`,
+`bans.json` and `ops.json` from `data/` to `data/` of Rustgate.
+
+To let players go from the main lobby right into a match and back to it, set
+`return_to = "hub"` in `config.toml`, and `data = "solo"` in a `[[guide]]` of the main lobby. `data`
+takes what `/play` does.
+
+### Bots
+
+Bots are played by another program, which is not part of Rustbed. With such a program in
+`extensions/`, also of a Rustbed alone, there is a guide to them in the lobby, and `/playbots` and
+`/watchbots` work. Without one they are hidden. [The feed](feed.md) says how to write one.
+
 ## First start
 
 1. Make an empty folder that you own and put the file in it.
@@ -64,6 +90,7 @@ from a source you trust.
 | `effects.toml` | What players see of a final kill, a destroyed bed, a win. See [Making it yours](customize.md#effectstoml) |
 | `rewards.toml` | Experience, levels, titles, daily challenges. See [Making it yours](customize.md#rewardstoml) |
 | `maps/` | The included maps and your own. See [Maps](maps.md) |
+| `extensions/` | Optional: other programs, such as one for [bots](#bots), and their files |
 | `data/players/` | Player profiles |
 | `data/matches/` | Records of matches |
 | `data/friends.json` | Friends |
@@ -97,9 +124,10 @@ with the file, the line and what is wrong.
 | `countdown_seconds` | `10` | From enough players to the start |
 | `lobby` | `"lobby"` | The map in `maps/` where players arrive. `/setlobby` changes it |
 | `maps` | `[]` | Names of the maps to use. Empty: all |
+| `return_to` | `""` | Where players go after a match. Empty: the lobby. `"hub"`: the main lobby of Rustgate |
 | `admins` | `[]` | Player names that may run admin commands |
 | `[minimum_players]` | empty | Players needed to start, by the `id` of the mode such as `solo`, at least 2, in at least two teams. A mode left out waits for a full roster |
-| `[bots]` `enabled` | `true` | Whether players can start matches against [bots](bots.md) |
+| `[bots]` `enabled` | `true` | Whether players can start matches against [bots](#bots) |
 | `[bots]` `most` | `28` | Most bots at once on the whole server, 1 to 200. Each costs time in every tick |
 | `[bots]` `countdown_seconds` | `5` | Until a match against bots starts |
 | `[bots]` `watch_countdown_seconds` | `0` | The same for a match of bots only, `watchbots` |
@@ -148,7 +176,6 @@ Mojang only for accounts and skins, by name.
 | --- | --- |
 | `data/players/<uuid>.json` | One player: last name, games, wins, losses, streaks, kills, deaths, final kills and deaths, beds, assists, damage, resources, time played, the same per mode, experience, title, daily challenges, quick buy slots, favorite maps, matches per map, the last choice of bots |
 | `data/matches/<year>-<month>.jsonl` | One line per finished match: time, map, mode, length, players (ID, name, team, kills, final kills, deaths, beds), winner, how it ended, purchases by item, beds and eliminations, most players online, average tick time |
-| `data/bots/hands.bin` | Optional: [trained hands](bots.md#trained-hands) for the bots |
 | `data/friends.json` | Names and IDs of players who have friends, and who those are |
 | `data/bans.json`, `data/ops.json` | Names of banned players and of admins |
 | `logs/` | Who joined and left, commands and chat, without party and private messages |
@@ -197,7 +224,8 @@ Type them in the server's window. Admins can type them in chat with `/`.
 | Command | Does |
 | --- | --- |
 | `help` | List the commands |
-| `list` | Who is online, and the matches with their numbers |
+| `list` | Who is online |
+| `matches` | The matches, with their numbers and who is in them |
 | `say <message>` | Tell everyone |
 | `report [days]` | What was played lately |
 | `forget <player>` | Delete a player's data |

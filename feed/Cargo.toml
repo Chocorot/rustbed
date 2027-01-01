@@ -1,0 +1,17 @@
+[package]
+name = "rustbed-feed"
+version = "0.1.2"
+edition = "2021"
+description = "What Rustbed tells a program that plays bots, and what that answers"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Chocorot/rustbed"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# Numbers must be the same on both sides.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+# For the example.
+rustgate-sdk = { path = "../../rustgate/sdk" }

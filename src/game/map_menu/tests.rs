@@ -1,7 +1,7 @@
 use super::{MapMenu, Purpose};
 use crate::config::Menus;
 use crate::game::matches::Maps;
-use crate::game::npc::Npc;
+use crate::game::npc::OnClick;
 use crate::game::stats::Profile;
 use crate::game::support::*;
 use crate::maps::places::Click;
@@ -78,10 +78,10 @@ fn ask_guide(app: &mut App, player: Entity, client: &mut MockClientHelper, mode:
 /// Right-clicks the character that does this.
 fn ask(app: &mut App, player: Entity, client: &mut MockClientHelper, wanted: &Click) {
     let world = app.world_mut();
-    let mut guides = world.query::<(&Npc, &EntityId, &Position)>();
+    let mut guides = world.query::<(&OnClick, &EntityId, &Position)>();
     let (id, position) = guides
         .iter(world)
-        .find(|(npc, ..)| npc.click == *wanted)
+        .find(|(click, ..)| click.0 == *wanted)
         .map(|(_, id, position)| (id.get(), position.0))
         .expect("a guide for it");
     move_player(app, player, position + DVec3::Z);
@@ -264,6 +264,7 @@ fn matches_on_other_maps_leave_nothing_behind() {
 #[test]
 fn a_match_against_bots_is_set_up_in_the_menu_and_the_choice_is_kept() {
     let mut app = two_maps();
+    stand_in(&mut app);
     tick(&mut app, 1);
     let (first, mut client) = connect(&mut app, "First");
     tick(&mut app, 2);
@@ -305,6 +306,7 @@ fn bots_in_the_guide(app: &mut App) {
     let menus = Menus::build(toml::from_str(file).unwrap(), &mut errors);
     assert!(errors.is_empty(), "{errors:?}");
     app.insert_resource(menus);
+    stand_in(app);
 }
 
 #[test]

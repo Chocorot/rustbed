@@ -1,39 +1,49 @@
 use std::fs;
 
+use valence::protocol::profile::Property;
+
 use super::*;
 use crate::game::hologram::Hologram;
 use crate::game::npc::Npc;
 use crate::game::support::*;
 use crate::maps::HostedMaps;
-use crate::server::console::Input;
 use crate::server::tests::{host, run, told, Scratch};
 
-/// Knows the skins of two players, and nobody asks Mojang.
-fn lookup(name: &str) -> Found {
-    match name {
-        "Notch" | "Jeb" => Ok(Some(Property {
-            name: "textures".into(),
-            value: format!("skin of {name}"),
-            signature: Some("signed".into()),
-        })),
-        "Offline" => Err("no answer".into()),
-        _ => Ok(None),
+/// The loader, which knows the skins of two players. Nobody asks Mojang.
+#[derive(Resource)]
+struct Loader(Overheard);
+
+fn answer(mut loader: ResMut<Loader>, mut found: EventWriter<SkinFound>) {
+    for message in loader.0.take() {
+        let ToLoader::Skin { ticket, name } = message else {
+            continue;
+        };
+        let skin = match name.as_str() {
+            "Notch" | "Jeb" => Ok(Some(Property {
+                name: "textures".into(),
+                value: format!("skin of {name}"),
+                signature: Some("signed".into()),
+            })),
+            "Offline" => Err("no answer".into()),
+            _ => Ok(None),
+        };
+        found.send(SkinFound { ticket, skin });
     }
 }
 
-type Typed = std::sync::mpsc::Sender<Input>;
-
 /// A server with its real maps, and an admin in its lobby.
-fn server(scratch: &Scratch) -> (App, Typed, Entity, MockClientHelper) {
-    let (mut app, typed, _) = host(scratch);
+fn server(scratch: &Scratch) -> (App, Entity, MockClientHelper) {
+    let mut app = host(scratch);
+    let loader = Loader(overhear(&mut app));
     app.insert_resource(MapsDir(scratch.dir().maps()))
-        .insert_resource(Skins::new(lookup))
+        .insert_resource(loader)
+        .add_systems(Last, answer)
         .add_plugins(HostedMaps);
     let (boss, mut client) = connect(&mut app, "Boss");
-    run(&mut app, &typed, "op Boss");
+    run(&mut app, "op Boss");
     tick(&mut app, 2);
     told(&mut client);
-    (app, typed, boss, client)
+    (app, boss, client)
 }
 
 /// Types a command and returns the answer.
@@ -68,7 +78,7 @@ fn npcs(app: &mut App) -> Vec<(DVec3, Vec<Property>)> {
 #[test]
 fn an_npc_is_made_changed_and_removed_in_game() {
     let scratch = Scratch::new("editor-npc");
-    let (mut app, _typed, boss, mut client) = server(&scratch);
+    let (mut app, boss, mut client) = server(&scratch);
     let path = scratch.dir().maps().join("lobby").join(places::NAME);
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, format!("# my own note\n{text}")).unwrap();
@@ -119,7 +129,7 @@ fn an_npc_is_made_changed_and_removed_in_game() {
 #[test]
 fn a_skin_is_looked_up_once_and_kept_in_the_file() {
     let scratch = Scratch::new("editor-skin");
-    let (mut app, typed, _, mut client) = server(&scratch);
+    let (mut app, _, mut client) = server(&scratch);
     let has = |app: &mut App, name: &str| {
         let value = format!("skin of {name}");
         npcs(app)
@@ -171,7 +181,7 @@ fn a_skin_is_looked_up_once_and_kept_in_the_file() {
     let path = scratch.dir().maps().join("lobby").join(places::NAME);
     let text = file(&app, &scratch, "lobby").replace("skin = \"default:12\"", "skin = \"Jeb\"");
     fs::write(&path, text).unwrap();
-    run(&mut app, &typed, "reload");
+    run(&mut app, "reload");
     for _ in 0..500 {
         tick(&mut app, 1);
         if has(&mut app, "Jeb") {
@@ -186,7 +196,7 @@ fn a_skin_is_looked_up_once_and_kept_in_the_file() {
 #[test]
 fn texts_and_boards_are_made_in_game() {
     let scratch = Scratch::new("editor-text");
-    let (mut app, typed, _, mut client) = server(&scratch);
+    let (mut app, _, mut client) = server(&scratch);
     say(&mut app, &mut client, "text create hello &6Welcome all");
     say(&mut app, &mut client, "text line hello 2 &7second");
     assert_eq!(
@@ -210,16 +220,16 @@ fn texts_and_boards_are_made_in_game() {
     assert_eq!(shown(&mut app, "§b§lTop Kills"), 0);
     assert!(say(&mut app, &mut client, "board create a nonsense").contains("Usage"));
     // The console has no place to stand, but can take things away.
-    run(&mut app, &typed, "text create other text");
+    run(&mut app, "text create other text");
     assert!(!file(&app, &scratch, "lobby").contains("other"));
-    run(&mut app, &typed, "text remove hello");
+    run(&mut app, "text remove hello");
     assert_eq!(shown(&mut app, "§7second"), 0);
 }
 
 #[test]
 fn only_admins_can_use_or_see_the_commands() {
     let scratch = Scratch::new("editor-rights");
-    let (mut app, _typed, _, _boss) = server(&scratch);
+    let (mut app, _, _boss) = server(&scratch);
     let (_, mut other) = connect(&mut app, "Other");
     tick(&mut app, 2);
     let before = file(&app, &scratch, "lobby");
@@ -247,7 +257,7 @@ fn only_admins_can_use_or_see_the_commands() {
 #[test]
 fn a_change_in_a_match_is_for_its_map() {
     let scratch = Scratch::new("editor-match");
-    let (mut app, _typed, _, mut client) = server(&scratch);
+    let (mut app, _, mut client) = server(&scratch);
     let lobby = file(&app, &scratch, "lobby");
     queue(&mut client, Mode::Solo);
     tick(&mut app, 5);
@@ -272,7 +282,8 @@ fn a_change_in_a_match_is_for_its_map() {
 #[test]
 fn another_map_becomes_the_lobby_while_people_play() {
     let scratch = Scratch::new("editor-lobby");
-    let (mut app, typed, boss, mut client) = server(&scratch);
+    let (mut app, boss, mut client) = server(&scratch);
+    stand_in(&mut app);
     let players = ["Ann", "Ben"].map(|name| connect(&mut app, name));
     let mut players = players.map(|(entity, mut client)| {
         queue(&mut client, Mode::Solo);
@@ -325,7 +336,7 @@ fn another_map_becomes_the_lobby_while_people_play() {
         .unwrap()
         .settings;
     assert_eq!(settings.lobby, new);
-    run(&mut app, &typed, "reload");
+    run(&mut app, "reload");
     assert_eq!(app.world().resource::<Lobby>().name, new);
     assert_eq!(app.world().resource::<Lobby>().spawn[0], spawn.x + 2.0);
     assert_eq!(app.world().resource::<Layers>().lobby, layer);

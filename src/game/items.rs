@@ -7,6 +7,7 @@
 
 use std::borrow::Cow;
 
+use serde::{Deserialize, Serialize};
 use valence::nbt::{compound, Compound, List, Value};
 use valence::prelude::bevy_ecs::change_detection::DetectChangesMut;
 use valence::prelude::*;
@@ -260,7 +261,8 @@ fn bind(mut stack: ItemStack) -> ItemStack {
 
 /// What a player wears on the legs and feet. Helmet and chestplate are always
 /// leather in the team's color.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Armor {
     #[default]
     Leather,
@@ -347,7 +349,7 @@ pub struct Gear {
 
 impl Gear {
     /// Wears and owns what `other` does, for a lesson.
-    #[cfg(any(test, feature = "train"))]
+    #[cfg(any(test, feature = "testing"))]
     pub fn replace(&mut self, other: Self) {
         (self.armor, self.pickaxe) = (other.armor, other.pickaxe);
         (self.axe, self.shears) = (other.axe, other.shears);

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use valence::prelude::*;
 
+use super::bots::{Bot, Crew};
 use super::hologram::{self, personal, Hologram, LINE};
 use super::matches::{Match, MatchScoped};
 use super::npc;
@@ -16,9 +17,8 @@ use super::signals::MatchCreated;
 use super::stats::Profile;
 use super::{leaderboard, Layers};
 use crate::arena::{self, Mode};
-use crate::bot::Bot;
 use crate::config::{Rewards, Say, Texts};
-use crate::maps::places::{Click, Places, Shows, Skin, Spot, PERSONAL};
+use crate::maps::places::{Click, NpcPlace, Places, Shows, Skin, Spot, PERSONAL};
 use crate::maps::Lobby;
 use crate::template::Template;
 
@@ -74,9 +74,16 @@ struct Personal {
 
 /// All that should stand in a world. The keepers of a match are at the places
 /// that its signs mark.
-fn wanted(places: &Places, game: Option<&Match>, texts: &Texts) -> BTreeMap<String, Piece> {
+fn wanted(
+    places: &Places,
+    game: Option<&Match>,
+    texts: &Texts,
+    bots: bool,
+) -> BTreeMap<String, Piece> {
     let mut all = BTreeMap::new();
-    for npc in &places.npcs {
+    // Nobody is led to bots that are not there.
+    let of_use = |npc: &&NpcPlace| bots || !matches!(npc.click, Click::Bots(_));
+    for npc in places.npcs.iter().filter(of_use) {
         let piece = Piece::Npc {
             spot: npc.spot,
             skin: npc.skin.clone(),
@@ -200,14 +207,15 @@ pub(super) fn arrange(
     mut commands: Commands,
     mut numbers: ResMut<npc::Numbers>,
     texts: Res<Texts>,
+    crew: Res<Crew>,
     worlds: Query<Dressed, Without<Despawned>>,
     standing: Query<(Entity, &Standing), Without<Despawned>>,
 ) {
     for (world, scenery, game) in &worlds {
-        if !scenery.is_changed() && !texts.is_changed() {
+        if !scenery.is_changed() && !texts.is_changed() && !crew.is_changed() {
             continue;
         }
-        let mut wanted = wanted(&scenery.0, game, &texts);
+        let mut wanted = wanted(&scenery.0, game, &texts, crew.is_here());
         for (entity, there) in standing.iter().filter(|(_, there)| there.world == world) {
             if wanted.get(&there.key) == Some(&there.piece) {
                 wanted.remove(&there.key);

@@ -1,9 +1,14 @@
-use super::{Teams, NPC_TEAM};
+use super::{Hearts, Teams, NPC_TEAM};
 use crate::game::npc::Npc;
 use crate::game::support::*;
 
 fn teams(app: &App, player: Entity) -> &Teams {
     app.world().get::<Teams>(player).unwrap()
+}
+
+fn health(app: &App, player: Entity, name: &str) -> Option<i32> {
+    let hearts = app.world().get::<Hearts>(player).unwrap();
+    hearts.0.as_ref()?.get(name).copied()
 }
 
 #[test]
@@ -27,20 +32,20 @@ fn names_take_team_colors_and_hearts_follow_health() {
     for name in &keepers {
         assert_eq!(teams(&app, first).of(name), Some(NPC_TEAM));
     }
-    assert_eq!(teams(&app, first).health("Second"), Some(20));
+    assert_eq!(health(&app, first, "Second"), Some(20));
 
     move_player(&mut app, first, DVec3::new(0.5, 65.0, 9.5));
     move_player(&mut app, second, DVec3::new(1.5, 65.0, 9.5));
     let target = app.world().get::<EntityId>(second).unwrap().get();
     attack(&mut client, target);
     tick(&mut app, 2);
-    let hearts = teams(&app, first).health("Second").unwrap();
+    let hearts = health(&app, first, "Second").unwrap();
     assert!(hearts < 20, "{hearts}");
 
     command(&mut client, "lobby");
     tick(&mut app, 4);
     assert_eq!(teams(&app, first).of("First"), None);
-    assert_eq!(teams(&app, first).health("Second"), None);
+    assert_eq!(health(&app, first, "Second"), None);
 }
 
 #[test]
@@ -52,7 +57,7 @@ fn only_who_is_out_passes_through_players() {
     tick(&mut app, 1);
     for viewer in [first, second] {
         let teams = teams(&app, viewer);
-        let rule = |name| teams.teams[teams.of(name).unwrap()].kind.collision;
+        let rule = |name| teams.look(teams.of(name).unwrap()).unwrap().collision;
         assert_eq!(rule("First"), CollisionRule::Always);
         assert_eq!(rule("Second"), CollisionRule::Never);
     }

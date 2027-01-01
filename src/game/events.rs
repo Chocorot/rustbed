@@ -80,7 +80,7 @@ fn break_beds(
         for base in &map.bases {
             if std::mem::take(&mut game.teams[base.index].bed) {
                 for pos in base.bed_blocks() {
-                    chunks.set_block(pos, BlockState::AIR);
+                    game.set_block(&mut chunks, pos, BlockState::AIR);
                 }
             }
         }

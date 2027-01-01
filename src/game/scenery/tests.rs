@@ -116,7 +116,7 @@ fn a_click_runs_a_command_with_the_rights_of_the_player() {
         said(&mut client)
     };
     assert_eq!(plain, typed);
-    app.world_mut().resource_mut::<Settings>().admins = vec!["First".into()];
+    make_admin(&mut app, "First");
     assert_ne!(click_on(&mut app, player, &mut client), plain);
     furnish(&mut app, &npc("{ maps = \"solo\" }"));
     click_on(&mut app, player, &mut client);
@@ -169,6 +169,7 @@ fn a_match_has_what_its_map_says() {
 #[test]
 fn who_plays_against_bots_is_counted_apart_and_bots_are_not() {
     let mut app = setup(true);
+    stand_in(&mut app);
     furnish(
         &mut app,
         "[[text]]\nid = \"a\"\nat = [0, 70, 0]\n\

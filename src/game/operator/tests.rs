@@ -4,11 +4,6 @@ use super::{Bolt, BOLT_TICKS};
 use crate::game::signals::PlayerDied;
 use crate::game::support::*;
 
-fn op(app: &mut App, name: &str) {
-    let mut settings = app.world_mut().resource_mut::<Settings>();
-    settings.admins.push(name.into());
-}
-
 fn bolts(app: &mut App) -> usize {
     let world = app.world_mut();
     let mut bolts = world.query::<(&Bolt, &LightningEntity)>();
@@ -19,7 +14,7 @@ fn bolts(app: &mut App) -> usize {
 fn lightning_takes_five_hearts_through_armor_and_protection() {
     let mut app = setup(true);
     let [(first, mut boss, _), (second, mut other, _)] = solo(&mut app);
-    op(&mut app, "First");
+    make_admin(&mut app, "First");
     command(&mut other, "smite First");
     tick(&mut app, 2);
     assert_eq!(player(&app, first).health, STARTING_HEALTH);
@@ -43,7 +38,7 @@ fn lightning_takes_five_hearts_through_armor_and_protection() {
 fn a_killed_player_respawns_and_nobody_gets_the_kill() {
     let mut app = setup(true);
     let [(first, mut boss, _), (second, _, _)] = solo(&mut app);
-    op(&mut app, "First");
+    make_admin(&mut app, "First");
     record::<PlayerDied>(&mut app);
     let now = app.world().resource::<Server>().current_tick();
     let mut victim = app.world_mut().get_mut::<Player>(second).unwrap();
