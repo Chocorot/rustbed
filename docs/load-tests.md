@@ -4,6 +4,33 @@ How many players the server holds, and what was learned by pushing it to its
 limit. [Hosting](hosting.md#how-many-players) has the short answer for a host. Add
 a section for each new test, with the commit that was measured.
 
+## 1 January 2027, behind a loader
+
+Rustbed became a mode of Rustgate, which now stands between it and the players. "Before" is
+`e3683df`, the last commit with its own network, "alone" a Rustbed of `1e83bc5` started by hand,
+and "behind Rustgate" the three programs `rustgate`, `lobby` and `rustbed` together. Before and
+after ran at the same time, next to each other, but for the players who went on to the lobby of
+Rustbed.
+
+| Players | | Ticks/s | Cores | Memory | Mbit/s |
+| --- | --- | --- | --- | --- | --- |
+| 300 in the lobby | before | 18.4, 18.4 | 0.5, 0.5 | 283, 278 MB | 101 |
+| | alone | 18.5 | 1.0 | 608 MB | 101 |
+| | behind Rustgate, in the main lobby | 18.5 | 1.0 | 755 MB | 101 |
+| | behind Rustgate, in the lobby of Rustbed | 18.0 | 1.1 | 1050 MB | 99 |
+| 512 in Solo | before | 18.9, 18.9 | 0.5, 0.5 | 924, 894 MB | 14 |
+| | alone | 18.6 | 0.9 | 1471 MB | 14 |
+| | behind Rustgate | 18.6 | 0.9 | 1752 MB | 14 |
+
+- It stays at full speed, for about twice the processor time: every packet goes through one more
+  connection, and only the loader compresses it.
+- It needs more memory: two to almost four times as much in a lobby, and up to twice in Solo.
+  Where that is was not looked into. The main lobby keeps what it used for those who went on.
+- The players spoke only 1.20.1, so these numbers are lower than those below.
+- The Mac ran all of it in the background, which means on its slow cores. With only a few players
+  it then also makes short pauses longer, and both builds fell to about 9 ticks a second. That
+  says nothing about the server: measure with many players, or from a terminal in front.
+
 ## 27 December 2026, Asterfall as the lobby
 
 The new lobby is about 350 blocks wide with its empty edge, the old one was a single
@@ -91,4 +118,4 @@ The first idea, that moves were the whole problem, was wrong. A profile
 - How moves look above 150 players in a real client.
 - Another computer, a real network, and runs of hours.
 
-The program that simulated the players was temporary and is not in the repository.
+The programs that simulated the players were temporary and are not in the repository.

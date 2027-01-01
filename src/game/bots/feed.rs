@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use rustbed_feed::{self as feed, FromBots, ToBots, PILES, SERVICE};
 use rustgate_sdk::service::{News, Service};
@@ -93,6 +94,8 @@ struct Pace {
     heard: i64,
     late: u32,
     reminded: i64,
+    /// How long the game waits for it. Only in tests.
+    patience: Option<Duration>,
 }
 
 /// The tick that is coming or going on.
@@ -110,6 +113,12 @@ pub enum FeedSet {
 pub fn offer(app: &mut App, start: &mut Start) -> Result<(), String> {
     app.insert_resource(Door(start.offer(SERVICE)?));
     Ok(())
+}
+
+/// For tests: the game waits so long for the answers to a tick. So it goes the same way on
+/// a slow computer.
+pub fn be_patient(app: &mut App, patience: Duration) {
+    app.world_mut().resource_mut::<Pace>().patience = Some(patience);
 }
 
 fn inside(crew: Res<Crew>) -> bool {
@@ -139,7 +148,13 @@ fn attend(
 ) {
     let Some(door) = door else { return };
     let tick = server.current_tick();
-    while let Some(news) = door.0.poll() {
+    let mut complete = known.bots.is_empty();
+    loop {
+        let news = match pace.patience {
+            Some(patience) if !complete => door.0.wait(patience),
+            _ => door.0.poll(),
+        };
+        let Some(news) = news else { break };
         match news {
             News::Came { guest, id } if !crew.is_here() => {
                 tracing::info!("`{id}` plays the bots.");
@@ -147,6 +162,7 @@ fn attend(
                 *known = Known::default();
                 *pace = Pace {
                     heard: tick,
+                    patience: pace.patience,
                     ..Pace::default()
                 };
                 answers.0.clear();
@@ -162,6 +178,7 @@ fn attend(
             } if *crew == Crew::Guest(guest) => {
                 pace.heard = tick;
                 pace.late += u32::from(answer.tick < tick);
+                complete |= answer.tick >= tick;
                 answers.0.push(answer);
             }
             News::Left { guest } if *crew == Crew::Guest(guest) => {
