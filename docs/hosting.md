@@ -206,7 +206,8 @@ who walk and swing but do not fight, build or shop. There were no bots.
 | 512 in Solo matches | 1 | 600 to 850 MB | 25 Mbit/s |
 
 - These are from before Rustbed became a mode of Rustgate. Since then count with twice the
-  processor cores and two to four times the memory. 300 in the lobby and 512 in Solo still ran at full speed.
+  processor cores, and with up to 300 MB more memory if it runs behind a loader with a main lobby.
+  300 in the lobby and 512 in Solo still ran at full speed.
 - All of these ran at full speed. Real matches cost more, so leave room.
   [Load tests](load-tests.md) has all numbers, up to 995 players.
 - The upload of your line is the first limit, and a full lobby needs the most:

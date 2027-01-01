@@ -14,18 +14,23 @@ Rustbed.
 
 | Players | | Ticks/s | Cores | Memory | Mbit/s |
 | --- | --- | --- | --- | --- | --- |
-| 300 in the lobby | before | 18.4, 18.4 | 0.5, 0.5 | 283, 278 MB | 101 |
-| | alone | 18.5 | 1.0 | 608 MB | 101 |
-| | behind Rustgate, in the main lobby | 18.5 | 1.0 | 755 MB | 101 |
-| | behind Rustgate, in the lobby of Rustbed | 18.0 | 1.1 | 1050 MB | 99 |
-| 512 in Solo | before | 18.9, 18.9 | 0.5, 0.5 | 924, 894 MB | 14 |
-| | alone | 18.6 | 0.9 | 1471 MB | 14 |
-| | behind Rustgate | 18.6 | 0.9 | 1752 MB | 14 |
+| 300 in the lobby | before | 18.4, 18.4 | 0.5, 0.5 | 277 MB | 101 |
+| | alone | 18.5 | 1.0 | 311 MB | 101 |
+| | behind Rustgate, in the main lobby | 18.5 | 1.0 | 343 MB | 101 |
+| | behind Rustgate, in the lobby of Rustbed | 18.0 | 1.1 | 542 MB | 99 |
+| 512 in Solo | before | 18.9, 18.9 | 0.5, 0.5 | 874 MB | 14 |
+| | alone | 18.6 | 0.9 | 916 MB | 14 |
+| | behind Rustgate | 18.6 | 0.9 | 1166 MB | 14 |
 
 - It stays at full speed, for about twice the processor time: every packet goes through one more
   connection, and only the loader compresses it.
-- It needs more memory: two to almost four times as much in a lobby, and up to twice in Solo.
-  Where that is was not looked into. The main lobby keeps what it used for those who went on.
+- A Rustbed alone needs about as much memory as before. Behind Rustgate the loader and the main
+  lobby come on top. The main lobby keeps what it used for those who went on.
+- **The first try needed twice the memory.** Each player kept a buffer as large as their first
+  chunks, which is a megabyte now that modes do not compress. `heap <pid>` showed 200 blocks of
+  1024 KB for 200 players. The SDK lets go of it since (`Burst` in `sdk/src/players.rs`).
+- Memory is the footprint that macOS gives (`footprint -p <pid>`), measured in a second run. What
+  `ps` says was off by half at times, as macOS compresses memory that rests.
 - The players spoke only 1.20.1, so these numbers are lower than those below.
 - The Mac ran all of it in the background, which means on its slow cores. With only a few players
   it then also makes short pauses longer, and both builds fell to about 9 ticks a second. That
