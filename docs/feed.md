@@ -23,7 +23,16 @@ The program is an extension of [Rustgate](https://github.com/Chocorot/rustgate) 
 It also works with a Rustbed that runs alone.
 
 [`feed/examples/statues.rs`](../feed/examples/statues.rs) is a whole one in 90 lines. Its bots
-stand where they are put. Begin with a copy of it, and write `think`:
+stand where they are put. Begin with a copy of it as `src/main.rs`. It needs these, and
+[Rust](https://rustup.rs) 1.89 or newer:
+
+```toml
+[dependencies]
+rustbed-feed = { git = "https://github.com/Chocorot/rustbed", tag = "v0.2.0" }
+rustgate-sdk = { git = "https://github.com/Chocorot/rustgate", tag = "v0.1.0" }
+```
+
+Then write `think`, which is called for each bot in each tick:
 
 ```rust
 fn main() -> ExitCode {
@@ -46,7 +55,13 @@ of JSON.
 
 ## What you hear
 
-| Line | When |
+Each line is a JSON object with one field, which says what it is:
+
+```json
+{"frame":{"tick":12,"bots":[],"rounds":[]}}
+```
+
+| Field | When |
 | --- | --- |
 | `rules` | First, and after a `reload`. The same names as in `gameplay.toml`, with all values |
 | `map`, `shop` | Before the first frame of a match that uses them. Keep them: they come once |
@@ -68,7 +83,13 @@ are in.
 
 ## What you answer
 
-One `answer` for each frame with the same `tick`. For each bot:
+One `answer` for each frame with the same `tick`:
+
+```json
+{"answer":{"tick":12,"bots":[{"id":1,"ping":100,"packets":[{"id":20,"body":"0aff"}]}]}}
+```
+
+For each bot, by its `id` in the frame:
 
 - **`packets`**: what its client sends in this tick, in order. The id and the rest of packets
   of 1.20.1 (protocol 763) in the play state, in hex without the length. In Rust, encode them
